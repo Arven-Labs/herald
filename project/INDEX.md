@@ -1,0 +1,18 @@
+# herald: Estado do Projeto
+
+> Última atualização: 2026-12-08 (Sessão 1: projeto criado, Fase 0 só docs)
+
+## Como usar este arquivo
+
+| Para saber sobre | Leia |
+|---|---|
+| Requisitos do produto (PRD, em inglês) | `SPEC.md` |
+| Visão geral, stack e status | `OVERVIEW.md` |
+| Decisões em aberto | `PENDING.md` |
+| Decisões tomadas e seus motivos | `adr/` |
+| Log de sessões de trabalho (mais recente no topo) | `SESSIONS.md` |
+
+**Ao começar uma sessão:** use `/projeto herald` na raiz do workspace.
+**Ao terminar uma sessão:** adicione a entrada no topo de `SESSIONS.md` e atualize `PENDING.md`.
+**Ao tomar uma decisão não óbvia:** registre um ADR em `adr/` (pergunte antes de criar).
+**Fluxo:** branch por tarefa, PR por intenção, `guard` verde antes de mesclar. Regras gerais em `AGENTS.md` do workspace.
