@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-09 — Sessão 6, fatia 1a (núcleo do scanner `herald-core`, PR #8)
+
+- **Sessão individual.** Testes como contrato aprovados ("manda vala"); rodada vermelha `4ef6fd1` (36 testes, 32 falharam por asserção); implementação com `rustix =1.1.6` (única dependência nova).
+- **Achado meu antes do auditor:** `list_dir` lia a pasta inteira antes de o teto de entradas valer; teste primeiro (vermelho), depois a correção.
+- **Auditoria** (`security-auditor`, `5a070a5`): sem crítico; 2 importantes de teste (fixture do `fsmonitor` falso verde, medido; troca depois da listagem só testada para arquivo) e sugestões de `README.`, tetos de podadas e fixtures. **2ª leitura do delta** (`adversarial-reviewer`): teste da listagem acumulada falso verde, variantes de `.git` sem teto, ADR defasada, laço infinito em `Tree::new`. Tudo aplicado em `a6aba0a` (45 testes, CI verde).
+- **Mutações** (base `a6aba0a`, #9 a #22, fechados): 14 de 14 caíram nos testes previstos; M9 previu 3 testes e caiu 1; M6 caiu num teste a mais; M4 caiu no `fmt` e foi refeita (M4b). Sem sobrevivente. Não verificado: `>` por `>=` nos demais tetos, ordenação, padrões de segredo um a um, root.
+- **Mudança de comportamento dita em destaque:** `README.md.` e `READMEfoo.` deixam de entrar (só `README.` exato). ADR 0006 atualizada na mesma PR (tetos "listadas", itens podados 10.000 = hipótese sem medição).
+- **Limites conhecidos (auditoria S-2, S-4, S-6):** padrões de segredo exatos; `OtherDevice` não marca incompleto; falta `O_NOCTTY`; ramo `kind: None` sem teste.
+- **Próximo:** fatia 1b (`.gitignore` por `add_line`, escape T12, duas listagens, resumo, CLI `herald scan` com códigos 0/2/3/4 por processo filho; o teste do código `3` deve incluir `PrunedEntries`).
+
 ### 2026-12-09 — Sessão 5, fatia 0 (esqueleto Rust e CI) e etapa 0 da fatia 1
 
 - **Sessão individual, plan mode.** Plano das fatias 0 e 1 aprovado; a fatia 1 foi dividida em **1a** (o que entra: limites, abertura sem seguir link, varredura, lista, segredo) e **1b** (como aparece: `.gitignore`, escape, listagens, CLI).
