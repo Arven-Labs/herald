@@ -18,10 +18,12 @@ use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::path::Path;
 
+use ignore::gitignore::Gitignore;
 use rustix::fs::{fstat, openat, statat, AtFlags, Dir, FileType, Mode, OFlags, Stat, CWD};
 use rustix::io::Errno;
 
 use crate::allow::classify;
+use crate::gitignore;
 use crate::limits::Limits;
 use crate::secrets::is_secret_path;
 
@@ -48,6 +50,8 @@ pub enum Reason {
     SpecialFile,
     /// Pasta em outro dispositivo (ponto de montagem).
     OtherDevice,
+    /// Excluído por um `.gitignore` da própria árvore (ADR 0006, fatia 1b-1).
+    Gitignore,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,8 +66,18 @@ pub enum Ceiling {
     Entries,
     TotalBytes,
     PermittedFiles,
-    /// Pastas podadas listadas além de `max_pruned_entries`.
+    /// Itens que não contam como entrada (pastas podadas, `.git`, `.gitmodules` e pastas excluídas
+    /// pelo `.gitignore`) além de `max_pruned_entries`. Pode vir no lugar de `Entries` ou de
+    /// `GitignoreWork` quando mais de um teto estoura na mesma pasta: vale o que a leitura da pasta
+    /// (ordem do `readdir`) achar primeiro; o código de saída é o mesmo.
     PrunedEntries,
+    /// Soma dos bytes dos `.gitignore` lidos acima de `max_gitignore_total_bytes`.
+    GitignoreBytes,
+    /// Globs das camadas de `.gitignore` ativas ao mesmo tempo acima de `max_gitignore_globs`.
+    GitignoreGlobs,
+    /// Trabalho do matcher acima de `max_gitignore_work`: arquivos e pastas consultados, cada um
+    /// vezes os globs das camadas ativas e os bytes do caminho.
+    GitignoreWork,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +177,9 @@ pub(crate) fn scan_with_hook(
         total_bytes: 0,
         incomplete: false,
         root_dev: dev_of(&root_stat),
+        gitignores: Vec::new(),
+        gitignore_bytes: 0,
+        meter: gitignore::Meter::default(),
     };
     if let Err(ceiling) = walk(&mut ctx, &root_fd, b"", 0) {
         // Teto de aborto: sem lista parcial (ADR 0006).
@@ -211,12 +228,20 @@ struct Ctx<'a> {
     entries: Vec<Entry>,
     /// Entradas que contam para o teto, já listadas (inclui as de pastas ainda não percorridas).
     listed: usize,
-    /// Itens que não contam como entrada (pastas podadas, `.git`, `.gitmodules`) e têm teto próprio.
+    /// Itens que não contam como entrada (pastas podadas, `.git`, `.gitmodules` e pastas excluídas
+    /// pelo `.gitignore`) e têm teto próprio. A pasta excluída é contada antes dos tetos de
+    /// profundidade e de caminho, como a podada.
     pruned: usize,
     permitted: usize,
     total_bytes: u64,
     incomplete: bool,
     root_dev: u64,
+    /// Os `.gitignore` das pastas do caminho até a pasta atual, da raiz para baixo.
+    gitignores: Vec<Gitignore>,
+    /// Soma dos bytes dos `.gitignore` lidos.
+    gitignore_bytes: u64,
+    /// Trabalho do matcher (consultas × globs ativos × bytes do caminho).
+    meter: gitignore::Meter,
 }
 
 impl Ctx<'_> {
@@ -245,13 +270,19 @@ struct Listed {
     kind: Option<FileType>,
     size: u64,
     dev: u64,
+    /// Conta para o teto de entradas (`.git`, `.gitmodules`, pasta podada e pasta excluída pelo
+    /// `.gitignore` não contam).
+    counts: bool,
+    /// Pasta excluída por um `.gitignore` (decidida uma vez, na listagem).
+    excluded: bool,
 }
 
 enum ListError {
     /// A própria pasta não pôde ser lida.
     Unreadable,
-    /// Mais entradas do que o teto deixa passar.
-    TooMany,
+    /// Mais entradas do que o teto deixa passar (`Entries`), ou mais itens que não contam
+    /// (podados, `.git`, excluídos pelo `.gitignore`) do que `max_pruned_entries` deixa (`PrunedEntries`).
+    TooMany(Ceiling),
 }
 
 /// O tipo de `st_dev` muda entre plataformas (`u64` no Linux, menor em outras): converte sem
@@ -262,42 +293,71 @@ fn dev_of(st: &Stat) -> u64 {
 }
 
 /// As entradas de `dir` (sem `.` e `..`), cada uma vista sem seguir link, em ordem de bytes do nome.
-/// Para de ler quando passa de `room` entradas **que contam** (o que `.git`, `.gitmodules` e pastas
-/// podadas não são): uma pasta com milhões de nomes não pode gastar memória e tempo antes de o teto
-/// de entradas valer. `room` já desconta o que as pastas-pai listaram. As que não contam são as
-/// variantes de caixa de 7 nomes fixos (2 de git e 5 podados, até 3.304 por pasta) e entram no
-/// teto próprio de `max_pruned_entries`, conferido em `walk`.
-fn list_dir(dir: &OwnedFd, room: usize) -> Result<Vec<Listed>, ListError> {
+/// Para de ler quando passa de `room` entradas **que contam** (o que `.git`, `.gitmodules`, pastas
+/// podadas e pastas excluídas pelo `.gitignore` não são): uma pasta com milhões de nomes não pode
+/// gastar memória e tempo antes de o teto de entradas valer. `room` já desconta o que as pastas-pai
+/// listaram. As que não contam (variantes de caixa de 7 nomes fixos, até 3.304 por pasta, e pastas
+/// excluídas, de nome livre) entram no teto próprio de `max_pruned_entries`, conferido aqui
+/// (`pruned_room`, o que as pastas-pai já gastaram descontado) e de novo em `walk_dir`.
+fn list_dir(
+    dir: &OwnedFd,
+    rel: &[u8],
+    stack: &[Gitignore],
+    room: usize,
+    pruned_room: usize,
+    meter: &mut gitignore::Meter,
+    limits: &Limits,
+) -> Result<Vec<Listed>, ListError> {
     let mut items = Vec::new();
     let mut counted = 0usize;
+    let mut uncounted = 0usize;
     for entry in Dir::read_from(dir).map_err(|_| ListError::Unreadable)? {
         let entry = entry.map_err(|_| ListError::Unreadable)?;
         let name = entry.file_name();
         if matches!(name.to_bytes(), b"." | b"..") {
             continue;
         }
-        let item = match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        let mut item = match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(st) => Listed {
                 name: name.to_owned(),
                 kind: Some(FileType::from_raw_mode(st.st_mode)),
                 size: u64::try_from(st.st_size).unwrap_or(0),
                 dev: dev_of(&st),
+                counts: true,
+                excluded: false,
             },
             Err(_) => Listed {
                 name: name.to_owned(),
                 kind: None,
                 size: 0,
                 dev: 0,
+                counts: true,
+                excluded: false,
             },
         };
         let bytes = item.name.to_bytes();
-        let counts =
-            !is_git_name(bytes) && !(item.kind == Some(FileType::Directory) && is_pruned(bytes));
-        if counts {
+        let is_dir = item.kind == Some(FileType::Directory);
+        // `.git` e pasta podada não são consultadas ao `.gitignore` (nem cobradas).
+        if is_dir && !is_git_name(bytes) && !is_pruned(bytes) {
+            let path = join(rel, bytes);
+            meter
+                .charge(limits, path.len())
+                .map_err(ListError::TooMany)?;
+            item.excluded = gitignore::excluded(stack, &path, true);
+        }
+        item.counts = !is_git_name(bytes) && !(is_dir && (is_pruned(bytes) || item.excluded));
+        if item.counts {
             if counted >= room {
-                return Err(ListError::TooMany);
+                return Err(ListError::TooMany(Ceiling::Entries));
             }
             counted += 1;
+        } else {
+            // O nome de uma pasta excluída pelo `.gitignore` é livre: sem este teto a lista
+            // cresceria sem limite antes de `walk_dir` conferir (ADR 0006, `max_pruned_entries`).
+            if uncounted >= pruned_room {
+                return Err(ListError::TooMany(Ceiling::PrunedEntries));
+            }
+            uncounted += 1;
         }
         items.push(item);
     }
@@ -326,20 +386,51 @@ fn is_pruned(name: &[u8]) -> bool {
     PRUNED.contains(&lower.as_slice())
 }
 
+/// Lê o `.gitignore` da pasta (antes de listá-la, porque ele decide o que conta como entrada),
+/// empilha a camada, percorre e desempilha.
 fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<(), Ceiling> {
+    let loaded = gitignore::read(dir, rel, ctx.limits, ctx.gitignore_bytes)?;
+    ctx.incomplete |= loaded.incomplete;
+    ctx.gitignore_bytes = ctx.gitignore_bytes.saturating_add(loaded.bytes);
+    let globs = loaded
+        .layer
+        .as_ref()
+        .map_or(0, |layer| u64::try_from(layer.len()).unwrap_or(u64::MAX));
+    // O teto vale para a pilha ativa (a memória medida é a das camadas empilhadas), não para a
+    // soma de tudo que já foi lido: pastas irmãs não se somam.
+    if ctx.meter.stack_globs().saturating_add(globs) > ctx.limits.max_gitignore_globs() {
+        return Err(Ceiling::GitignoreGlobs);
+    }
+    let pushed = loaded.layer.is_some();
+    if let Some(layer) = loaded.layer {
+        ctx.gitignores.push(layer);
+        ctx.meter.push(globs);
+    }
+    let result = walk_dir(ctx, dir, rel, depth);
+    if pushed {
+        ctx.gitignores.pop();
+        ctx.meter.pop(globs);
+    }
+    result
+}
+
+fn walk_dir(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<(), Ceiling> {
     let room = ctx.limits.max_entries().saturating_sub(ctx.listed);
-    let items = match list_dir(dir, room) {
+    let pruned_room = ctx.limits.max_pruned_entries().saturating_sub(ctx.pruned);
+    let items = match list_dir(
+        dir,
+        rel,
+        &ctx.gitignores,
+        room,
+        pruned_room,
+        &mut ctx.meter,
+        ctx.limits,
+    ) {
         Ok(items) => {
-            ctx.listed += items
-                .iter()
-                .filter(|i| {
-                    !is_git_name(i.name.to_bytes())
-                        && !(i.kind == Some(FileType::Directory) && is_pruned(i.name.to_bytes()))
-                })
-                .count();
+            ctx.listed += items.iter().filter(|i| i.counts).count();
             items
         }
-        Err(ListError::TooMany) => return Err(Ceiling::Entries),
+        Err(ListError::TooMany(ceiling)) => return Err(ceiling),
         Err(ListError::Unreadable) => {
             ctx.incomplete = true;
             if !rel.is_empty() {
@@ -371,6 +462,16 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
                 return Err(Ceiling::PrunedEntries);
             }
             ctx.ignore(path, 0, Reason::Pruned);
+            continue;
+        }
+        // Como a podada, a pasta excluída não é aberta: conta no teto próprio antes de qualquer
+        // teto de profundidade ou de caminho, para que nenhuma pasta de nome livre fuja da conta.
+        if kind == FileType::Directory && item.excluded {
+            ctx.pruned += 1;
+            if ctx.pruned > ctx.limits.max_pruned_entries() {
+                return Err(Ceiling::PrunedEntries);
+            }
+            ctx.ignore(path, 0, Reason::Gitignore);
             continue;
         }
         if depth + 1 > ctx.limits.max_depth()
@@ -421,11 +522,16 @@ fn descend(
     }
 }
 
-/// Decide um arquivo regular, na ordem: segredo, lista, abrir sem seguir link, tipo e tamanho no
+/// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, abrir sem seguir link, tipo e tamanho no
 /// descritor aberto, texto, e só então os tetos de aborto (só arquivo permitido conta).
 fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Result<(), Ceiling> {
     if is_secret_path(&path) {
         ctx.ignore(path, item.size, Reason::Secret);
+        return Ok(());
+    }
+    ctx.meter.charge(ctx.limits, path.len())?;
+    if gitignore::excluded(&ctx.gitignores, &path, false) {
+        ctx.ignore(path, item.size, Reason::Gitignore);
         return Ok(());
     }
     if classify(&path).is_none() {

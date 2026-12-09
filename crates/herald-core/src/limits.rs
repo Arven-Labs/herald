@@ -21,10 +21,29 @@ pub struct LimitsSpec {
     pub max_component_bytes: usize,
     /// Bytes do caminho relativo à raiz.
     pub max_path_bytes: usize,
-    /// Pastas podadas (`node_modules`, `target`...) e nomes `.git`/`.gitmodules`. Não contam como
-    /// entrada, mas cada um custa um `statat`: sem teto, as 3.304 variantes de caixa por pasta
-    /// somariam sem fim. O padrão de 10.000 é hipótese, sem medição.
+    /// Pastas podadas (`node_modules`, `target`...), nomes `.git`/`.gitmodules` e pastas excluídas
+    /// pelo `.gitignore`. Não contam como entrada, mas cada um custa um `statat` e uma linha na
+    /// listagem: sem teto, as 3.304 variantes de caixa por pasta e as pastas de nome livre de um
+    /// `.gitignore` hostil somariam sem fim. O padrão de 10.000 é hipótese, sem medição.
     pub max_pruned_entries: usize,
+    /// Bytes de um `.gitignore` (acima: tratado como ausente, a varredura sai incompleta).
+    pub max_gitignore_bytes: u64,
+    /// Soma dos bytes de todos os `.gitignore` lidos (acima: aborta). Cada um custa até ~0,2 s para
+    /// montar o matcher (medição da fatia 1b-1), então sem este teto um repo com milhares de pastas
+    /// e um `.gitignore` grande em cada uma travaria o import.
+    pub max_gitignore_total_bytes: u64,
+    /// Globs das camadas de `.gitignore` ATIVAS ao mesmo tempo, isto é, da raiz até a pasta atual
+    /// (acima: aborta); pastas irmãs não se somam. Cada glob é uma regex própria: 13.000 em uma
+    /// pilha de 16 camadas passaram de 2 GB de memória (medição da fatia 1b-1). Hipótese: 10.000.
+    pub max_gitignore_globs: u64,
+    /// Trabalho do matcher: cada arquivo e cada pasta consultados custam
+    /// `globs ativos × (bytes do caminho + 20)` pontos (acima: aborta). **Medido só para globs
+    /// `?.md`** no runner do GitHub: ~16 ns por glob e por byte (1.000 globs, 2.000 arquivos: 1,2 s
+    /// com caminho de ~17 B, 30 s com ~900 B), então 3.000.000.000 são ~50 s para esse padrão. Não
+    /// medidos: padrões com retrocesso (`*a*a*b`), classes, e o tamanho do padrão (uma linha de
+    /// alternância de 64 KiB custou ~17 µs por consulta, ~30 vezes o que a fórmula cobra). Um repo
+    /// hostil pode gastar esse tempo de CPU antes do aborto (custo assumido). Hipótese.
+    pub max_gitignore_work: u64,
 }
 
 impl Default for LimitsSpec {
@@ -38,6 +57,10 @@ impl Default for LimitsSpec {
             max_component_bytes: 255,
             max_path_bytes: 1_024,
             max_pruned_entries: 10_000,
+            max_gitignore_bytes: 65_536,
+            max_gitignore_total_bytes: 1_048_576,
+            max_gitignore_globs: 10_000,
+            max_gitignore_work: 3_000_000_000,
         }
     }
 }
@@ -51,6 +74,10 @@ pub const CAP_DEPTH: usize = 256;
 pub const CAP_COMPONENT_BYTES: usize = 255;
 pub const CAP_PATH_BYTES: usize = 4_096;
 pub const CAP_PRUNED_ENTRIES: usize = 1_000_000;
+pub const CAP_GITIGNORE_BYTES: u64 = 16 * 1024 * 1024;
+pub const CAP_GITIGNORE_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+pub const CAP_GITIGNORE_GLOBS: u64 = 1_000_000;
+pub const CAP_GITIGNORE_WORK: u64 = 100_000_000_000;
 
 /// Por que um `LimitsSpec` foi recusado, com o nome do campo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +97,10 @@ pub struct Limits {
     max_component_bytes: usize,
     max_path_bytes: usize,
     max_pruned_entries: usize,
+    max_gitignore_bytes: u64,
+    max_gitignore_total_bytes: u64,
+    max_gitignore_globs: u64,
+    max_gitignore_work: u64,
 }
 
 impl Limits {
@@ -98,6 +129,26 @@ impl Limits {
             spec.max_pruned_entries,
             CAP_PRUNED_ENTRIES,
         )?;
+        check(
+            "max_gitignore_bytes",
+            spec.max_gitignore_bytes,
+            CAP_GITIGNORE_BYTES,
+        )?;
+        check(
+            "max_gitignore_total_bytes",
+            spec.max_gitignore_total_bytes,
+            CAP_GITIGNORE_TOTAL_BYTES,
+        )?;
+        check(
+            "max_gitignore_globs",
+            spec.max_gitignore_globs,
+            CAP_GITIGNORE_GLOBS,
+        )?;
+        check(
+            "max_gitignore_work",
+            spec.max_gitignore_work,
+            CAP_GITIGNORE_WORK,
+        )?;
         Ok(Self {
             max_file_bytes: spec.max_file_bytes,
             max_total_bytes: spec.max_total_bytes,
@@ -107,6 +158,10 @@ impl Limits {
             max_component_bytes: spec.max_component_bytes,
             max_path_bytes: spec.max_path_bytes,
             max_pruned_entries: spec.max_pruned_entries,
+            max_gitignore_bytes: spec.max_gitignore_bytes,
+            max_gitignore_total_bytes: spec.max_gitignore_total_bytes,
+            max_gitignore_globs: spec.max_gitignore_globs,
+            max_gitignore_work: spec.max_gitignore_work,
         })
     }
 
@@ -148,6 +203,26 @@ impl Limits {
     #[must_use]
     pub fn max_pruned_entries(&self) -> usize {
         self.max_pruned_entries
+    }
+
+    #[must_use]
+    pub fn max_gitignore_bytes(&self) -> u64 {
+        self.max_gitignore_bytes
+    }
+
+    #[must_use]
+    pub fn max_gitignore_total_bytes(&self) -> u64 {
+        self.max_gitignore_total_bytes
+    }
+
+    #[must_use]
+    pub fn max_gitignore_globs(&self) -> u64 {
+        self.max_gitignore_globs
+    }
+
+    #[must_use]
+    pub fn max_gitignore_work(&self) -> u64 {
+        self.max_gitignore_work
     }
 }
 
@@ -197,6 +272,10 @@ mod tests {
         assert_eq!(l.max_component_bytes(), 255);
         assert_eq!(l.max_path_bytes(), 1_024);
         assert_eq!(l.max_pruned_entries(), 10_000);
+        assert_eq!(l.max_gitignore_bytes(), 65_536);
+        assert_eq!(l.max_gitignore_total_bytes(), 1_048_576);
+        assert_eq!(l.max_gitignore_globs(), 10_000);
+        assert_eq!(l.max_gitignore_work(), 3_000_000_000);
     }
 
     #[test]
@@ -210,6 +289,10 @@ mod tests {
             with(|s| s.max_component_bytes = 0),
             with(|s| s.max_path_bytes = 0),
             with(|s| s.max_pruned_entries = 0),
+            with(|s| s.max_gitignore_bytes = 0),
+            with(|s| s.max_gitignore_total_bytes = 0),
+            with(|s| s.max_gitignore_globs = 0),
+            with(|s| s.max_gitignore_work = 0),
         ];
         let want = [
             "max_file_bytes",
@@ -220,6 +303,10 @@ mod tests {
             "max_component_bytes",
             "max_path_bytes",
             "max_pruned_entries",
+            "max_gitignore_bytes",
+            "max_gitignore_total_bytes",
+            "max_gitignore_globs",
+            "max_gitignore_work",
         ];
         let wrong: Vec<String> = got
             .into_iter()
@@ -241,6 +328,10 @@ mod tests {
             with(|s| s.max_component_bytes = CAP_COMPONENT_BYTES),
             with(|s| s.max_path_bytes = CAP_PATH_BYTES),
             with(|s| s.max_pruned_entries = CAP_PRUNED_ENTRIES),
+            with(|s| s.max_gitignore_bytes = CAP_GITIGNORE_BYTES),
+            with(|s| s.max_gitignore_total_bytes = CAP_GITIGNORE_TOTAL_BYTES),
+            with(|s| s.max_gitignore_globs = CAP_GITIGNORE_GLOBS),
+            with(|s| s.max_gitignore_work = CAP_GITIGNORE_WORK),
         ];
         let refused_ok: Vec<String> = ok
             .iter()
@@ -277,6 +368,22 @@ mod tests {
                 with(|s| s.max_pruned_entries = CAP_PRUNED_ENTRIES + 1),
                 "max_pruned_entries",
             ),
+            (
+                with(|s| s.max_gitignore_bytes = CAP_GITIGNORE_BYTES + 1),
+                "max_gitignore_bytes",
+            ),
+            (
+                with(|s| s.max_gitignore_total_bytes = CAP_GITIGNORE_TOTAL_BYTES + 1),
+                "max_gitignore_total_bytes",
+            ),
+            (
+                with(|s| s.max_gitignore_globs = CAP_GITIGNORE_GLOBS + 1),
+                "max_gitignore_globs",
+            ),
+            (
+                with(|s| s.max_gitignore_work = CAP_GITIGNORE_WORK + 1),
+                "max_gitignore_work",
+            ),
         ];
         let wrong: Vec<String> = over
             .into_iter()
@@ -297,6 +404,10 @@ mod tests {
             s.max_component_bytes = 1;
             s.max_path_bytes = 1;
             s.max_pruned_entries = 1;
+            s.max_gitignore_bytes = 1;
+            s.max_gitignore_total_bytes = 1;
+            s.max_gitignore_globs = 1;
+            s.max_gitignore_work = 1;
         })
         .is_ok());
     }
