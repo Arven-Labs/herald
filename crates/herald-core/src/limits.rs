@@ -21,6 +21,9 @@ pub struct LimitsSpec {
     pub max_component_bytes: usize,
     /// Bytes do caminho relativo à raiz.
     pub max_path_bytes: usize,
+    /// Pastas podadas listadas (`node_modules`, `target`...). Não contam como entrada, mas cada
+    /// uma gera um item: sem teto, as 2.272 variantes de caixa por pasta somariam sem fim.
+    pub max_pruned_entries: usize,
 }
 
 impl Default for LimitsSpec {
@@ -33,6 +36,7 @@ impl Default for LimitsSpec {
             max_depth: 32,
             max_component_bytes: 255,
             max_path_bytes: 1_024,
+            max_pruned_entries: 10_000,
         }
     }
 }
@@ -45,6 +49,7 @@ pub const CAP_ENTRIES: usize = 10_000_000;
 pub const CAP_DEPTH: usize = 256;
 pub const CAP_COMPONENT_BYTES: usize = 255;
 pub const CAP_PATH_BYTES: usize = 4_096;
+pub const CAP_PRUNED_ENTRIES: usize = 1_000_000;
 
 /// Por que um `LimitsSpec` foi recusado, com o nome do campo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +68,7 @@ pub struct Limits {
     max_depth: usize,
     max_component_bytes: usize,
     max_path_bytes: usize,
+    max_pruned_entries: usize,
 }
 
 impl Limits {
@@ -86,6 +92,11 @@ impl Limits {
             CAP_COMPONENT_BYTES,
         )?;
         check_len("max_path_bytes", spec.max_path_bytes, CAP_PATH_BYTES)?;
+        check_len(
+            "max_pruned_entries",
+            spec.max_pruned_entries,
+            CAP_PRUNED_ENTRIES,
+        )?;
         Ok(Self {
             max_file_bytes: spec.max_file_bytes,
             max_total_bytes: spec.max_total_bytes,
@@ -94,6 +105,7 @@ impl Limits {
             max_depth: spec.max_depth,
             max_component_bytes: spec.max_component_bytes,
             max_path_bytes: spec.max_path_bytes,
+            max_pruned_entries: spec.max_pruned_entries,
         })
     }
 
@@ -130,6 +142,11 @@ impl Limits {
     #[must_use]
     pub fn max_path_bytes(&self) -> usize {
         self.max_path_bytes
+    }
+
+    #[must_use]
+    pub fn max_pruned_entries(&self) -> usize {
+        self.max_pruned_entries
     }
 }
 
@@ -178,6 +195,7 @@ mod tests {
         assert_eq!(l.max_depth(), 32);
         assert_eq!(l.max_component_bytes(), 255);
         assert_eq!(l.max_path_bytes(), 1_024);
+        assert_eq!(l.max_pruned_entries(), 10_000);
     }
 
     #[test]
@@ -190,6 +208,7 @@ mod tests {
             with(|s| s.max_depth = 0),
             with(|s| s.max_component_bytes = 0),
             with(|s| s.max_path_bytes = 0),
+            with(|s| s.max_pruned_entries = 0),
         ];
         let want = [
             "max_file_bytes",
@@ -199,6 +218,7 @@ mod tests {
             "max_depth",
             "max_component_bytes",
             "max_path_bytes",
+            "max_pruned_entries",
         ];
         let wrong: Vec<String> = got
             .into_iter()
@@ -219,6 +239,7 @@ mod tests {
             with(|s| s.max_depth = CAP_DEPTH),
             with(|s| s.max_component_bytes = CAP_COMPONENT_BYTES),
             with(|s| s.max_path_bytes = CAP_PATH_BYTES),
+            with(|s| s.max_pruned_entries = CAP_PRUNED_ENTRIES),
         ];
         let refused_ok: Vec<String> = ok
             .iter()
@@ -251,6 +272,10 @@ mod tests {
                 with(|s| s.max_path_bytes = CAP_PATH_BYTES + 1),
                 "max_path_bytes",
             ),
+            (
+                with(|s| s.max_pruned_entries = CAP_PRUNED_ENTRIES + 1),
+                "max_pruned_entries",
+            ),
         ];
         let wrong: Vec<String> = over
             .into_iter()
@@ -270,6 +295,7 @@ mod tests {
             s.max_depth = 1;
             s.max_component_bytes = 1;
             s.max_path_bytes = 1;
+            s.max_pruned_entries = 1;
         })
         .is_ok());
     }

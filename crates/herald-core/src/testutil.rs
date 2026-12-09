@@ -16,11 +16,21 @@ pub struct Tree {
 
 impl Tree {
     pub fn new() -> Self {
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root =
-            std::env::temp_dir().join(format!("herald-core-test-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).expect("criar a pasta do teste");
+        // Nome imprevisível e `create_dir` (falha se já existe): um link plantado em /tmp por outro
+        // usuário não é seguido nem reaproveitado.
+        let root = loop {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos());
+            let candidate = std::env::temp_dir().join(format!(
+                "herald-core-test-{}-{n}-{nanos:x}",
+                std::process::id()
+            ));
+            if fs::create_dir(&candidate).is_ok() {
+                break candidate;
+            }
+        };
         Self {
             root,
             restore: RefCell::new(Vec::new()),
@@ -69,19 +79,44 @@ impl Tree {
 
     /// Tira a permissão de `rel` (`0o000`) e anota para devolvê-la antes de apagar a pasta.
     /// Devolve `false` quando a permissão não vale (rodando como root): o teste deve pular, dizendo.
+    /// **No CI (`CI` definido) isso é falha, não pulo:** um teste verde que não rodou não prova nada.
     pub fn deny(&self, rel: &str) -> bool {
         let p = self.path(rel);
-        self.restore.borrow_mut().push(p.clone());
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o000)).expect("chmod 000");
+        self.chmod(&p, 0o000);
         let still_readable = if p.is_dir() {
             fs::read_dir(&p).is_ok()
         } else {
             fs::File::open(&p).is_ok()
         };
-        if still_readable {
-            eprintln!("PULADO: a permissão 000 não vale para este usuário (root?)");
+        Self::skipped_or_fail(still_readable)
+    }
+
+    /// Deixa a pasta `rel` legível mas sem `x` (`0o444`): dá para listar os nomes e não dá para
+    /// olhar (`statat`) nenhuma entrada. Mesma regra de pulo que `deny`.
+    pub fn deny_enter(&self, rel: &str) -> bool {
+        let p = self.path(rel);
+        self.chmod(&p, 0o444);
+        let still_enterable = fs::read_dir(&p)
+            .ok()
+            .and_then(|mut it| it.next())
+            .is_some_and(|e| e.is_ok_and(|e| fs::symlink_metadata(e.path()).is_ok()));
+        Self::skipped_or_fail(still_enterable)
+    }
+
+    fn chmod(&self, p: &Path, mode: u32) {
+        self.restore.borrow_mut().push(p.to_path_buf());
+        fs::set_permissions(p, fs::Permissions::from_mode(mode)).expect("chmod");
+    }
+
+    fn skipped_or_fail(permission_did_not_apply: bool) -> bool {
+        if permission_did_not_apply {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "a permissão não vale neste usuário (root?) e o CI não pode pular teste calado"
+            );
+            eprintln!("PULADO: a permissão não vale para este usuário (root?)");
         }
-        !still_readable
+        !permission_did_not_apply
     }
 }
 

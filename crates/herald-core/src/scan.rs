@@ -62,6 +62,8 @@ pub enum Ceiling {
     Entries,
     TotalBytes,
     PermittedFiles,
+    /// Pastas podadas listadas além de `max_pruned_entries`.
+    PrunedEntries,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -697,6 +699,82 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_swapped_for_a_symlink_after_the_listing_is_not_entered() {
+        let outside = Tree::new();
+        outside.write("README.md", b"outside readme");
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"# a");
+        let docs = t.path("docs");
+        let target = outside.root().to_path_buf();
+        let s = scan_with_hook(t.root(), &Limits::default(), &mut |dir| {
+            if dir.is_empty() {
+                std::fs::remove_dir_all(&docs).expect("remover a pasta");
+                std::os::unix::fs::symlink(&target, &docs).expect("trocar por symlink");
+            }
+        })
+        .expect("a raiz é válida");
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "docs"),
+            Some(Decision::Ignored(Reason::Symlink)),
+            "a pasta trocada por um link não é seguida; entradas: {:?}",
+            all_paths(&s)
+        );
+        assert_eq!(allowed(&s), vec!["README.md".to_string()]);
+    }
+
+    #[test]
+    fn a_file_swapped_for_a_fifo_or_a_folder_after_the_listing_is_not_opened_blocking() {
+        let t = Tree::new();
+        t.write("package.json", b"{}");
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"# a");
+        let readme = t.path("README.md");
+        let doc = t.path("docs/a.md");
+        let root = t.root().to_path_buf();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = scan_with_hook(&root, &Limits::default(), &mut |dir| {
+                if dir.is_empty() {
+                    std::fs::remove_file(&readme).expect("remover o README");
+                    rustix::fs::mknodat(
+                        rustix::fs::CWD,
+                        &readme,
+                        rustix::fs::FileType::Fifo,
+                        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+                        0,
+                    )
+                    .expect("trocar por FIFO");
+                } else if dir == b"docs" {
+                    std::fs::remove_file(&doc).expect("remover o doc");
+                    std::fs::create_dir(&doc).expect("trocar por pasta");
+                }
+            });
+            let _ = tx.send(result);
+        });
+        let s = rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("a varredura travou: o FIFO trocado foi aberto sem NONBLOCK?")
+            .expect("a raiz é válida");
+        assert_eq!(
+            decision(&s, "package.json"),
+            Some(Decision::Allowed),
+            "premissa: o arquivo não trocado continua permitido"
+        );
+        assert_eq!(
+            decision(&s, "README.md"),
+            Some(Decision::Ignored(Reason::SpecialFile)),
+            "o FIFO posto depois da listagem não é lido"
+        );
+        assert_eq!(
+            decision(&s, "docs/a.md"),
+            Some(Decision::Ignored(Reason::SpecialFile)),
+            "a pasta posta no lugar do arquivo não é lida como arquivo"
+        );
+    }
+
+    #[test]
     fn a_fifo_is_ignored_and_the_scan_does_not_hang() {
         let t = Tree::new();
         t.write("package.json", b"{}");
@@ -926,6 +1004,101 @@ mod tests {
     }
 
     #[test]
+    fn listing_counts_what_the_parent_folders_already_listed_not_only_what_was_visited() {
+        // Teto de 5 entradas. A raiz lista 2 nomes (README.md e docs), `docs` lista 3 (a, b, c): 5
+        // de 5 já listados quando `docs/a` vai ser lida, e ela tem 3. Contar só o que foi
+        // visitado deixaria `docs/a` ser lida inteira; contar o que os pais listaram aborta antes.
+        let t = Tree::new();
+        for dir in ["a", "b", "c"] {
+            for f in ["f1.md", "f2.md", "f3.md"] {
+                t.write(&format!("docs/{dir}/{f}"), b"x");
+            }
+        }
+        t.write("README.md", b"x");
+        let mut listed_dirs: Vec<Vec<u8>> = Vec::new();
+        let s = scan_with_hook(t.root(), &limits(|s| s.max_entries = 5), &mut |d| {
+            listed_dirs.push(d.to_vec());
+        })
+        .expect("a raiz é válida");
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::Entries));
+        assert!(
+            listed_dirs.contains(&b"docs".to_vec()),
+            "premissa: `docs` foi listada: {listed_dirs:?}"
+        );
+        assert!(
+            !listed_dirs.contains(&b"docs/a".to_vec()),
+            "`docs/a` foi listada com o teto já gasto pelos pais: {listed_dirs:?}"
+        );
+    }
+
+    #[test]
+    fn pruned_folders_have_their_own_ceiling_exact_passes_one_more_aborts() {
+        let build = |names: &[&str]| {
+            let t = Tree::new();
+            t.write("README.md", b"a");
+            for n in names {
+                t.write(&format!("{n}/x.md"), b"a");
+            }
+            t
+        };
+        let l = limits(|s| s.max_pruned_entries = 2);
+
+        let t = build(&["node_modules", "target"]);
+        let s = run_with(&t, &l);
+        assert_readme_allowed(&s);
+        assert_eq!(s.status(), Status::Complete, "2 podadas cabem em 2");
+
+        let t = build(&["node_modules", "target", "venv"]);
+        let s = run_with(&t, &l);
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::PrunedEntries));
+        assert!(s.entries().is_empty());
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_looked_at_is_no_access_and_incomplete() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"# a");
+        // `docs` fica legível mas sem `x`: os nomes saem, o `statat` de cada um falha.
+        if !t.deny_enter("docs") {
+            return;
+        }
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "docs/a.md"),
+            Some(Decision::Ignored(Reason::NoAccess))
+        );
+        assert_eq!(s.status(), Status::Incomplete);
+    }
+
+    #[test]
+    fn a_mount_point_is_not_crossed() {
+        use std::os::unix::fs::MetadataExt;
+        let dev = std::fs::metadata("/dev").map(|m| m.dev());
+        let shm = std::fs::metadata("/dev/shm").map(|m| m.dev());
+        let (Ok(dev), Ok(shm)) = (dev, shm) else {
+            eprintln!("PULADO: sem /dev/shm");
+            assert!(std::env::var_os("CI").is_none(), "o CI tem /dev/shm");
+            return;
+        };
+        if dev == shm {
+            eprintln!("PULADO: /dev/shm não é outro dispositivo aqui");
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "no CI /dev/shm é um tmpfs"
+            );
+            return;
+        }
+        let s = scan(Path::new("/dev"), &Limits::default()).expect("/dev é uma pasta");
+        assert_eq!(
+            decision(&s, "shm"),
+            Some(Decision::Ignored(Reason::OtherDevice)),
+            "o tmpfs de /dev/shm é outro dispositivo e não é atravessado"
+        );
+    }
+
+    #[test]
     fn a_path_deeper_than_the_ceiling_is_ignored_and_the_scan_is_incomplete() {
         let l = limits(|s| s.max_depth = 2);
         let t = Tree::new();
@@ -1029,22 +1202,62 @@ mod tests {
         );
     }
 
-    #[test]
-    fn git_folder_and_gitmodules_are_never_listed_and_no_git_hook_runs() {
-        let t = Tree::new();
-        t.write("README.md", b"hello");
-        t.write(".gitmodules", b"[submodule \"x\"]\n\tpath = x\n");
+    /// Monta um `.git` que o `git` de verdade aceita, com `core.fsmonitor` apontando para um script
+    /// executável que cria um marcador. Devolve o caminho do marcador.
+    fn plant_fsmonitor(t: &Tree) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
         let marker = t.path("marker-ran");
         let script = t.path("fsmonitor.sh");
         t.write(
             "fsmonitor.sh",
             format!("#!/bin/sh\ntouch {}\n", marker.display()).as_bytes(),
         );
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+            .expect("tornar o script executável");
         t.write(
             ".git/config",
-            format!("[core]\n\tfsmonitor = {}\n", script.display()).as_bytes(),
+            format!(
+                "[core]\n\trepositoryformatversion = 0\n\tfsmonitor = {}\n",
+                script.display()
+            )
+            .as_bytes(),
         );
         t.write(".git/HEAD", b"ref: refs/heads/main\n");
+        t.write(".git/objects/.keep", b"");
+        t.write(".git/refs/.keep", b"");
+        marker
+    }
+
+    /// Controle do teste abaixo: sem ele, "o marcador não apareceu" passa sobre um fixture que o
+    /// próprio `git` não aceitaria (auditoria: sem `objects/`, `refs/` e `+x` o `git status` nem
+    /// chega a chamar o script). Aqui o `git status` de verdade **tem** de criar o marcador.
+    #[test]
+    fn the_fsmonitor_fixture_is_able_to_detect_a_git_call() {
+        let t = Tree::new();
+        let marker = plant_fsmonitor(&t);
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(t.root())
+            .arg("status")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("o git precisa existir para o controle");
+        assert!(
+            marker.exists(),
+            "o fixture não detecta uma chamada ao git; git status saiu {:?}: {}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn git_folder_and_gitmodules_are_never_listed_and_no_git_hook_runs() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write(".gitmodules", b"[submodule \"x\"]\n\tpath = x\n");
+        let marker = plant_fsmonitor(&t);
         let s = run(&t);
         assert_readme_allowed(&s);
         let leaked: Vec<String> = all_paths(&s)
