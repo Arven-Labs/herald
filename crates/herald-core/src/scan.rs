@@ -471,6 +471,7 @@ fn walk_dir(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Resul
             if ctx.pruned > ctx.limits.max_pruned_entries() {
                 return Err(Ceiling::PrunedEntries);
             }
+            ctx.meter.charge(ctx.limits, path.len())?;
             ctx.ignore(path, 0, Reason::Gitignore);
             continue;
         }
