@@ -70,6 +70,11 @@ pub enum Ceiling {
     PrunedEntries,
     /// Soma dos bytes dos `.gitignore` lidos acima de `max_gitignore_total_bytes`.
     GitignoreBytes,
+    /// Globs de `.gitignore` somados acima de `max_gitignore_globs`.
+    GitignoreGlobs,
+    /// Trabalho do matcher acima de `max_gitignore_work` (arquivos e pastas consultados vezes os
+    /// globs das camadas ativas).
+    GitignoreWork,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

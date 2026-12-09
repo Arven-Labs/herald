@@ -32,6 +32,14 @@ pub struct LimitsSpec {
     /// montar o matcher (medição da fatia 1b-1), então sem este teto um repo com milhares de pastas
     /// e um `.gitignore` grande em cada uma travaria o import.
     pub max_gitignore_total_bytes: u64,
+    /// Globs de todos os `.gitignore` da varredura somados (acima: aborta). Cada glob é uma
+    /// regex própria: 13.000 em uma pilha de 16 camadas passaram de 2 GB de memória (medição da
+    /// fatia 1b-1). Hipótese de folga: 10.000.
+    pub max_gitignore_globs: u64,
+    /// Trabalho do matcher: cada arquivo e cada pasta consultados custam tantos "pontos" quanto há
+    /// globs nas camadas ativas (acima: aborta). Medido no runner do GitHub: ~0,7 a 1,3 µs por
+    /// ponto (globs `?.md`, o pior caso medido), então 50.000.000 são ~35 a 65 s. Hipótese.
+    pub max_gitignore_work: u64,
 }
 
 impl Default for LimitsSpec {
@@ -47,6 +55,8 @@ impl Default for LimitsSpec {
             max_pruned_entries: 10_000,
             max_gitignore_bytes: 65_536,
             max_gitignore_total_bytes: 1_048_576,
+            max_gitignore_globs: 10_000,
+            max_gitignore_work: 50_000_000,
         }
     }
 }
@@ -62,6 +72,8 @@ pub const CAP_PATH_BYTES: usize = 4_096;
 pub const CAP_PRUNED_ENTRIES: usize = 1_000_000;
 pub const CAP_GITIGNORE_BYTES: u64 = 16 * 1024 * 1024;
 pub const CAP_GITIGNORE_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+pub const CAP_GITIGNORE_GLOBS: u64 = 1_000_000;
+pub const CAP_GITIGNORE_WORK: u64 = 100_000_000_000;
 
 /// Por que um `LimitsSpec` foi recusado, com o nome do campo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +95,8 @@ pub struct Limits {
     max_pruned_entries: usize,
     max_gitignore_bytes: u64,
     max_gitignore_total_bytes: u64,
+    max_gitignore_globs: u64,
+    max_gitignore_work: u64,
 }
 
 impl Limits {
@@ -132,6 +146,8 @@ impl Limits {
             max_pruned_entries: spec.max_pruned_entries,
             max_gitignore_bytes: spec.max_gitignore_bytes,
             max_gitignore_total_bytes: spec.max_gitignore_total_bytes,
+            max_gitignore_globs: spec.max_gitignore_globs,
+            max_gitignore_work: spec.max_gitignore_work,
         })
     }
 
@@ -184,6 +200,16 @@ impl Limits {
     pub fn max_gitignore_total_bytes(&self) -> u64 {
         self.max_gitignore_total_bytes
     }
+
+    #[must_use]
+    pub fn max_gitignore_globs(&self) -> u64 {
+        self.max_gitignore_globs
+    }
+
+    #[must_use]
+    pub fn max_gitignore_work(&self) -> u64 {
+        self.max_gitignore_work
+    }
 }
 
 /// `0` desliga o limite sem erro e um valor enorme também: os dois são recusados com o nome do campo.
@@ -234,6 +260,8 @@ mod tests {
         assert_eq!(l.max_pruned_entries(), 10_000);
         assert_eq!(l.max_gitignore_bytes(), 65_536);
         assert_eq!(l.max_gitignore_total_bytes(), 1_048_576);
+        assert_eq!(l.max_gitignore_globs(), 10_000);
+        assert_eq!(l.max_gitignore_work(), 50_000_000);
     }
 
     #[test]
@@ -249,6 +277,8 @@ mod tests {
             with(|s| s.max_pruned_entries = 0),
             with(|s| s.max_gitignore_bytes = 0),
             with(|s| s.max_gitignore_total_bytes = 0),
+            with(|s| s.max_gitignore_globs = 0),
+            with(|s| s.max_gitignore_work = 0),
         ];
         let want = [
             "max_file_bytes",
@@ -261,6 +291,8 @@ mod tests {
             "max_pruned_entries",
             "max_gitignore_bytes",
             "max_gitignore_total_bytes",
+            "max_gitignore_globs",
+            "max_gitignore_work",
         ];
         let wrong: Vec<String> = got
             .into_iter()
@@ -284,6 +316,8 @@ mod tests {
             with(|s| s.max_pruned_entries = CAP_PRUNED_ENTRIES),
             with(|s| s.max_gitignore_bytes = CAP_GITIGNORE_BYTES),
             with(|s| s.max_gitignore_total_bytes = CAP_GITIGNORE_TOTAL_BYTES),
+            with(|s| s.max_gitignore_globs = CAP_GITIGNORE_GLOBS),
+            with(|s| s.max_gitignore_work = CAP_GITIGNORE_WORK),
         ];
         let refused_ok: Vec<String> = ok
             .iter()
@@ -328,6 +362,14 @@ mod tests {
                 with(|s| s.max_gitignore_total_bytes = CAP_GITIGNORE_TOTAL_BYTES + 1),
                 "max_gitignore_total_bytes",
             ),
+            (
+                with(|s| s.max_gitignore_globs = CAP_GITIGNORE_GLOBS + 1),
+                "max_gitignore_globs",
+            ),
+            (
+                with(|s| s.max_gitignore_work = CAP_GITIGNORE_WORK + 1),
+                "max_gitignore_work",
+            ),
         ];
         let wrong: Vec<String> = over
             .into_iter()
@@ -350,6 +392,8 @@ mod tests {
             s.max_pruned_entries = 1;
             s.max_gitignore_bytes = 1;
             s.max_gitignore_total_bytes = 1;
+            s.max_gitignore_globs = 1;
+            s.max_gitignore_work = 1;
         })
         .is_ok());
     }

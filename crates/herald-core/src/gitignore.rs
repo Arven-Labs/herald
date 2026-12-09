@@ -615,6 +615,71 @@ mod tests {
         assert_eq!(decision(&s, "zz/docs/a.md"), Some(Decision::Allowed));
     }
 
+    // ---- custo do matcher (medição da fatia 1b-1: 13.000 globs `?.md` sobre 20.000 arquivos
+    // passaram de 240 s, contra 89 ms sem regras; 16 camadas de 13.000 globs passaram de 2 GB)
+
+    #[test]
+    fn the_total_number_of_globs_has_a_ceiling() {
+        let build = || {
+            let t = Tree::new();
+            t.write("README.md", b"hello");
+            t.write("docs/a.md", b"a");
+            // 3 globs (comentário e linha em branco não contam).
+            t.write(".gitignore", b"# nada\ndocs/a.md\n\nzzz.md\nyyy.md\n");
+            // 2 globs.
+            t.write("docs/.gitignore", b"x.md\nw.md\n");
+            t
+        };
+        let t = build();
+        let with = |max: u64| limits(|l| l.max_gitignore_globs = max);
+        let s = run_with(t.root(), &with(5));
+        assert_eq!(s.status(), Status::Complete, "entradas: {:?}", paths(&s));
+        assert_eq!(decision(&s, "docs/a.md"), Some(GITIGNORED), "premissa");
+        let s = run_with(t.root(), &with(4));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::GitignoreGlobs));
+        assert!(s.entries().is_empty(), "lista parcial: {:?}", paths(&s));
+    }
+
+    #[test]
+    fn matcher_work_is_charged_per_file_and_per_directory_by_the_globs_in_the_stack() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"a");
+        t.write("docs/b.md", b"b");
+        // 2 globs na pilha. Consultas: a pasta `docs` (2), e os arquivos `.gitignore`, `README.md`,
+        // `docs/a.md` e `docs/b.md` (2 cada) = 10 pontos.
+        t.write(".gitignore", b"docs/a.md\nzzz.md\n");
+        let with = |max: u64| limits(|l| l.max_gitignore_work = max);
+        let s = run_with(t.root(), &with(10));
+        assert_eq!(s.status(), Status::Complete, "entradas: {:?}", paths(&s));
+        assert_eq!(decision(&s, "docs/a.md"), Some(GITIGNORED), "premissa");
+        let s = run_with(t.root(), &with(9));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::GitignoreWork));
+        assert!(s.entries().is_empty(), "lista parcial: {:?}", paths(&s));
+    }
+
+    #[test]
+    fn without_any_gitignore_the_matcher_costs_nothing() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"a");
+        let s = run_with(t.root(), &limits(|l| l.max_gitignore_work = 1));
+        assert_readme_allowed(&s);
+        assert_eq!(s.status(), Status::Complete);
+    }
+
+    #[test]
+    fn an_excluded_directory_is_charged_once() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("vendor/x.md", b"x");
+        // 1 glob. Consultas: `vendor` (1, uma só vez), `.gitignore` (1) e `README.md` (1) = 3.
+        t.write(".gitignore", b"vendor/\n");
+        let s = run_with(t.root(), &limits(|l| l.max_gitignore_work = 3));
+        assert_eq!(s.status(), Status::Complete, "entradas: {:?}", paths(&s));
+        assert_eq!(decision(&s, "vendor"), Some(GITIGNORED), "premissa");
+    }
+
     #[test]
     fn excluded_directories_have_their_own_ceiling() {
         let t = Tree::new();
