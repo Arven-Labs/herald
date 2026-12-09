@@ -2,6 +2,18 @@
 
 Mais recente no topo.
 
+### 2026-12-09 — Sessão 5, fatia 0 (esqueleto Rust e CI) e etapa 0 da fatia 1
+
+- **Sessão individual, plan mode.** Plano das fatias 0 e 1 aprovado; a fatia 1 foi dividida em **1a** (o que entra: limites, abertura sem seguir link, varredura, lista, segredo) e **1b** (como aparece: `.gitignore`, escape, listagens, CLI).
+- **Fatia 0 (este PR):** workspace Cargo com `herald-core` (lib, só `version()`) e `herald-cli` (bin `herald`, imprime a versão), lints do workspace (`unsafe_code = "forbid"`, `clippy::all`), `Cargo.lock` gerado com `cargo generate-lockfile --offline` (só dependências de caminho), e o CI `rust.yml` (jobs `rust`: fmt, clippy `-D warnings`, test, `--locked`; e `audit`: `cargo-audit 0.22.2`), no modelo do arca. **Sem job `msrv`**. **Não há rodada vermelha:** não existe asserção a falhar; a prova é o CI verde (`rust` e `audit`, run 48201448946) e duas mutações de CI, que **caíram nos passos previstos, lidos pelo nome do passo no log**: código mal formatado (#6, `mut/ci-fmt`, `963eb6f`) caiu em `Format`; `return` desnecessário (#7, `mut/ci-clippy`, `584548f`) passou o `Format` e caiu em `Clippy` (`needless_return`, por `clippy::all` com `-D warnings`). O `audit` passou nas duas. Os dois PRs foram fechados com `--delete-branch`.
+- **Etapa 0 da fatia 1 (medido em 2026-12-09, tarballs do crates.io conferidos contra o checksum do registro):**
+  - `rustix =1.1.6` (já usado no arca): Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, 1 dono no registro, última versão. OSV lista 2 avisos, **nenhum atinge a 1.1.6** (GHSA-c827 foi corrigido nas séries 0.35 a 0.38; RUSTSEC-2026-0486 foi corrigido na 1.1.6). Puxa `bitflags` e `linux-raw-sys`.
+  - `ignore =0.4.35` (Unlicense OR MIT, MSRV 1.88, 1 dono): **lida a fonte.** `GitignoreBuilder::add` abre o arquivo com `File::open` (segue link) e `Gitignore::global` lê `core.excludesFile` e o `~/.gitconfig`; **`add_line` e `matched` não tocam o disco**, então o herald lê o `.gitignore` por conta própria (`openat`, `O_NOFOLLOW`, teto de 64 KiB) e só entrega as linhas. Nunca `add`, `global` nem `WalkBuilder`. 12 transitivas (`cargo tree`): `crossbeam-deque`, `-epoch`, `-utils`, `globset`, `aho-corasick`, `bstr`, `log`, `regex-automata`, `regex-syntax`, `memchr`, `same-file`, `walkdir`. Sem `unsafe` na própria `ignore`; o das transitivas **não foi medido**. OSV: nenhum aviso para `ignore`, `globset`, `regex-automata`, `memchr`.
+  - `unicode-general-category =1.1.0` (Apache-2.0, Unicode **16.0.0** = a da VM, zero dependências, `build.rs` próprio que gera a tabela). **Não traz `Default_Ignorable_Code_Point`:** o herald leva uma tabela própria extraída de `DerivedCoreProperties.txt` 16.0.0 (29 faixas: `00AD`, `034F`, `061C`, `115F..1160`, `17B4..17B5`, `180B..180F`, `200B..200F`, `202A..202E`, `2060..206F`, `3164`, `FE00..FE0F`, `FEFF`, `FFA0`, `FFF0..FFF8`, `1BCA0..1BCA3`, `1D173..1D17A`, `E0000..E0FFF`) mais `U+2800` e `U+FFFC` (a ADR 0006 os cita à parte). **Dono aprovou as 3 dependências em 2026-12-09; nenhuma outra** (sem `tempfile`, sem `clap`).
+  - **MSRV:** o piso é 1.88 (por causa da `ignore`); está em `rust-version` do workspace, **não medido por compilação** na fatia 0.
+  - **Não medido:** `Path::extension("README.")` e o `lstat("link/")` (viram teste de caracterização na 1a); `unsafe` das transitivas; comportamento fora do Linux.
+- **Fica para o dono:** tornar `rust` e `audit` checks obrigatórios no ruleset `protect-main` (hoje só `guard`); isso muda o ruleset e não é feito pela IA.
+
 ### 2026-12-09 — Sessão 4, corte do MVP (P-05, ADR 0006)
 
 - **Sessão individual, plan mode.** O dono adiou P-02 (nome) e P-06 (licença do conteúdo gerado): "primeiro útil para mim". Registrado no `PENDING` como adiadas, sem bloqueio.

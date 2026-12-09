@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-09 (Sessão 4: corte do MVP, ADR 0006; Fase 0 só docs)
+> Última atualização: 2026-12-09 (Sessão 5: fatia 0, esqueleto Rust e CI; ADR 0006 mesclada)
 
 ## Como usar este arquivo
 
