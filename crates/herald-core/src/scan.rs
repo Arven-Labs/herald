@@ -68,15 +68,15 @@ pub enum Ceiling {
     PermittedFiles,
     /// Itens que não contam como entrada (pastas podadas, `.git`, `.gitmodules` e pastas excluídas
     /// pelo `.gitignore`) além de `max_pruned_entries`. Pode vir no lugar de `Entries` ou de
-    /// `Gitignore*` quando mais de um teto estoura na mesma pasta: vale o que a leitura da pasta
+    /// `GitignoreWork` quando mais de um teto estoura na mesma pasta: vale o que a leitura da pasta
     /// (ordem do `readdir`) achar primeiro; o código de saída é o mesmo.
     PrunedEntries,
     /// Soma dos bytes dos `.gitignore` lidos acima de `max_gitignore_total_bytes`.
     GitignoreBytes,
-    /// Globs de `.gitignore` somados acima de `max_gitignore_globs`.
+    /// Globs das camadas de `.gitignore` ativas ao mesmo tempo acima de `max_gitignore_globs`.
     GitignoreGlobs,
-    /// Trabalho do matcher acima de `max_gitignore_work` (arquivos e pastas consultados vezes os
-    /// globs das camadas ativas).
+    /// Trabalho do matcher acima de `max_gitignore_work`: arquivos e pastas consultados, cada um
+    /// vezes os globs das camadas ativas e os bytes do caminho.
     GitignoreWork,
 }
 
@@ -229,9 +229,8 @@ struct Ctx<'a> {
     /// Entradas que contam para o teto, já listadas (inclui as de pastas ainda não percorridas).
     listed: usize,
     /// Itens que não contam como entrada (pastas podadas, `.git`, `.gitmodules` e pastas excluídas
-    /// pelo `.gitignore`) e têm teto próprio. Uma pasta excluída que também passa de profundidade
-    /// ou de caminho já foi contada na listagem e sai `PathAboveCeiling` (código 4) sem somar aqui:
-    /// se o teto estourar por causa dela, o aborto (código 3) é falha fechada.
+    /// pelo `.gitignore`) e têm teto próprio. A pasta excluída é contada antes dos tetos de
+    /// profundidade e de caminho, como a podada.
     pruned: usize,
     permitted: usize,
     total_bytes: u64,
@@ -241,7 +240,7 @@ struct Ctx<'a> {
     gitignores: Vec<Gitignore>,
     /// Soma dos bytes dos `.gitignore` lidos.
     gitignore_bytes: u64,
-    /// Trabalho do matcher (consultas vezes globs ativos).
+    /// Trabalho do matcher (consultas × globs ativos × bytes do caminho).
     meter: gitignore::Meter,
 }
 
@@ -465,6 +464,16 @@ fn walk_dir(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Resul
             ctx.ignore(path, 0, Reason::Pruned);
             continue;
         }
+        // Como a podada, a pasta excluída não é aberta: conta no teto próprio antes de qualquer
+        // teto de profundidade ou de caminho, para que nenhuma pasta de nome livre fuja da conta.
+        if kind == FileType::Directory && item.excluded {
+            ctx.pruned += 1;
+            if ctx.pruned > ctx.limits.max_pruned_entries() {
+                return Err(Ceiling::PrunedEntries);
+            }
+            ctx.ignore(path, 0, Reason::Gitignore);
+            continue;
+        }
         if depth + 1 > ctx.limits.max_depth()
             || name.len() > ctx.limits.max_component_bytes()
             || path.len() > ctx.limits.max_path_bytes()
@@ -475,13 +484,6 @@ fn walk_dir(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Resul
         }
         match kind {
             FileType::Symlink => ctx.ignore(path, 0, Reason::Symlink),
-            FileType::Directory if item.excluded => {
-                ctx.pruned += 1;
-                if ctx.pruned > ctx.limits.max_pruned_entries() {
-                    return Err(Ceiling::PrunedEntries);
-                }
-                ctx.ignore(path, 0, Reason::Gitignore);
-            }
             FileType::Directory => descend(ctx, dir, item, path, depth)?,
             FileType::RegularFile => file(ctx, dir, item, path)?,
             _ => ctx.ignore(path, 0, Reason::SpecialFile),

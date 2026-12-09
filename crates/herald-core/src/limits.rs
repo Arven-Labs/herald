@@ -37,10 +37,12 @@ pub struct LimitsSpec {
     /// pilha de 16 camadas passaram de 2 GB de memória (medição da fatia 1b-1). Hipótese: 10.000.
     pub max_gitignore_globs: u64,
     /// Trabalho do matcher: cada arquivo e cada pasta consultados custam
-    /// `globs ativos × (bytes do caminho + 20)` pontos (acima: aborta). Medido no runner do GitHub
-    /// com globs `?.md`, o pior caso medido: ~16 ns por glob e por byte (1.000 globs, 2.000
-    /// arquivos: 1,2 s com caminho de ~17 B, 30 s com ~900 B), então 3.000.000.000 são ~50 s. Um
-    /// repo hostil pode gastar esse tempo de CPU antes do aborto (custo assumido). Hipótese.
+    /// `globs ativos × (bytes do caminho + 20)` pontos (acima: aborta). **Medido só para globs
+    /// `?.md`** no runner do GitHub: ~16 ns por glob e por byte (1.000 globs, 2.000 arquivos: 1,2 s
+    /// com caminho de ~17 B, 30 s com ~900 B), então 3.000.000.000 são ~50 s para esse padrão. Não
+    /// medidos: padrões com retrocesso (`*a*a*b`), classes, e o tamanho do padrão (uma linha de
+    /// alternância de 64 KiB custou ~17 µs por consulta, ~30 vezes o que a fórmula cobra). Um repo
+    /// hostil pode gastar esse tempo de CPU antes do aborto (custo assumido). Hipótese.
     pub max_gitignore_work: u64,
 }
 

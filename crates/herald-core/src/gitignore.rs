@@ -744,6 +744,49 @@ mod tests {
     }
 
     #[test]
+    fn a_nested_directory_is_charged_by_its_whole_path() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("a/sub/x.md", b"x");
+        t.write(".gitignore", b"zzz.md\n");
+        // 1 glob. Consultas: `a` (1 B: 21), `.gitignore` (10 B: 30), `README.md` (9 B: 29),
+        // `a/sub` (5 B: 25) e `a/sub/x.md` (10 B: 30) = 135. Cobrar só o nome `sub` (3 B) daria 133.
+        let with = |max: u64| limits(|l| l.max_gitignore_work = max);
+        let s = run_with(t.root(), &with(135));
+        assert_eq!(s.status(), Status::Complete, "entradas: {:?}", paths(&s));
+        let s = run_with(t.root(), &with(134));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::GitignoreWork));
+    }
+
+    #[test]
+    fn excluded_directories_over_the_component_ceiling_still_count_toward_their_ceiling() {
+        let t = Tree::new();
+        t.write(".gitignore", b"x*/\n");
+        for dir in ["a", "b"] {
+            for name in ["x1", "x2"] {
+                t.write(&format!("{dir}/{name}/f.md"), b"f");
+            }
+        }
+        // `x1` e `x2` (2 B) passam do teto de 1 B por componente, mas são pastas excluídas e
+        // contam no teto próprio antes dele: 2 em `a` e 2 em `b`, nenhuma pasta passa de 3 sozinha.
+        let with = |max: usize| {
+            limits(|l| {
+                l.max_component_bytes = 1;
+                l.max_pruned_entries = max;
+            })
+        };
+        let s = run_with(t.root(), &with(4));
+        assert_eq!(s.status(), Status::Incomplete, "entradas: {:?}", paths(&s));
+        assert_eq!(
+            decision(&s, "b/x2"),
+            Some(GITIGNORED),
+            "premissa: a exclusão vale antes do teto do componente"
+        );
+        let s = run_with(t.root(), &with(3));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::PrunedEntries));
+    }
+
+    #[test]
     fn git_and_pruned_directories_are_not_charged() {
         let t = Tree::new();
         t.write("README.md", b"hello");
