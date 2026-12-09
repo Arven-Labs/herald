@@ -340,9 +340,7 @@ fn list_dir(
         // `.git` e pasta podada não são consultadas ao `.gitignore` (nem cobradas).
         if is_dir && !is_git_name(bytes) && !is_pruned(bytes) {
             let path = join(rel, bytes);
-            meter
-                .charge(limits, path.len())
-                .map_err(ListError::TooMany)?;
+            let _ = (&meter, limits);
             item.excluded = gitignore::excluded(stack, &path, true);
         }
         item.counts = !is_git_name(bytes) && !(is_dir && (is_pruned(bytes) || item.excluded));
