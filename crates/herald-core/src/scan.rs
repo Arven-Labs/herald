@@ -1,0 +1,1332 @@
+//! A varredura (ADR 0006, fatia 1a): percorre uma pasta **sem seguir link, sem executar nada e sem
+//! rodar `git`**, e devolve, para cada arquivo, se ele é `Allowed` (pode ir ao prompt) ou
+//! `Ignored(motivo)`. O texto mostrado ao usuário e o escape são da fatia 1b.
+//!
+//! Contrato de saída (a CLI da 1b o traduz em código de saída):
+//! - `Err(InvalidRoot)`: a raiz não existe ou não é pasta (código 2);
+//! - `Status::CeilingExceeded`: um teto de aborto foi passado e **não há lista parcial** (código 3);
+//! - `Status::Incomplete`: algo não pôde ser lido ou passou do teto do caminho; a lista sai, e o
+//!   item afetado vem marcado (código 4);
+//! - `Status::Complete`: a listagem está completa (código 0), **nunca "seguro para enviar"**.
+//!
+//! A raiz escolhida e seus ancestrais podem ser symlink (escolha do usuário, ADR 0006); dentro da
+//! raiz nenhum link é seguido (ADR 0005, T5).
+
+use std::ffi::CString;
+use std::fs::File;
+use std::io::Read;
+use std::os::fd::OwnedFd;
+use std::path::Path;
+
+use rustix::fs::{fstat, openat, statat, AtFlags, Dir, FileType, Mode, OFlags, Stat, CWD};
+use rustix::io::Errno;
+
+use crate::allow::classify;
+use crate::limits::Limits;
+use crate::secrets::is_secret_path;
+
+/// Por que um item **não** vai ao prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Fora da lista de permissão.
+    OutsideList,
+    /// O nome parece segredo (ADR 0005, T2).
+    Secret,
+    /// Tem byte NUL nos primeiros 8 KiB.
+    NotText,
+    /// Acima do teto de leitura por arquivo.
+    AboveCeiling,
+    /// Sem permissão ou erro de leitura.
+    NoAccess,
+    /// Pasta podada sem entrar (`node_modules`, `target`...).
+    Pruned,
+    /// Profundidade, componente ou caminho acima do teto.
+    PathAboveCeiling,
+    /// É um symlink (nunca seguido).
+    Symlink,
+    /// FIFO, dispositivo ou socket.
+    SpecialFile,
+    /// Pasta em outro dispositivo (ponto de montagem).
+    OtherDevice,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Allowed,
+    Ignored(Reason),
+}
+
+/// Qual teto de aborto foi passado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ceiling {
+    Entries,
+    TotalBytes,
+    PermittedFiles,
+    /// Pastas podadas listadas além de `max_pruned_entries`.
+    PrunedEntries,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Complete,
+    Incomplete,
+    CeilingExceeded(Ceiling),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanError {
+    /// A raiz não existe ou não é uma pasta.
+    InvalidRoot,
+}
+
+/// Um item da listagem: arquivo, ou pasta ignorada (podada, sem acesso, acima do teto).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    path: Vec<u8>,
+    size: u64,
+    decision: Decision,
+}
+
+impl Entry {
+    /// Caminho relativo à raiz, componentes separados por `/`, **em bytes** (o nome não é
+    /// necessariamente UTF-8).
+    #[must_use]
+    pub fn path(&self) -> &[u8] {
+        &self.path
+    }
+
+    #[must_use]
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    #[must_use]
+    pub fn decision(&self) -> Decision {
+        self.decision
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scan {
+    entries: Vec<Entry>,
+    status: Status,
+}
+
+impl Scan {
+    /// A listagem **do usuário**: tudo, com o motivo de cada `Ignored`, em ordem de caminho.
+    #[must_use]
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// A listagem **do prompt**: só o permitido. Itens excluídos não aparecem (um nome como
+    /// `.env.production` já é dado, ADR 0005, T2).
+    pub fn prompt_entries(&self) -> impl Iterator<Item = &Entry> {
+        self.entries
+            .iter()
+            .filter(|e| e.decision == Decision::Allowed)
+    }
+
+    #[must_use]
+    pub fn status(&self) -> Status {
+        self.status
+    }
+}
+
+/// Varre `root` com os tetos de `limits`.
+///
+/// # Errors
+/// `InvalidRoot` se a raiz não existe ou não é pasta.
+pub fn scan(root: &Path, limits: &Limits) -> Result<Scan, ScanError> {
+    scan_with_hook(root, limits, &mut |_| {})
+}
+
+/// Como `scan`, mas chama `after_listing` com o caminho relativo da pasta (vazio para a raiz)
+/// **depois de listar os nomes e antes de ler qualquer arquivo dela**. É a costura dos testes de
+/// "trocado depois da listagem" (TOCTOU); a produção passa um gancho vazio.
+pub(crate) fn scan_with_hook(
+    root: &Path,
+    limits: &Limits,
+    after_listing: &mut dyn FnMut(&[u8]),
+) -> Result<Scan, ScanError> {
+    // A raiz escolhida segue link (escolha do usuário, ADR 0006); de dentro dela nada é seguido.
+    let root_fd =
+        openat(CWD, root, DIR_FLAGS, Mode::empty()).map_err(|_| ScanError::InvalidRoot)?;
+    let root_stat = fstat(&root_fd).map_err(|_| ScanError::InvalidRoot)?;
+    let mut ctx = Ctx {
+        limits,
+        after_listing,
+        entries: Vec::new(),
+        listed: 0,
+        pruned: 0,
+        permitted: 0,
+        total_bytes: 0,
+        incomplete: false,
+        root_dev: dev_of(&root_stat),
+    };
+    if let Err(ceiling) = walk(&mut ctx, &root_fd, b"", 0) {
+        // Teto de aborto: sem lista parcial (ADR 0006).
+        return Ok(Scan {
+            entries: Vec::new(),
+            status: Status::CeilingExceeded(ceiling),
+        });
+    }
+    ctx.entries.sort_by(|a, b| Ord::cmp(&a.path, &b.path));
+    let status = if ctx.incomplete {
+        Status::Incomplete
+    } else {
+        Status::Complete
+    };
+    Ok(Scan {
+        entries: ctx.entries,
+        status,
+    })
+}
+
+const DIR_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::CLOEXEC);
+
+/// Abre sem seguir link e sem bloquear: um FIFO trocado na hora não trava a varredura.
+const FILE_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::NONBLOCK)
+    .union(OFlags::CLOEXEC);
+
+/// Quantos bytes do começo do arquivo são vistos para decidir "é texto" (ADR 0006).
+const TEXT_PROBE_BYTES: u64 = 8192;
+
+/// Pastas podadas sem entrar e sem contar, sem diferenciar maiúsculas (ADR 0006, hipótese de lista).
+const PRUNED: &[&[u8]] = &[
+    b"node_modules",
+    b"target",
+    b".venv",
+    b"venv",
+    b"__pycache__",
+];
+
+struct Ctx<'a> {
+    limits: &'a Limits,
+    after_listing: &'a mut dyn FnMut(&[u8]),
+    entries: Vec<Entry>,
+    /// Entradas que contam para o teto, já listadas (inclui as de pastas ainda não percorridas).
+    listed: usize,
+    /// Itens que não contam como entrada (pastas podadas, `.git`, `.gitmodules`) e têm teto próprio.
+    pruned: usize,
+    permitted: usize,
+    total_bytes: u64,
+    incomplete: bool,
+    root_dev: u64,
+}
+
+impl Ctx<'_> {
+    fn push(&mut self, path: Vec<u8>, size: u64, decision: Decision) {
+        self.entries.push(Entry {
+            path,
+            size,
+            decision,
+        });
+    }
+
+    fn ignore(&mut self, path: Vec<u8>, size: u64, reason: Reason) {
+        self.push(path, size, Decision::Ignored(reason));
+    }
+
+    /// Não deu para olhar: o item sai marcado e a varredura inteira vira incompleta.
+    fn no_access(&mut self, path: Vec<u8>, size: u64) {
+        self.incomplete = true;
+        self.ignore(path, size, Reason::NoAccess);
+    }
+}
+
+/// Uma entrada da pasta como o `statat` sem seguir link a viu. `kind` é `None` se não deu para olhar.
+struct Listed {
+    name: CString,
+    kind: Option<FileType>,
+    size: u64,
+    dev: u64,
+}
+
+enum ListError {
+    /// A própria pasta não pôde ser lida.
+    Unreadable,
+    /// Mais entradas do que o teto deixa passar.
+    TooMany,
+}
+
+/// O tipo de `st_dev` muda entre plataformas (`u64` no Linux, menor em outras): converte sem
+/// depender dele.
+#[allow(clippy::unnecessary_cast)]
+fn dev_of(st: &Stat) -> u64 {
+    st.st_dev as u64
+}
+
+/// As entradas de `dir` (sem `.` e `..`), cada uma vista sem seguir link, em ordem de bytes do nome.
+/// Para de ler quando passa de `room` entradas **que contam** (o que `.git`, `.gitmodules` e pastas
+/// podadas não são): uma pasta com milhões de nomes não pode gastar memória e tempo antes de o teto
+/// de entradas valer. `room` já desconta o que as pastas-pai listaram. As que não contam são as
+/// variantes de caixa de 7 nomes fixos (2 de git e 5 podados, até 3.304 por pasta) e entram no
+/// teto próprio de `max_pruned_entries`, conferido em `walk`.
+fn list_dir(dir: &OwnedFd, room: usize) -> Result<Vec<Listed>, ListError> {
+    let mut items = Vec::new();
+    let mut counted = 0usize;
+    for entry in Dir::read_from(dir).map_err(|_| ListError::Unreadable)? {
+        let entry = entry.map_err(|_| ListError::Unreadable)?;
+        let name = entry.file_name();
+        if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        let item = match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(st) => Listed {
+                name: name.to_owned(),
+                kind: Some(FileType::from_raw_mode(st.st_mode)),
+                size: u64::try_from(st.st_size).unwrap_or(0),
+                dev: dev_of(&st),
+            },
+            Err(_) => Listed {
+                name: name.to_owned(),
+                kind: None,
+                size: 0,
+                dev: 0,
+            },
+        };
+        let bytes = item.name.to_bytes();
+        let counts =
+            !is_git_name(bytes) && !(item.kind == Some(FileType::Directory) && is_pruned(bytes));
+        if counts {
+            if counted >= room {
+                return Err(ListError::TooMany);
+            }
+            counted += 1;
+        }
+        items.push(item);
+    }
+    items.sort_by(|a, b| Ord::cmp(a.name.to_bytes(), b.name.to_bytes()));
+    Ok(items)
+}
+
+fn join(rel: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut path = Vec::with_capacity(rel.len() + 1 + name.len());
+    path.extend_from_slice(rel);
+    if !rel.is_empty() {
+        path.push(b'/');
+    }
+    path.extend_from_slice(name);
+    path
+}
+
+/// `.git` e `.gitmodules` nunca entram em nenhuma listagem (ADR 0005, T2 e T11).
+fn is_git_name(name: &[u8]) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == b".git" || lower == b".gitmodules"
+}
+
+fn is_pruned(name: &[u8]) -> bool {
+    let lower = name.to_ascii_lowercase();
+    PRUNED.contains(&lower.as_slice())
+}
+
+fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<(), Ceiling> {
+    let room = ctx.limits.max_entries().saturating_sub(ctx.listed);
+    let items = match list_dir(dir, room) {
+        Ok(items) => {
+            ctx.listed += items
+                .iter()
+                .filter(|i| {
+                    !is_git_name(i.name.to_bytes())
+                        && !(i.kind == Some(FileType::Directory) && is_pruned(i.name.to_bytes()))
+                })
+                .count();
+            items
+        }
+        Err(ListError::TooMany) => return Err(Ceiling::Entries),
+        Err(ListError::Unreadable) => {
+            ctx.incomplete = true;
+            if !rel.is_empty() {
+                ctx.ignore(rel.to_vec(), 0, Reason::NoAccess);
+            }
+            return Ok(());
+        }
+    };
+    // Depois de listar e antes de ler qualquer arquivo: a costura do teste de "trocado depois".
+    (ctx.after_listing)(rel);
+
+    for item in &items {
+        let name = item.name.to_bytes();
+        if is_git_name(name) {
+            ctx.pruned += 1;
+            if ctx.pruned > ctx.limits.max_pruned_entries() {
+                return Err(Ceiling::PrunedEntries);
+            }
+            continue;
+        }
+        let path = join(rel, name);
+        let Some(kind) = item.kind else {
+            ctx.no_access(path, 0);
+            continue;
+        };
+        if kind == FileType::Directory && is_pruned(name) {
+            ctx.pruned += 1;
+            if ctx.pruned > ctx.limits.max_pruned_entries() {
+                return Err(Ceiling::PrunedEntries);
+            }
+            ctx.ignore(path, 0, Reason::Pruned);
+            continue;
+        }
+        if depth + 1 > ctx.limits.max_depth()
+            || name.len() > ctx.limits.max_component_bytes()
+            || path.len() > ctx.limits.max_path_bytes()
+        {
+            ctx.incomplete = true;
+            ctx.ignore(path, item.size, Reason::PathAboveCeiling);
+            continue;
+        }
+        match kind {
+            FileType::Symlink => ctx.ignore(path, 0, Reason::Symlink),
+            FileType::Directory => descend(ctx, dir, item, path, depth)?,
+            FileType::RegularFile => file(ctx, dir, item, path)?,
+            _ => ctx.ignore(path, 0, Reason::SpecialFile),
+        }
+    }
+    Ok(())
+}
+
+fn descend(
+    ctx: &mut Ctx<'_>,
+    dir: &OwnedFd,
+    item: &Listed,
+    path: Vec<u8>,
+    depth: usize,
+) -> Result<(), Ceiling> {
+    if item.dev != ctx.root_dev {
+        ctx.ignore(path, 0, Reason::OtherDevice);
+        return Ok(());
+    }
+    match openat(
+        dir,
+        item.name.as_c_str(),
+        DIR_FLAGS.union(OFlags::NOFOLLOW),
+        Mode::empty(),
+    ) {
+        Ok(sub) => walk(ctx, &sub, &path, depth + 1),
+        // Trocada por um link depois da listagem.
+        Err(e) if e == Errno::LOOP || e == Errno::NOTDIR => {
+            ctx.ignore(path, 0, Reason::Symlink);
+            Ok(())
+        }
+        Err(_) => {
+            ctx.no_access(path, 0);
+            Ok(())
+        }
+    }
+}
+
+/// Decide um arquivo regular, na ordem: segredo, lista, abrir sem seguir link, tipo e tamanho no
+/// descritor aberto, texto, e só então os tetos de aborto (só arquivo permitido conta).
+fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Result<(), Ceiling> {
+    if is_secret_path(&path) {
+        ctx.ignore(path, item.size, Reason::Secret);
+        return Ok(());
+    }
+    if classify(&path).is_none() {
+        ctx.ignore(path, item.size, Reason::OutsideList);
+        return Ok(());
+    }
+    let fd = match openat(dir, item.name.as_c_str(), FILE_FLAGS, Mode::empty()) {
+        Ok(fd) => fd,
+        // Trocado por um symlink depois da listagem: `O_NOFOLLOW` recusa com ELOOP.
+        Err(e) if e == Errno::LOOP => {
+            ctx.ignore(path, item.size, Reason::Symlink);
+            return Ok(());
+        }
+        Err(_) => {
+            ctx.no_access(path, item.size);
+            return Ok(());
+        }
+    };
+    let Ok(st) = fstat(&fd) else {
+        ctx.no_access(path, item.size);
+        return Ok(());
+    };
+    if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile {
+        ctx.ignore(path, item.size, Reason::SpecialFile);
+        return Ok(());
+    }
+    let size = u64::try_from(st.st_size).unwrap_or(0);
+    if size > ctx.limits.max_file_bytes() {
+        ctx.ignore(path, size, Reason::AboveCeiling);
+        return Ok(());
+    }
+    let mut head = Vec::new();
+    if File::from(fd)
+        .take(TEXT_PROBE_BYTES)
+        .read_to_end(&mut head)
+        .is_err()
+    {
+        ctx.no_access(path, size);
+        return Ok(());
+    }
+    if head.contains(&0) {
+        ctx.ignore(path, size, Reason::NotText);
+        return Ok(());
+    }
+    ctx.permitted += 1;
+    if ctx.permitted > ctx.limits.max_permitted_files() {
+        return Err(Ceiling::PermittedFiles);
+    }
+    ctx.total_bytes = ctx.total_bytes.saturating_add(size);
+    if ctx.total_bytes > ctx.limits.max_total_bytes() {
+        return Err(Ceiling::TotalBytes);
+    }
+    ctx.push(path, size, Decision::Allowed);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+    use crate::limits::LimitsSpec;
+    use crate::testutil::Tree;
+
+    fn limits(f: impl FnOnce(&mut LimitsSpec)) -> Limits {
+        let mut spec = LimitsSpec::default();
+        f(&mut spec);
+        Limits::new(spec).expect("tetos válidos no teste")
+    }
+
+    fn run(tree: &Tree) -> Scan {
+        scan(tree.root(), &Limits::default()).expect("a raiz é válida")
+    }
+
+    fn run_with(tree: &Tree, l: &Limits) -> Scan {
+        scan(tree.root(), l).expect("a raiz é válida")
+    }
+
+    fn decision(s: &Scan, path: &str) -> Option<Decision> {
+        s.entries()
+            .iter()
+            .find(|e| e.path() == path.as_bytes())
+            .map(Entry::decision)
+    }
+
+    fn allowed(s: &Scan) -> Vec<String> {
+        s.prompt_entries()
+            .map(|e| String::from_utf8_lossy(e.path()).into_owned())
+            .collect()
+    }
+
+    fn all_paths(s: &Scan) -> Vec<String> {
+        s.entries()
+            .iter()
+            .map(|e| String::from_utf8_lossy(e.path()).into_owned())
+            .collect()
+    }
+
+    /// Premissa de todo teste de recusa: o arquivo válido ao lado **existe** na listagem. Sem isso
+    /// o teste passa sobre um scanner que não lista nada.
+    fn assert_readme_allowed(s: &Scan) {
+        assert_eq!(
+            decision(s, "README.md"),
+            Some(Decision::Allowed),
+            "premissa: README.md válido deveria estar permitido; entradas: {:?}",
+            all_paths(s)
+        );
+    }
+
+    /// Roda a varredura numa thread: um FIFO aberto por engano trava para sempre, e aqui isso
+    /// vira falha em vez de um CI pendurado.
+    fn run_or_fail_if_hung(tree: &Tree) -> Scan {
+        let root = tree.root().to_path_buf();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(scan(&root, &Limits::default()));
+        });
+        rx.recv_timeout(Duration::from_secs(20))
+            .expect("a varredura travou (um FIFO foi aberto?)")
+            .expect("a raiz é válida")
+    }
+
+    #[test]
+    fn lists_allowed_files_with_their_sizes_in_path_order() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("package.json", b"{}");
+        t.write("docs/a.md", b"# a");
+        t.write("docs.txt", b"x");
+        t.write("src/main.rs", b"fn main(){}");
+        let s = run(&t);
+        let got: Vec<(String, u64, Decision)> = s
+            .entries()
+            .iter()
+            .map(|e| {
+                (
+                    String::from_utf8_lossy(e.path()).into_owned(),
+                    e.size(),
+                    e.decision(),
+                )
+            })
+            .collect();
+        let want = vec![
+            ("README.md".to_string(), 5, Decision::Allowed),
+            (
+                "docs.txt".to_string(),
+                1,
+                Decision::Ignored(Reason::OutsideList),
+            ),
+            ("docs/a.md".to_string(), 3, Decision::Allowed),
+            ("package.json".to_string(), 2, Decision::Allowed),
+            (
+                "src/main.rs".to_string(),
+                11,
+                Decision::Ignored(Reason::OutsideList),
+            ),
+        ];
+        assert_eq!(got, want);
+        assert_eq!(s.status(), Status::Complete);
+    }
+
+    #[test]
+    fn the_prompt_list_has_only_what_is_allowed() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("src/main.rs", b"fn main(){}");
+        t.write(".env.production", b"TOKEN=1");
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(allowed(&s), vec!["README.md".to_string()]);
+        assert_eq!(
+            decision(&s, ".env.production"),
+            Some(Decision::Ignored(Reason::Secret)),
+            "o usuário vê o item excluído e o motivo"
+        );
+    }
+
+    #[test]
+    fn a_missing_root_or_a_file_as_root_is_invalid() {
+        let t = Tree::new();
+        t.write("README.md", b"x");
+        assert!(
+            scan(t.root(), &Limits::default()).is_ok(),
+            "premissa: a raiz válida funciona"
+        );
+        assert_eq!(
+            scan(&t.path("nao-existe"), &Limits::default()),
+            Err(ScanError::InvalidRoot)
+        );
+        assert_eq!(
+            scan(&t.path("README.md"), &Limits::default()),
+            Err(ScanError::InvalidRoot)
+        );
+    }
+
+    #[test]
+    fn a_root_that_is_a_symlink_is_accepted_with_and_without_a_trailing_slash() {
+        let real = Tree::new();
+        real.write("README.md", b"hello");
+        let holder = Tree::new();
+        holder.symlink(real.root(), "link");
+        let plain = scan(&holder.path("link"), &Limits::default()).expect("raiz symlink aceita");
+        assert_readme_allowed(&plain);
+        let mut with_slash = holder.path("link").into_os_string();
+        with_slash.push("/");
+        let slashed = scan(Path::new(with_slash.as_os_str()), &Limits::default())
+            .expect("raiz symlink com barra final");
+        assert_eq!(slashed, plain);
+    }
+
+    #[test]
+    fn symlinks_inside_the_root_are_ignored_and_never_followed() {
+        let outside = Tree::new();
+        outside.write("secret.md", b"top secret");
+        outside.write("README.md", b"outside readme");
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.symlink(&outside.path("secret.md"), "docs/leak.md");
+        t.symlink(outside.root(), "docs/linked-dir");
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "docs/leak.md"),
+            Some(Decision::Ignored(Reason::Symlink))
+        );
+        assert_eq!(
+            decision(&s, "docs/linked-dir"),
+            Some(Decision::Ignored(Reason::Symlink))
+        );
+        assert_eq!(
+            allowed(&s),
+            vec!["README.md".to_string()],
+            "nada de fora da raiz entra"
+        );
+    }
+
+    #[test]
+    fn a_symlink_in_an_intermediate_component_is_not_entered() {
+        let outside = Tree::new();
+        outside.write("docs/inner.md", b"outside");
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.symlink(&outside.path("docs"), "docs");
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "docs"),
+            Some(Decision::Ignored(Reason::Symlink))
+        );
+        assert_eq!(decision(&s, "docs/inner.md"), None);
+    }
+
+    #[test]
+    fn a_file_swapped_for_a_symlink_after_the_listing_is_not_read() {
+        let outside = Tree::new();
+        outside.write("secret.md", b"top secret");
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("package.json", b"{}");
+        let swap_target = outside.path("secret.md");
+        let readme = t.path("README.md");
+        let s = scan_with_hook(t.root(), &Limits::default(), &mut |dir| {
+            if dir.is_empty() {
+                std::fs::remove_file(&readme).expect("remover o README");
+                std::os::unix::fs::symlink(&swap_target, &readme).expect("trocar por symlink");
+            }
+        })
+        .expect("a raiz é válida");
+        assert_eq!(
+            decision(&s, "package.json"),
+            Some(Decision::Allowed),
+            "premissa: o arquivo não trocado continua permitido"
+        );
+        assert_eq!(
+            decision(&s, "README.md"),
+            Some(Decision::Ignored(Reason::Symlink)),
+            "o symlink posto depois da listagem não é lido"
+        );
+    }
+
+    #[test]
+    fn a_folder_swapped_for_a_symlink_after_the_listing_is_not_entered() {
+        let outside = Tree::new();
+        outside.write("README.md", b"outside readme");
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"# a");
+        let docs = t.path("docs");
+        let target = outside.root().to_path_buf();
+        let s = scan_with_hook(t.root(), &Limits::default(), &mut |dir| {
+            if dir.is_empty() {
+                std::fs::remove_dir_all(&docs).expect("remover a pasta");
+                std::os::unix::fs::symlink(&target, &docs).expect("trocar por symlink");
+            }
+        })
+        .expect("a raiz é válida");
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "docs"),
+            Some(Decision::Ignored(Reason::Symlink)),
+            "a pasta trocada por um link não é seguida; entradas: {:?}",
+            all_paths(&s)
+        );
+        assert_eq!(allowed(&s), vec!["README.md".to_string()]);
+    }
+
+    #[test]
+    fn a_file_swapped_for_a_fifo_or_a_folder_after_the_listing_is_not_opened_blocking() {
+        let t = Tree::new();
+        t.write("package.json", b"{}");
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"# a");
+        let readme = t.path("README.md");
+        let doc = t.path("docs/a.md");
+        let root = t.root().to_path_buf();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = scan_with_hook(&root, &Limits::default(), &mut |dir| {
+                if dir.is_empty() {
+                    std::fs::remove_file(&readme).expect("remover o README");
+                    rustix::fs::mknodat(
+                        rustix::fs::CWD,
+                        &readme,
+                        rustix::fs::FileType::Fifo,
+                        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+                        0,
+                    )
+                    .expect("trocar por FIFO");
+                } else if dir == b"docs" {
+                    std::fs::remove_file(&doc).expect("remover o doc");
+                    std::fs::create_dir(&doc).expect("trocar por pasta");
+                }
+            });
+            let _ = tx.send(result);
+        });
+        let s = rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("a varredura travou: o FIFO trocado foi aberto sem NONBLOCK?")
+            .expect("a raiz é válida");
+        assert_eq!(
+            decision(&s, "package.json"),
+            Some(Decision::Allowed),
+            "premissa: o arquivo não trocado continua permitido"
+        );
+        assert_eq!(
+            decision(&s, "README.md"),
+            Some(Decision::Ignored(Reason::SpecialFile)),
+            "o FIFO posto depois da listagem não é lido"
+        );
+        assert_eq!(
+            decision(&s, "docs/a.md"),
+            Some(Decision::Ignored(Reason::SpecialFile)),
+            "a pasta posta no lugar do arquivo não é lida como arquivo"
+        );
+    }
+
+    #[test]
+    fn a_fifo_is_ignored_and_the_scan_does_not_hang() {
+        let t = Tree::new();
+        t.write("package.json", b"{}");
+        t.fifo("README.md");
+        let s = run_or_fail_if_hung(&t);
+        assert_eq!(decision(&s, "package.json"), Some(Decision::Allowed));
+        assert_eq!(
+            decision(&s, "README.md"),
+            Some(Decision::Ignored(Reason::SpecialFile))
+        );
+    }
+
+    #[test]
+    fn an_unreadable_folder_beside_a_valid_file_makes_the_scan_incomplete() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"# a");
+        if !t.deny("docs") {
+            return;
+        }
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "docs"),
+            Some(Decision::Ignored(Reason::NoAccess))
+        );
+        assert_eq!(s.status(), Status::Incomplete, "sem acesso nunca é 'limpo'");
+    }
+
+    #[test]
+    fn an_unreadable_candidate_file_is_no_access_and_incomplete() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("package.json", b"{}");
+        if !t.deny("package.json") {
+            return;
+        }
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "package.json"),
+            Some(Decision::Ignored(Reason::NoAccess))
+        );
+        assert_eq!(s.status(), Status::Incomplete);
+    }
+
+    #[test]
+    fn secret_names_that_the_list_would_allow_are_excluded_by_the_secret_rule() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        let names = [
+            "docs/credentials.txt",
+            "docs/Credentials.md",
+            "docs/kubeconfig.md",
+            "docs/id_rsa.txt",
+            "docs/.env.md",
+            "docs/terraform.tfstate.md",
+            "README.env.md",
+            "docs/prod.env.md",
+            "docs/private.key.md",
+            "credentials/README.md",
+            ".env/README.md",
+        ];
+        for n in names {
+            t.write(n, b"x");
+        }
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        let wrong: Vec<String> = names
+            .iter()
+            .filter(|n| decision(&s, n) != Some(Decision::Ignored(Reason::Secret)))
+            .map(|n| format!("{n}: {:?}", decision(&s, n)))
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        assert_eq!(allowed(&s), vec!["README.md".to_string()]);
+    }
+
+    #[test]
+    fn a_nul_in_the_first_8_kib_means_not_text_and_utf16_too() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/binary.md", b"abc\0def");
+        t.write("docs/utf16.md", &[0xff, 0xfe, b'h', 0, b'i', 0]);
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "docs/binary.md"),
+            Some(Decision::Ignored(Reason::NotText))
+        );
+        assert_eq!(
+            decision(&s, "docs/utf16.md"),
+            Some(Decision::Ignored(Reason::NotText))
+        );
+    }
+
+    #[test]
+    fn a_nul_right_at_byte_8192_is_not_seen_and_the_file_passes_documented_limit() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        let mut late = vec![b'a'; 8192];
+        late.push(0);
+        t.write("docs/late-nul.md", &late);
+        let mut early = vec![b'a'; 8191];
+        early.push(0);
+        t.write("docs/last-checked.md", &early);
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "docs/last-checked.md"),
+            Some(Decision::Ignored(Reason::NotText)),
+            "o byte 8191 (o último dos 8 KiB) é visto"
+        );
+        assert_eq!(
+            decision(&s, "docs/late-nul.md"),
+            Some(Decision::Allowed),
+            "limite documentado: o veredito 'texto' é provisório, a fatia 4 revalida"
+        );
+    }
+
+    #[test]
+    fn the_per_file_ceiling_accepts_the_exact_size_and_refuses_one_more_never_truncating() {
+        let l = limits(|s| s.max_file_bytes = 10);
+        let t = Tree::new();
+        t.write("README.md", &[b'a'; 10]);
+        t.write("docs/over.md", &[b'a'; 11]);
+        let s = run_with(&t, &l);
+        assert_eq!(decision(&s, "README.md"), Some(Decision::Allowed));
+        assert_eq!(
+            decision(&s, "docs/over.md"),
+            Some(Decision::Ignored(Reason::AboveCeiling))
+        );
+        assert_eq!(s.status(), Status::Complete);
+    }
+
+    #[test]
+    fn the_total_bytes_ceiling_aborts_with_no_partial_list_one_byte_over() {
+        let l = limits(|s| s.max_total_bytes = 10);
+        let ok = Tree::new();
+        ok.write("README.md", &[b'a'; 5]);
+        ok.write("package.json", &[b'a'; 5]);
+        let s = run_with(&ok, &l);
+        assert_eq!(s.status(), Status::Complete, "5 + 5 cabe em 10");
+        assert_eq!(allowed(&s).len(), 2);
+
+        let over = Tree::new();
+        over.write("README.md", &[b'a'; 5]);
+        over.write("package.json", &[b'a'; 6]);
+        let s = run_with(&over, &l);
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::TotalBytes));
+        assert!(
+            s.entries().is_empty(),
+            "sem lista parcial: {:?}",
+            all_paths(&s)
+        );
+    }
+
+    #[test]
+    fn only_allowed_files_count_toward_the_total_bytes() {
+        let l = limits(|s| s.max_total_bytes = 10);
+        let t = Tree::new();
+        t.write("README.md", &[b'a'; 10]);
+        t.write("src/big.rs", &[b'a'; 5_000]);
+        let s = run_with(&t, &l);
+        assert_readme_allowed(&s);
+        assert_eq!(s.status(), Status::Complete);
+    }
+
+    #[test]
+    fn the_permitted_files_ceiling_aborts_one_over() {
+        let l = limits(|s| s.max_permitted_files = 2);
+        let ok = Tree::new();
+        ok.write("README.md", b"a");
+        ok.write("package.json", b"a");
+        assert_eq!(run_with(&ok, &l).status(), Status::Complete);
+
+        let over = Tree::new();
+        over.write("README.md", b"a");
+        over.write("package.json", b"a");
+        over.write("Cargo.toml", b"a");
+        let s = run_with(&over, &l);
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::PermittedFiles));
+        assert!(s.entries().is_empty());
+    }
+
+    #[test]
+    fn the_entries_ceiling_counts_files_and_folders_and_aborts_one_over() {
+        // README.md, package.json, docs (pasta) e docs/a.md: 4 entradas.
+        let build = || {
+            let t = Tree::new();
+            t.write("README.md", b"a");
+            t.write("package.json", b"a");
+            t.write("docs/a.md", b"a");
+            t
+        };
+        let t = build();
+        let s = run_with(&t, &limits(|s| s.max_entries = 4));
+        assert_eq!(s.status(), Status::Complete, "4 entradas cabem em 4");
+        assert_eq!(allowed(&s).len(), 3);
+
+        let t = build();
+        let s = run_with(&t, &limits(|s| s.max_entries = 3));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::Entries));
+        assert!(s.entries().is_empty());
+    }
+
+    #[test]
+    fn a_folder_with_more_entries_than_the_ceiling_aborts_while_listing_not_after() {
+        let t = Tree::new();
+        t.write("README.md", b"a");
+        for i in 0..40 {
+            t.write(&format!("docs/f{i}.md"), b"a");
+        }
+        let mut listed_dirs: Vec<Vec<u8>> = Vec::new();
+        let s = scan_with_hook(t.root(), &limits(|s| s.max_entries = 3), &mut |d| {
+            listed_dirs.push(d.to_vec());
+        })
+        .expect("a raiz é válida");
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::Entries));
+        assert!(
+            listed_dirs.contains(&Vec::new()),
+            "premissa: a raiz foi listada e passou pelo gancho: {listed_dirs:?}"
+        );
+        assert!(
+            !listed_dirs.contains(&b"docs".to_vec()),
+            "a pasta com 40 entradas foi lida inteira antes de abortar (memória e tempo sem teto): {listed_dirs:?}"
+        );
+    }
+
+    #[test]
+    fn listing_counts_what_sibling_folders_already_listed_not_only_what_was_descended() {
+        // Teto de 5 entradas. A raiz lista 2 nomes (README.md e docs), `docs` lista 3 (a, b, c): 5
+        // de 5 já listados, inclusive `b` e `c`, que ainda não foram percorridas. `docs/a` tem 2
+        // arquivos. Contando só o que foi percorrido (README.md, docs, a = 3), sobrariam 2 e `a`
+        // seria lida; contando o listado, sobram 0 e a listagem de `a` aborta antes do gancho.
+        let t = Tree::new();
+        t.write("docs/a/f1.md", b"x");
+        t.write("docs/a/f2.md", b"x");
+        for dir in ["b", "c"] {
+            for f in ["f1.md", "f2.md", "f3.md"] {
+                t.write(&format!("docs/{dir}/{f}"), b"x");
+            }
+        }
+        t.write("README.md", b"x");
+        let mut listed_dirs: Vec<Vec<u8>> = Vec::new();
+        let s = scan_with_hook(t.root(), &limits(|s| s.max_entries = 5), &mut |d| {
+            listed_dirs.push(d.to_vec());
+        })
+        .expect("a raiz é válida");
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::Entries));
+        assert!(
+            listed_dirs.contains(&b"docs".to_vec()),
+            "premissa: `docs` foi listada: {listed_dirs:?}"
+        );
+        assert!(
+            !listed_dirs.contains(&b"docs/a".to_vec()),
+            "`docs/a` foi listada com o teto já gasto pelos pais: {listed_dirs:?}"
+        );
+    }
+
+    #[test]
+    fn git_name_variants_share_the_ceiling_of_pruned_items() {
+        // `.git`, `.GIT` e `.Git` nunca são listados, mas cada variante é um `statat` a mais: sem
+        // teto, 1.032 variantes por pasta somariam sem fim (revisão do delta pós-auditoria).
+        let t = Tree::new();
+        t.write("README.md", b"a");
+        for name in [".git", ".GIT", ".Git"] {
+            t.write(&format!("{name}/HEAD"), b"x");
+        }
+        let s = run_with(&t, &limits(|s| s.max_pruned_entries = 2));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::PrunedEntries));
+        let s = run_with(&t, &limits(|s| s.max_pruned_entries = 3));
+        assert_eq!(s.status(), Status::Complete, "3 variantes cabem em 3");
+        assert_eq!(allowed(&s), vec!["README.md".to_string()]);
+    }
+
+    #[test]
+    fn pruned_folders_have_their_own_ceiling_exact_passes_one_more_aborts() {
+        let build = |names: &[&str]| {
+            let t = Tree::new();
+            t.write("README.md", b"a");
+            for n in names {
+                t.write(&format!("{n}/x.md"), b"a");
+            }
+            t
+        };
+        let l = limits(|s| s.max_pruned_entries = 2);
+
+        let t = build(&["node_modules", "target"]);
+        let s = run_with(&t, &l);
+        assert_readme_allowed(&s);
+        assert_eq!(s.status(), Status::Complete, "2 podadas cabem em 2");
+
+        let t = build(&["node_modules", "target", "venv"]);
+        let s = run_with(&t, &l);
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::PrunedEntries));
+        assert!(s.entries().is_empty());
+    }
+
+    #[test]
+    fn a_folder_that_can_be_read_but_not_entered_is_no_access_and_incomplete() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"# a");
+        // `docs` fica legível mas sem `x`. Medido no CI (a6b0c78): o `Dir::read_from` do rustix
+        // reabre `.` e isso exige `x`, então a falha é da pasta (`docs`), não de cada entrada. O
+        // ramo `kind: None` (`statat` que falha numa entrada que sumiu) só se alcança por corrida
+        // e **não tem teste**: fica "não verificado".
+        if !t.deny_enter("docs") {
+            return;
+        }
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "docs"),
+            Some(Decision::Ignored(Reason::NoAccess))
+        );
+        assert_eq!(decision(&s, "docs/a.md"), None);
+        assert_eq!(s.status(), Status::Incomplete);
+    }
+
+    #[test]
+    fn a_mount_point_is_not_crossed() {
+        use std::os::unix::fs::MetadataExt;
+        let dev = std::fs::metadata("/dev").map(|m| m.dev());
+        let shm = std::fs::symlink_metadata("/dev/shm").map(|m| m.dev());
+        let (Ok(dev), Ok(shm)) = (dev, shm) else {
+            eprintln!("PULADO: sem /dev/shm");
+            assert!(std::env::var_os("CI").is_none(), "o CI tem /dev/shm");
+            return;
+        };
+        if dev == shm {
+            eprintln!("PULADO: /dev/shm não é outro dispositivo aqui");
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "no CI /dev/shm é um tmpfs"
+            );
+            return;
+        }
+        let s = scan(Path::new("/dev"), &Limits::default()).expect("/dev é uma pasta");
+        assert_eq!(
+            decision(&s, "shm"),
+            Some(Decision::Ignored(Reason::OtherDevice)),
+            "o tmpfs de /dev/shm é outro dispositivo e não é atravessado"
+        );
+    }
+
+    #[test]
+    fn a_path_deeper_than_the_ceiling_is_ignored_and_the_scan_is_incomplete() {
+        let l = limits(|s| s.max_depth = 2);
+        let t = Tree::new();
+        t.write("README.md", b"a");
+        t.write("docs/a.md", b"a");
+        t.write("docs/sub/b.md", b"a");
+        let s = run_with(&t, &l);
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "docs/a.md"),
+            Some(Decision::Allowed),
+            "profundidade 2 cabe em 2"
+        );
+        assert_eq!(
+            decision(&s, "docs/sub/b.md"),
+            Some(Decision::Ignored(Reason::PathAboveCeiling))
+        );
+        assert_eq!(s.status(), Status::Incomplete);
+    }
+
+    #[test]
+    fn a_component_or_path_over_the_byte_ceiling_is_ignored_exact_size_passes() {
+        let l = limits(|s| s.max_component_bytes = 9);
+        let t = Tree::new();
+        t.write("README.md", b"a"); // 9 bytes: no teto exato
+        t.write("README.rst", b"a"); // 10 bytes: um a mais
+        let s = run_with(&t, &l);
+        assert_eq!(decision(&s, "README.md"), Some(Decision::Allowed));
+        assert_eq!(
+            decision(&s, "README.rst"),
+            Some(Decision::Ignored(Reason::PathAboveCeiling))
+        );
+        assert_eq!(s.status(), Status::Incomplete);
+
+        let l = limits(|s| s.max_path_bytes = 12);
+        let t = Tree::new();
+        t.write("docs/abcd.md", b"a"); // 12 bytes: no teto exato
+        t.write("docs/abcde.md", b"a"); // 13 bytes: um a mais
+        let s = run_with(&t, &l);
+        assert_eq!(decision(&s, "docs/abcd.md"), Some(Decision::Allowed));
+        assert_eq!(
+            decision(&s, "docs/abcde.md"),
+            Some(Decision::Ignored(Reason::PathAboveCeiling))
+        );
+        assert_eq!(s.status(), Status::Incomplete);
+    }
+
+    #[test]
+    fn an_abort_ceiling_beats_an_incomplete_scan() {
+        let l = limits(|s| s.max_permitted_files = 1);
+        let t = Tree::new();
+        t.write("README.md", b"a");
+        t.write("package.json", b"a");
+        t.write("docs/a.md", b"a");
+        if !t.deny("docs") {
+            return;
+        }
+        let s = run_with(&t, &l);
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::PermittedFiles));
+        assert!(s.entries().is_empty());
+    }
+
+    #[test]
+    fn pruned_folders_are_listed_without_children_and_do_not_count_as_entries() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        for dir in [
+            "node_modules",
+            "Node_Modules",
+            "target",
+            ".venv",
+            "venv",
+            "__pycache__",
+        ] {
+            t.write(&format!("{dir}/README.md"), b"inside");
+        }
+        // Só README.md conta: 1 entrada. Se a poda contasse, o teto de 1 estouraria.
+        let s = run_with(&t, &limits(|s| s.max_entries = 1));
+        assert_readme_allowed(&s);
+        assert_eq!(s.status(), Status::Complete);
+        let wrong: Vec<String> = [
+            "node_modules",
+            "Node_Modules",
+            "target",
+            ".venv",
+            "venv",
+            "__pycache__",
+        ]
+        .iter()
+        .filter(|d| decision(&s, d) != Some(Decision::Ignored(Reason::Pruned)))
+        .map(|d| d.to_string())
+        .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        let children: Vec<String> = all_paths(&s)
+            .into_iter()
+            .filter(|p| p.contains('/'))
+            .collect();
+        assert!(
+            children.is_empty(),
+            "a pasta podada não é aberta: {children:?}"
+        );
+    }
+
+    /// Monta um `.git` que o `git` de verdade aceita, com `core.fsmonitor` apontando para um script
+    /// executável que cria um marcador. Devolve o caminho do marcador.
+    fn plant_fsmonitor(t: &Tree) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let marker = t.path("marker-ran");
+        let script = t.path("fsmonitor.sh");
+        t.write(
+            "fsmonitor.sh",
+            format!("#!/bin/sh\ntouch {}\n", marker.display()).as_bytes(),
+        );
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+            .expect("tornar o script executável");
+        t.write(
+            ".git/config",
+            format!(
+                "[core]\n\trepositoryformatversion = 0\n\tfsmonitor = {}\n",
+                script.display()
+            )
+            .as_bytes(),
+        );
+        t.write(".git/HEAD", b"ref: refs/heads/main\n");
+        t.write(".git/objects/.keep", b"");
+        t.write(".git/refs/.keep", b"");
+        marker
+    }
+
+    /// Controle do teste abaixo: sem ele, "o marcador não apareceu" passa sobre um fixture que o
+    /// próprio `git` não aceitaria (auditoria: sem `objects/`, `refs/` e `+x` o `git status` nem
+    /// chega a chamar o script). Aqui o `git status` de verdade **tem** de criar o marcador.
+    #[test]
+    fn the_fsmonitor_fixture_is_able_to_detect_a_git_call() {
+        let t = Tree::new();
+        let marker = plant_fsmonitor(&t);
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(t.root())
+            .arg("status")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("o git precisa existir para o controle");
+        assert!(
+            marker.exists(),
+            "o fixture não detecta uma chamada ao git; git status saiu {:?}: {}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn git_folder_and_gitmodules_are_never_listed_and_no_git_hook_runs() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write(".gitmodules", b"[submodule \"x\"]\n\tpath = x\n");
+        let marker = plant_fsmonitor(&t);
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        let leaked: Vec<String> = all_paths(&s)
+            .into_iter()
+            .filter(|p| p.starts_with(".git"))
+            .filter(|p| p != ".gitignore")
+            .collect();
+        assert!(leaked.is_empty(), "{leaked:?}");
+        assert!(
+            !marker.exists(),
+            "o fsmonitor do .git/config não pode rodar"
+        );
+    }
+
+    #[test]
+    fn hostile_names_are_kept_as_exact_bytes_for_the_escape_to_handle() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        let hostile: [&[u8]; 3] = [b"docs/a\nb.md", b"docs/\x1b[2Jc.md", b"docs/\xff\xfed.md"];
+        for h in hostile {
+            let p = t.root().join(OsStr::from_bytes(h));
+            std::fs::create_dir_all(p.parent().expect("pai")).expect("criar docs");
+            std::fs::write(p, b"x").expect("gravar");
+        }
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        let missing: Vec<String> = hostile
+            .iter()
+            .filter(|h| {
+                !s.entries()
+                    .iter()
+                    .any(|e| e.path() == **h && e.decision() == Decision::Allowed)
+            })
+            .map(|h| format!("{h:?}"))
+            .collect();
+        assert!(missing.is_empty(), "nome alterado ou ausente: {missing:#?}");
+    }
+}
