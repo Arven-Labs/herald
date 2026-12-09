@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-09 — Sessão 7, fatia 1b-1 (o scanner respeita `.gitignore`, PR #24)
+
+- **Sessão individual, plan mode.** A 1b foi dividida pelo dono: **1b-1 = `.gitignore`** (este PR), **1b-2 = escape Unicode, formato, CLI e códigos de saída**. Decisões dele: pasta excluída aparece `ignorado: gitignore`, sem filhos, não aberta; arquivo excluído conta como entrada; teto de 1 MiB na soma dos `.gitignore`; "medir no CI e só depois fixar o teto" do matcher; teto de globs pela **pilha ativa**, não pela soma. Dependência nova `ignore =0.4.35` aprovada por ele.
+- **Rodadas vermelhas** (por asserção, lidas pelos nomes): 21 em `a367c22`, 3 em `68e0619`, 4 em `1fea92d`, 4 em `d059ca8`. Verdes de primeira, registrados à parte: `the_gitignore_file_itself_is_outside_the_allow_list`, `a_nested_pattern_is_anchored_at_its_own_directory`, `a_nested_gitignore_stops_applying_to_siblings_read_after_its_directory`, `without_any_gitignore_the_matcher_costs_nothing`; os testes de `limits` de defaults e do menor valor válido não têm asserção a falhar. **O teste `excluded_directories_over_the_component_ceiling_still_count_toward_their_ceiling` e `a_nested_directory_is_charged_by_its_whole_path` entraram no mesmo commit da correção (`ec6f58f`), sem rodada vermelha própria; só as mutações M9 e M12 os provam.**
+- **Medições (PRs descartáveis #23, #25, #26):** custo por consulta linear (~0,7 a 1,3 µs por arquivo e por glob de `?.md`); **errei** ao dizer "64 KiB custa 0,22 s" (era só a montagem); com caminho longo o custo cresce por byte (1,2 s para 30 s), e a fórmula do `Meter` passou a pesar o caminho. Detalhes e o que não foi medido: P-10.
+- **Auditoria** (`security-auditor`) e **duas leituras do delta** (`adversarial-reviewer`): CRLF/BOM fail-open, teto de pastas excluídas, bytes acima do teto não somavam, testes sem prova da raiz da camada e do `pop`, pasta excluída fugindo da conta pelo teto de componente, `scan.rs` com comentários falsos. Tudo aplicado.
+- **Mudanças minhas, fora do plano, reversíveis, e o que custam** (o plano só dizia "teto 64 KiB"): tetos de **globs** e de **trabalho** novos, e **pastas excluídas contando em `max_pruned_entries`** (um repo com mais de 10.000 pastas excluídas, ou com `.gitignore` grande sobre árvore enorme, passa a abortar com código 3). Todas escolhas de fail-closed medidas só para `?.md`.
+- **Mutações** (base `ec6f58f`, #27 a #44, fechados): **17 de 17 caíram nos testes previstos, nenhuma sobreviveu.** Divergências da previsão: M3b e M5 derrubaram `a_gitignore_over_the_size_ceiling_still_counts_toward_the_total` a mais; M18 derrubou só `a_nested_gitignore_overrides_the_parent_one` (com uma camada só, tirar o ramo `!` cai no mesmo `false`; `negation_reincludes_a_file` não o pega). A M3 caiu no `cargo fmt` e foi refeita (M3b). Mutação não rodada por equivalência: `pruned_room` sem descontar `ctx.pruned` (P-10). Não li a causa de cada falha no log, só os nomes.
+- **CI:** `rust`, `audit` e `guard` verdes em `ec6f58f`. `rust` e `audit` ainda **não** são checks obrigatórios do ruleset `protect-main`.
+- **Próximo:** 1b-2 (escape com `unicode-general-category =1.1.0`, formato, CLI `herald scan`, códigos 0/2/3/4; a CLI deve dizer qual `.gitignore` está inutilizável).
+
 ### 2026-12-09 — Sessão 6, fatia 1a (núcleo do scanner `herald-core`, PR #8)
 
 - **Sessão individual.** Testes como contrato aprovados ("manda vala"); rodada vermelha `4ef6fd1` (36 testes, 32 falharam por asserção); implementação com `rustix =1.1.6` (única dependência nova).
