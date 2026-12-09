@@ -189,7 +189,6 @@ const DIR_FLAGS: OFlags = OFlags::RDONLY
 
 /// Abre sem seguir link e sem bloquear: um FIFO trocado na hora não trava a varredura.
 const FILE_FLAGS: OFlags = OFlags::RDONLY
-    .union(OFlags::NOFOLLOW)
     .union(OFlags::NONBLOCK)
     .union(OFlags::CLOEXEC);
 
