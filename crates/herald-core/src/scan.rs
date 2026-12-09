@@ -241,9 +241,6 @@ struct Listed {
     dev: u64,
 }
 
-/// O tipo de `st_dev` muda entre plataformas (`u64` no Linux, menor em outras): converte sem
-/// depender dele.
-#[allow(clippy::unnecessary_cast)]
 enum ListError {
     /// A própria pasta não pôde ser lida.
     Unreadable,
@@ -254,6 +251,9 @@ enum ListError {
 /// Folga para `.git`, `.gitmodules` e pastas podadas, que são listadas mas não contam como entrada.
 const LISTING_SLACK: usize = 8;
 
+/// O tipo de `st_dev` muda entre plataformas (`u64` no Linux, menor em outras): converte sem
+/// depender dele.
+#[allow(clippy::unnecessary_cast)]
 fn dev_of(st: &Stat) -> u64 {
     st.st_dev as u64
 }
