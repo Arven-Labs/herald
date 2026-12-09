@@ -341,7 +341,7 @@ fn list_dir(
         if is_dir && !is_git_name(bytes) && !is_pruned(bytes) {
             let path = join(rel, bytes);
             meter
-                .charge(limits, path.len())
+                .charge(limits, bytes.len())
                 .map_err(ListError::TooMany)?;
             item.excluded = gitignore::excluded(stack, &path, true);
         }
