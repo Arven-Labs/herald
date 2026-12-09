@@ -158,6 +158,8 @@ pub(crate) fn scan_with_hook(
         after_listing,
         entries: Vec::new(),
         visited: 0,
+        listed: 0,
+        pruned: 0,
         permitted: 0,
         total_bytes: 0,
         incomplete: false,
@@ -209,6 +211,9 @@ struct Ctx<'a> {
     after_listing: &'a mut dyn FnMut(&[u8]),
     entries: Vec<Entry>,
     visited: usize,
+    /// Entradas que contam, já listadas (inclui as de pastas ainda não percorridas).
+    listed: usize,
+    pruned: usize,
     permitted: usize,
     total_bytes: u64,
     incomplete: bool,
@@ -250,9 +255,6 @@ enum ListError {
     TooMany,
 }
 
-/// Folga para `.git`, `.gitmodules` e pastas podadas, que são listadas mas não contam como entrada.
-const LISTING_SLACK: usize = 8;
-
 /// O tipo de `st_dev` muda entre plataformas (`u64` no Linux, menor em outras): converte sem
 /// depender dele.
 #[allow(clippy::unnecessary_cast)]
@@ -261,18 +263,18 @@ fn dev_of(st: &Stat) -> u64 {
 }
 
 /// As entradas de `dir` (sem `.` e `..`), cada uma vista sem seguir link, em ordem de bytes do nome.
-/// Para de ler quando passa de `max_items` entradas: uma pasta com milhões de nomes não pode gastar
-/// memória e tempo antes de o teto de entradas valer.
-fn list_dir(dir: &OwnedFd, max_items: usize) -> Result<Vec<Listed>, ListError> {
+/// Para de ler quando passa de `room` entradas **que contam** (o que `.git`, `.gitmodules` e pastas
+/// podadas não são): uma pasta com milhões de nomes não pode gastar memória e tempo antes de o teto
+/// de entradas valer. `room` já desconta o que as pastas-pai listaram. As que não contam são
+/// poucas (as variantes de caixa de 6 nomes fixos) e têm teto próprio.
+fn list_dir(dir: &OwnedFd, room: usize) -> Result<Vec<Listed>, ListError> {
     let mut items = Vec::new();
+    let mut counted = 0usize;
     for entry in Dir::read_from(dir).map_err(|_| ListError::Unreadable)? {
         let entry = entry.map_err(|_| ListError::Unreadable)?;
         let name = entry.file_name();
         if matches!(name.to_bytes(), b"." | b"..") {
             continue;
-        }
-        if items.len() >= max_items {
-            return Err(ListError::TooMany);
         }
         let item = match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(st) => Listed {
@@ -288,6 +290,15 @@ fn list_dir(dir: &OwnedFd, max_items: usize) -> Result<Vec<Listed>, ListError> {
                 dev: 0,
             },
         };
+        let bytes = item.name.to_bytes();
+        let counts =
+            !is_git_name(bytes) && !(item.kind == Some(FileType::Directory) && is_pruned(bytes));
+        if counts {
+            if counted >= room {
+                return Err(ListError::TooMany);
+            }
+            counted += 1;
+        }
         items.push(item);
     }
     items.sort_by(|a, b| Ord::cmp(a.name.to_bytes(), b.name.to_bytes()));
@@ -316,13 +327,18 @@ fn is_pruned(name: &[u8]) -> bool {
 }
 
 fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<(), Ceiling> {
-    let room = ctx
-        .limits
-        .max_entries()
-        .saturating_sub(ctx.visited)
-        .saturating_add(LISTING_SLACK);
+    let room = ctx.limits.max_entries().saturating_sub(ctx.listed);
     let items = match list_dir(dir, room) {
-        Ok(items) => items,
+        Ok(items) => {
+            ctx.listed += items
+                .iter()
+                .filter(|i| {
+                    !is_git_name(i.name.to_bytes())
+                        && !(i.kind == Some(FileType::Directory) && is_pruned(i.name.to_bytes()))
+                })
+                .count();
+            items
+        }
         Err(ListError::TooMany) => return Err(Ceiling::Entries),
         Err(ListError::Unreadable) => {
             ctx.incomplete = true;
@@ -347,6 +363,10 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
             continue;
         };
         if kind == FileType::Directory && is_pruned(name) {
+            ctx.pruned += 1;
+            if ctx.pruned > ctx.limits.max_pruned_entries() {
+                return Err(Ceiling::PrunedEntries);
+            }
             ctx.ignore(path, 0, Reason::Pruned);
             continue;
         }
@@ -1055,20 +1075,24 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_that_cannot_be_looked_at_is_no_access_and_incomplete() {
+    fn a_folder_that_can_be_read_but_not_entered_is_no_access_and_incomplete() {
         let t = Tree::new();
         t.write("README.md", b"hello");
         t.write("docs/a.md", b"# a");
-        // `docs` fica legível mas sem `x`: os nomes saem, o `statat` de cada um falha.
+        // `docs` fica legível mas sem `x`. Medido no CI (a6b0c78): o `Dir::read_from` do rustix
+        // reabre `.` e isso exige `x`, então a falha é da pasta (`docs`), não de cada entrada. O
+        // ramo `kind: None` (`statat` que falha numa entrada que sumiu) só se alcança por corrida
+        // e **não tem teste**: fica "não verificado".
         if !t.deny_enter("docs") {
             return;
         }
         let s = run(&t);
         assert_readme_allowed(&s);
         assert_eq!(
-            decision(&s, "docs/a.md"),
+            decision(&s, "docs"),
             Some(Decision::Ignored(Reason::NoAccess))
         );
+        assert_eq!(decision(&s, "docs/a.md"), None);
         assert_eq!(s.status(), Status::Incomplete);
     }
 

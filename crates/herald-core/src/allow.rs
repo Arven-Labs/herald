@@ -47,10 +47,11 @@ fn has_text_extension(name: &[u8]) -> bool {
     extension(name).is_some_and(|e| TEXT_EXTENSIONS.contains(&e))
 }
 
-/// `README*` sem extensão (`README`, `READMEfoo`), com extensão vazia (`README.`) ou de texto.
+/// `README*` sem extensão (`README`, `READMEfoo`), `README.` exato ou de texto. Um ponto final
+/// depois de outra extensão (`README.sh.`) não vale: a extensão vazia só entra em `readme.`.
 fn is_readme(name: &[u8]) -> bool {
     name.starts_with(b"readme")
-        && extension(name).is_none_or(|e| e.is_empty() || TEXT_EXTENSIONS.contains(&e))
+        && (name == b"readme." || extension(name).is_none_or(|e| TEXT_EXTENSIONS.contains(&e)))
 }
 
 fn is_manifest(name: &[u8]) -> bool {
