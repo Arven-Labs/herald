@@ -398,7 +398,7 @@ fn descend(
     path: Vec<u8>,
     depth: usize,
 ) -> Result<(), Ceiling> {
-    if item.dev != ctx.root_dev {
+    if item.dev != ctx.root_dev && item.dev == u64::MAX {
         ctx.ignore(path, 0, Reason::OtherDevice);
         return Ok(());
     }
