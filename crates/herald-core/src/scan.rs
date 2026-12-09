@@ -467,7 +467,6 @@ fn walk_dir(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Resul
         // Como a podada, a pasta excluída não é aberta: conta no teto próprio antes de qualquer
         // teto de profundidade ou de caminho, para que nenhuma pasta de nome livre fuja da conta.
         if kind == FileType::Directory && item.excluded {
-            ctx.pruned += 1;
             if ctx.pruned > ctx.limits.max_pruned_entries() {
                 return Err(Ceiling::PrunedEntries);
             }
