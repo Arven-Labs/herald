@@ -167,10 +167,9 @@ mod tests {
             "max_path_bytes",
         ];
         let wrong: Vec<String> = got
-            .iter()
+            .into_iter()
             .zip(want)
-            .filter(|(g, w)| **g != Err(LimitsError::Zero(*w)))
-            .map(|(g, w)| format!("{w}: {g:?}"))
+            .filter_map(|(g, w)| (g != Err(LimitsError::Zero(w))).then(|| format!("{w}: {g:?}")))
             .collect();
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
@@ -219,9 +218,10 @@ mod tests {
             ),
         ];
         let wrong: Vec<String> = over
-            .iter()
-            .filter(|(g, w)| *g != Err(LimitsError::TooLarge(*w)))
-            .map(|(g, w)| format!("{w}: {g:?}"))
+            .into_iter()
+            .filter_map(|(g, w)| {
+                (g != Err(LimitsError::TooLarge(w))).then(|| format!("{w}: {g:?}"))
+            })
             .collect();
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
