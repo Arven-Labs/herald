@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/herald-core", "crates/herald-cli"]
+
+[workspace.package]
+edition = "2021"
+# 1.88 é o mínimo declarado pela `ignore` 0.4.35 (registro, fatia 1a); a fatia 0 não tem dependência
+# e não mede o MSRV. O job `msrv` só entra quando houver algo a medir.
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/Arven-Labs/herald"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

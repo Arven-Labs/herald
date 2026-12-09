@@ -1,0 +1,19 @@
+[package]
+name = "herald-cli"
+version = "0.0.0"
+description = "CLI do herald (cliente do herald-core)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "herald"
+path = "src/main.rs"
+
+[dependencies]
+herald-core = { path = "../herald-core" }

@@ -1,0 +1,54 @@
+name: Rust
+
+# Formatação, lint e testes do workspace, e advisories do RustSec. Roda em todo push na main e em
+# todo PR, sem filtro de caminho. Não usa segredos. Só o check `guard` (ci-private-files.yml) é
+# obrigatório no ruleset `protect-main` hoje; tornar `rust` e `audit` obrigatórios é decisão do dono
+# (muda o ruleset): renomear um desses jobs depois disso trava todo PR até o ruleset ser corrigido.
+# Modelo: o `rust.yml` do arca. Sem job `msrv` por enquanto (a fatia 0 não tem dependência).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Semanal, só na main: pega advisories publicados depois do último PR.
+  schedule:
+    - cron: "23 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          rustup component add rustfmt clippy
+          rustc --version
+          cargo --version
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --all-features --locked
+
+  # Advisories do RustSec contra o Cargo.lock. A ferramenta é compilada do crates.io numa versão
+  # fixa (sem ação de terceiros); o custo é alguns minutos por execução.
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.22.2 --locked
+
+      - name: Audit
+        run: cargo audit --deny warnings
