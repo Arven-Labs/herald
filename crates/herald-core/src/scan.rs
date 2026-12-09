@@ -529,7 +529,6 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         ctx.ignore(path, item.size, Reason::Secret);
         return Ok(());
     }
-    ctx.meter.charge(ctx.limits, path.len())?;
     if gitignore::excluded(&ctx.gitignores, &path, false) {
         ctx.ignore(path, item.size, Reason::Gitignore);
         return Ok(());
