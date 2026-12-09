@@ -880,6 +880,29 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_with_more_entries_than_the_ceiling_aborts_while_listing_not_after() {
+        let t = Tree::new();
+        t.write("README.md", b"a");
+        for i in 0..40 {
+            t.write(&format!("docs/f{i}.md"), b"a");
+        }
+        let mut listed_dirs: Vec<Vec<u8>> = Vec::new();
+        let s = scan_with_hook(t.root(), &limits(|s| s.max_entries = 3), &mut |d| {
+            listed_dirs.push(d.to_vec());
+        })
+        .expect("a raiz é válida");
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::Entries));
+        assert!(
+            listed_dirs.contains(&Vec::new()),
+            "premissa: a raiz foi listada e passou pelo gancho: {listed_dirs:?}"
+        );
+        assert!(
+            !listed_dirs.contains(&b"docs".to_vec()),
+            "a pasta com 40 entradas foi lida inteira antes de abortar (memória e tempo sem teto): {listed_dirs:?}"
+        );
+    }
+
+    #[test]
     fn a_path_deeper_than_the_ceiling_is_ignored_and_the_scan_is_incomplete() {
         let l = limits(|s| s.max_depth = 2);
         let t = Tree::new();
