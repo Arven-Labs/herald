@@ -291,8 +291,7 @@ fn list_dir(dir: &OwnedFd, room: usize) -> Result<Vec<Listed>, ListError> {
             },
         };
         let bytes = item.name.to_bytes();
-        let counts =
-            !is_git_name(bytes) && !(item.kind == Some(FileType::Directory) && is_pruned(bytes));
+        let counts = !is_git_name(bytes);
         if counts {
             if counted >= room {
                 return Err(ListError::TooMany);
