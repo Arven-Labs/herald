@@ -4,7 +4,7 @@
 
 /// Versão do núcleo, a mesma que a CLI imprime.
 #[must_use]
-pub fn version() -> &'static str {
+pub fn version()   ->   &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
