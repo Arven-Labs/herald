@@ -92,7 +92,7 @@ pub(crate) fn read(
     }
     let len = u64::try_from(content.len()).unwrap_or(u64::MAX);
     out.bytes = len;
-    if already.saturating_add(len) > limits.max_gitignore_total_bytes() {
+    if len <= max && already.saturating_add(len) > limits.max_gitignore_total_bytes() {
         return Err(Ceiling::GitignoreBytes);
     }
     if len > max {
