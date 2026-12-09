@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-09 — Sessão 4, corte do MVP (P-05, ADR 0006)
+
+- **Sessão individual, plan mode.** O dono adiou P-02 (nome) e P-06 (licença do conteúdo gerado): "primeiro útil para mim". Registrado no `PENDING` como adiadas, sem bloqueio.
+- **Decisões do dono:** P-05 antes da P-03; fatia 1 = núcleo `herald-core` mais CLI `scan`, sem Tauri, LLM, banco, rede nem `git`; tetos por medição.
+- **Medição** (VM, `git ls-files` de 11 repos do workspace; `lume` não é repo git; script que só imprime inteiros): 5.205 arquivos rastreados, 0 symlinks; README max 15.492 B, manifesto max 7.321 B, doc p95 92.231 B (max 1.533.861), maior repo 1.386 arquivos, profundidade max 12, componente max 70 B. Soma das categorias conferida (5.205). Limites: só arquivos rastreados (subestima árvore sem `.gitignore`), amostra do dono, 0 symlinks na amostra.
+- **Resultado:** ADR 0006 com 7 fatias (0 a 6), a fatia 1 e seus contratos de teste, lista de permissão e tetos como **hipóteses de folga**. O spike de captura virou a fatia 5; o trecho da ADR 0004 que o dava como primeiro item foi atualizado.
+- **Limite honesto:** a fatia 1 não entrega o perfil do produto (SPEC §5.2); ele só chega na fatia 4.
+- **Auditoria:** (preencher com o resultado do `security-auditor` antes de tirar o PR de rascunho).
+- **Fica:** P-03, P-07, P-08; fatia 0 (CI Rust) pede confirmação do dono.
+
 ### 2026-12-09 — Sessão 3, modelo de ameaças (P-04, ADR 0005)
 
 - **Sessão individual, plan mode.** O dono escolheu a P-04 e decidiu três pontos, todos na opção recomendada: `git` do sistema por processo no clone, lista de permissão para o que vai ao provedor, falhar fechado sem Secret Service.
