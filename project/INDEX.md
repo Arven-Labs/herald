@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-08 (Sessão 1: projeto criado, Fase 0 só docs)
+> Última atualização: 2026-12-08 (Sessão 2: stack decidida, ADR 0004; Fase 0 só docs)
 
 ## Como usar este arquivo
 
