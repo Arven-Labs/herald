@@ -106,7 +106,6 @@ pub(crate) fn read(
         if i == 0 {
             line = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
         }
-        line = line.strip_suffix(b"\r").unwrap_or(line);
         let Ok(text) = std::str::from_utf8(line) else {
             out.incomplete = true;
             continue;
