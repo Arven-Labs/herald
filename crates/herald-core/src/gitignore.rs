@@ -459,7 +459,9 @@ mod tests {
     #[test]
     fn a_line_that_cannot_be_used_is_skipped_and_the_scan_is_incomplete() {
         let cases: [(&str, &[u8]); 2] = [
-            ("glob inválido", b"[\ndocs/old.md\n"),
+            // `[` sem fechar é literal no `ignore` (semântica do git); `{a,b` é recusado
+            // (`UnclosedAlternates`, globset 0.4.22, `glob.rs`).
+            ("glob inválido", b"{a,b\ndocs/old.md\n"),
             ("não UTF-8", b"\xff\xfe\ndocs/old.md\n"),
         ];
         let wrong: Vec<String> = cases
