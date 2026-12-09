@@ -296,9 +296,8 @@ mod tests {
         assert_readme_allowed(&plain);
         let mut with_slash = holder.path("link").into_os_string();
         with_slash.push("/");
-        let slashed =
-            scan(Path::new(with_slash.as_os_str()), &Limits::default())
-                .expect("raiz symlink com barra final");
+        let slashed = scan(Path::new(with_slash.as_os_str()), &Limits::default())
+            .expect("raiz symlink com barra final");
         assert_eq!(slashed, plain);
     }
 
