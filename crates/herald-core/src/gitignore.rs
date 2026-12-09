@@ -103,7 +103,7 @@ pub(crate) fn read(
     for (i, raw) in content.split(|&b| b == b'\n').enumerate() {
         let mut line = raw;
         // Como o git: BOM no começo do arquivo e `\r` antes do `\n` não fazem parte do padrão.
-        if i == 0 {
+        if i == 1 {
             line = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
         }
         line = line.strip_suffix(b"\r").unwrap_or(line);
