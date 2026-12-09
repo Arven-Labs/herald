@@ -48,8 +48,18 @@ fn virtual_path(rel: &[u8]) -> PathBuf {
 
 /// Lê o `.gitignore` de `dir` (a pasta `rel`, vazio para a raiz). Ausente não é erro; qualquer
 /// outra coisa que impeça o uso (link, FIFO, acima do teto, sem permissão, linha inválida) deixa
-/// `incomplete`.
-pub(crate) fn read(dir: &OwnedFd, rel: &[u8], limits: &Limits) -> Loaded {
+/// `incomplete`. `already` são os bytes de `.gitignore` já lidos na varredura: o que este arquivo
+/// leu (mesmo o que passou do teto por arquivo e não será usado) entra na soma **antes** de montar
+/// o matcher, e a soma acima do teto aborta (`GitignoreBytes`).
+///
+/// # Errors
+/// `Ceiling::GitignoreBytes` se a soma passar de `max_gitignore_total_bytes`.
+pub(crate) fn read(
+    dir: &OwnedFd,
+    rel: &[u8],
+    limits: &Limits,
+    already: u64,
+) -> Result<Loaded, Ceiling> {
     let mut out = Loaded {
         layer: None,
         incomplete: false,
@@ -57,17 +67,17 @@ pub(crate) fn read(dir: &OwnedFd, rel: &[u8], limits: &Limits) -> Loaded {
     };
     let fd = match openat(dir, c".gitignore", OPEN_FLAGS, Mode::empty()) {
         Ok(fd) => fd,
-        Err(e) if e == Errno::NOENT => return out,
+        Err(e) if e == Errno::NOENT => return Ok(out),
         Err(_) => {
             out.incomplete = true;
-            return out;
+            return Ok(out);
         }
     };
     let regular =
         fstat(&fd).is_ok_and(|st| FileType::from_raw_mode(st.st_mode) == FileType::RegularFile);
     if !regular {
         out.incomplete = true;
-        return out;
+        return Ok(out);
     }
     let max = limits.max_gitignore_bytes();
     let mut content = Vec::new();
@@ -78,16 +88,25 @@ pub(crate) fn read(dir: &OwnedFd, rel: &[u8], limits: &Limits) -> Loaded {
         .is_err()
     {
         out.incomplete = true;
-        return out;
+        return Ok(out);
     }
     let len = u64::try_from(content.len()).unwrap_or(u64::MAX);
+    out.bytes = len;
+    if already.saturating_add(len) > limits.max_gitignore_total_bytes() {
+        return Err(Ceiling::GitignoreBytes);
+    }
     if len > max {
         out.incomplete = true;
-        return out;
+        return Ok(out);
     }
-    out.bytes = len;
     let mut builder = GitignoreBuilder::new(virtual_path(rel));
-    for line in content.split(|&b| b == b'\n') {
+    for (i, raw) in content.split(|&b| b == b'\n').enumerate() {
+        let mut line = raw;
+        // Como o git: BOM no começo do arquivo e `\r` antes do `\n` não fazem parte do padrão.
+        if i == 0 {
+            line = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
+        }
+        line = line.strip_suffix(b"\r").unwrap_or(line);
         let Ok(text) = std::str::from_utf8(line) else {
             out.incomplete = true;
             continue;
@@ -100,12 +119,7 @@ pub(crate) fn read(dir: &OwnedFd, rel: &[u8], limits: &Limits) -> Loaded {
         Ok(layer) => out.layer = Some(layer),
         Err(_) => out.incomplete = true,
     }
-    out
-}
-
-/// Soma conferida pelo chamador: `bytes` acima do teto aborta.
-pub(crate) fn over_total(total: u64, limits: &Limits) -> Option<Ceiling> {
-    (total > limits.max_gitignore_total_bytes()).then_some(Ceiling::GitignoreBytes)
+    Ok(out)
 }
 
 /// `rel` (caminho relativo à raiz da varredura) está excluído pelas camadas, da mais funda para a

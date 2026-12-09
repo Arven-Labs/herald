@@ -21,9 +21,10 @@ pub struct LimitsSpec {
     pub max_component_bytes: usize,
     /// Bytes do caminho relativo à raiz.
     pub max_path_bytes: usize,
-    /// Pastas podadas (`node_modules`, `target`...) e nomes `.git`/`.gitmodules`. Não contam como
-    /// entrada, mas cada um custa um `statat`: sem teto, as 3.304 variantes de caixa por pasta
-    /// somariam sem fim. O padrão de 10.000 é hipótese, sem medição.
+    /// Pastas podadas (`node_modules`, `target`...), nomes `.git`/`.gitmodules` e pastas excluídas
+    /// pelo `.gitignore`. Não contam como entrada, mas cada um custa um `statat` e uma linha na
+    /// listagem: sem teto, as 3.304 variantes de caixa por pasta e as pastas de nome livre de um
+    /// `.gitignore` hostil somariam sem fim. O padrão de 10.000 é hipótese, sem medição.
     pub max_pruned_entries: usize,
     /// Bytes de um `.gitignore` (acima: tratado como ausente, a varredura sai incompleta).
     pub max_gitignore_bytes: u64,
