@@ -353,7 +353,7 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
 
     for item in &items {
         let name = item.name.to_bytes();
-        if is_git_name(name) {
+        if is_git_name(name) && ctx.limits.max_depth() == 0 {
             ctx.pruned += 1;
             if ctx.pruned > ctx.limits.max_pruned_entries() {
                 return Err(Ceiling::PrunedEntries);
