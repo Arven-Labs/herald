@@ -12,6 +12,11 @@ publish = false
 workspace = true
 
 [dependencies]
+# `.gitignore`: só `add_line` e `matched` (não tocam o disco); o arquivo é aberto por nós, sem seguir
+# link (gitignore.rs). Nunca `add`, `Gitignore::global` nem `WalkBuilder`. Aprovada pelo dono em
+# 2026-12-09 (project/SESSIONS.md, Sessão 5); custo medido na Sessão 7.
+ignore = "=0.4.35"
+
 # Abertura sem seguir link (`openat` com `O_NOFOLLOW`) e leitura de pasta, sem `unsafe` nosso. Mesma
 # versão e features do arca (`dirfd.rs`); aprovada pelo dono em 2026-12-09 (project/SESSIONS.md, Sessão 5).
 # Só Unix: o herald-core recusa compilar fora dele (lib.rs).

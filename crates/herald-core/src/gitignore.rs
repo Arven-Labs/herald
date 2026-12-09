@@ -1,5 +1,128 @@
-//! `.gitignore` na varredura (ADR 0006, fatia 1b-1). Esqueleto: só os testes existem; a leitura e o
-//! matcher entram na implementação.
+//! `.gitignore` na varredura (ADR 0006, fatia 1b-1).
+//!
+//! Cada pasta visitada pode ter o seu `.gitignore`, lido **por nós**, com `openat` sem seguir link e
+//! com teto de tamanho; a crate `ignore` só recebe as linhas (`add_line`) e responde `matched`, que
+//! não tocam o disco. Nunca `GitignoreBuilder::add`, `Gitignore::global` nem `WalkBuilder` (abrem
+//! arquivo seguindo link ou leem `~/.gitconfig`), e nunca o `.gitignore` de uma pasta acima da raiz
+//! nem `.git/info/exclude` (ADR 0005, T11). Um `.gitignore` que não dá para ler vale como ausente e
+//! a varredura sai incompleta; a soma dos bytes lidos tem teto, porque montar o matcher de um
+//! arquivo de 64 KiB custou até ~0,2 s (medição da fatia 1b-1) e o repo é de terceiros.
+
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io::Read;
+use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
+
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use rustix::fs::{fstat, openat, FileType, Mode, OFlags};
+use rustix::io::Errno;
+
+use crate::limits::Limits;
+use crate::scan::Ceiling;
+
+/// O que a leitura de um `.gitignore` deixou na varredura.
+pub(crate) struct Loaded {
+    /// A camada da pasta, se havia um `.gitignore` utilizável.
+    pub layer: Option<Gitignore>,
+    /// Algo não pôde ser lido ou usado (a varredura sai incompleta).
+    pub incomplete: bool,
+    /// Bytes lidos, para o teto da soma.
+    pub bytes: u64,
+}
+
+/// Abre sem seguir link e sem bloquear: um FIFO no lugar do arquivo não trava a varredura.
+const OPEN_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::NONBLOCK)
+    .union(OFlags::CLOEXEC);
+
+/// Caminho virtual `/<rel>`: o matcher só compara texto, e a raiz de cada camada é a sua pasta.
+fn virtual_path(rel: &[u8]) -> PathBuf {
+    let mut bytes = Vec::with_capacity(rel.len() + 1);
+    bytes.push(b'/');
+    bytes.extend_from_slice(rel);
+    PathBuf::from(OsStr::from_bytes(&bytes))
+}
+
+/// Lê o `.gitignore` de `dir` (a pasta `rel`, vazio para a raiz). Ausente não é erro; qualquer
+/// outra coisa que impeça o uso (link, FIFO, acima do teto, sem permissão, linha inválida) deixa
+/// `incomplete`.
+pub(crate) fn read(dir: &OwnedFd, rel: &[u8], limits: &Limits) -> Loaded {
+    let mut out = Loaded {
+        layer: None,
+        incomplete: false,
+        bytes: 0,
+    };
+    let fd = match openat(dir, c".gitignore", OPEN_FLAGS, Mode::empty()) {
+        Ok(fd) => fd,
+        Err(e) if e == Errno::NOENT => return out,
+        Err(_) => {
+            out.incomplete = true;
+            return out;
+        }
+    };
+    let regular =
+        fstat(&fd).is_ok_and(|st| FileType::from_raw_mode(st.st_mode) == FileType::RegularFile);
+    if !regular {
+        out.incomplete = true;
+        return out;
+    }
+    let max = limits.max_gitignore_bytes();
+    let mut content = Vec::new();
+    // Um byte a mais que o teto: o arquivo pode ter crescido depois do `fstat`.
+    if File::from(fd)
+        .take(max.saturating_add(1))
+        .read_to_end(&mut content)
+        .is_err()
+    {
+        out.incomplete = true;
+        return out;
+    }
+    let len = u64::try_from(content.len()).unwrap_or(u64::MAX);
+    if len > max {
+        out.incomplete = true;
+        return out;
+    }
+    out.bytes = len;
+    let mut builder = GitignoreBuilder::new(virtual_path(rel));
+    for line in content.split(|&b| b == b'\n') {
+        let Ok(text) = std::str::from_utf8(line) else {
+            out.incomplete = true;
+            continue;
+        };
+        if builder.add_line(None, text).is_err() {
+            out.incomplete = true;
+        }
+    }
+    match builder.build() {
+        Ok(layer) => out.layer = Some(layer),
+        Err(_) => out.incomplete = true,
+    }
+    out
+}
+
+/// Soma conferida pelo chamador: `bytes` acima do teto aborta.
+pub(crate) fn over_total(total: u64, limits: &Limits) -> Option<Ceiling> {
+    (total > limits.max_gitignore_total_bytes()).then_some(Ceiling::GitignoreBytes)
+}
+
+/// `rel` (caminho relativo à raiz da varredura) está excluído pelas camadas, da mais funda para a
+/// mais rasa: a primeira que decide (`ignore` ou `!`) vale, como no git.
+pub(crate) fn excluded(stack: &[Gitignore], rel: &[u8], is_dir: bool) -> bool {
+    let path = virtual_path(rel);
+    for layer in stack.iter().rev() {
+        let m = layer.matched(&path, is_dir);
+        if m.is_ignore() {
+            return true;
+        }
+        if m.is_whitelist() {
+            return false;
+        }
+    }
+    false
+}
 
 #[cfg(test)]
 mod tests {

@@ -18,10 +18,12 @@ use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::path::Path;
 
+use ignore::gitignore::Gitignore;
 use rustix::fs::{fstat, openat, statat, AtFlags, Dir, FileType, Mode, OFlags, Stat, CWD};
 use rustix::io::Errno;
 
 use crate::allow::classify;
+use crate::gitignore;
 use crate::limits::Limits;
 use crate::secrets::is_secret_path;
 
@@ -167,6 +169,8 @@ pub(crate) fn scan_with_hook(
         total_bytes: 0,
         incomplete: false,
         root_dev: dev_of(&root_stat),
+        gitignores: Vec::new(),
+        gitignore_bytes: 0,
     };
     if let Err(ceiling) = walk(&mut ctx, &root_fd, b"", 0) {
         // Teto de aborto: sem lista parcial (ADR 0006).
@@ -221,6 +225,10 @@ struct Ctx<'a> {
     total_bytes: u64,
     incomplete: bool,
     root_dev: u64,
+    /// Os `.gitignore` das pastas do caminho até a pasta atual, da raiz para baixo.
+    gitignores: Vec<Gitignore>,
+    /// Soma dos bytes dos `.gitignore` lidos.
+    gitignore_bytes: u64,
 }
 
 impl Ctx<'_> {
@@ -249,6 +257,9 @@ struct Listed {
     kind: Option<FileType>,
     size: u64,
     dev: u64,
+    /// Conta para o teto de entradas (`.git`, `.gitmodules`, pasta podada e pasta excluída pelo
+    /// `.gitignore` não contam).
+    counts: bool,
 }
 
 enum ListError {
@@ -271,7 +282,12 @@ fn dev_of(st: &Stat) -> u64 {
 /// de entradas valer. `room` já desconta o que as pastas-pai listaram. As que não contam são as
 /// variantes de caixa de 7 nomes fixos (2 de git e 5 podados, até 3.304 por pasta) e entram no
 /// teto próprio de `max_pruned_entries`, conferido em `walk`.
-fn list_dir(dir: &OwnedFd, room: usize) -> Result<Vec<Listed>, ListError> {
+fn list_dir(
+    dir: &OwnedFd,
+    rel: &[u8],
+    stack: &[Gitignore],
+    room: usize,
+) -> Result<Vec<Listed>, ListError> {
     let mut items = Vec::new();
     let mut counted = 0usize;
     for entry in Dir::read_from(dir).map_err(|_| ListError::Unreadable)? {
@@ -280,24 +296,28 @@ fn list_dir(dir: &OwnedFd, room: usize) -> Result<Vec<Listed>, ListError> {
         if matches!(name.to_bytes(), b"." | b"..") {
             continue;
         }
-        let item = match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        let mut item = match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(st) => Listed {
                 name: name.to_owned(),
                 kind: Some(FileType::from_raw_mode(st.st_mode)),
                 size: u64::try_from(st.st_size).unwrap_or(0),
                 dev: dev_of(&st),
+                counts: true,
             },
             Err(_) => Listed {
                 name: name.to_owned(),
                 kind: None,
                 size: 0,
                 dev: 0,
+                counts: true,
             },
         };
         let bytes = item.name.to_bytes();
-        let counts =
-            !is_git_name(bytes) && !(item.kind == Some(FileType::Directory) && is_pruned(bytes));
-        if counts {
+        let is_dir = item.kind == Some(FileType::Directory);
+        item.counts = !is_git_name(bytes)
+            && !(is_dir
+                && (is_pruned(bytes) || gitignore::excluded(stack, &join(rel, bytes), true)));
+        if item.counts {
             if counted >= room {
                 return Err(ListError::TooMany);
             }
@@ -330,17 +350,31 @@ fn is_pruned(name: &[u8]) -> bool {
     PRUNED.contains(&lower.as_slice())
 }
 
+/// Lê o `.gitignore` da pasta (antes de listá-la, porque ele decide o que conta como entrada),
+/// empilha a camada, percorre e desempilha.
 fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<(), Ceiling> {
+    let loaded = gitignore::read(dir, rel, ctx.limits);
+    ctx.incomplete |= loaded.incomplete;
+    ctx.gitignore_bytes = ctx.gitignore_bytes.saturating_add(loaded.bytes);
+    if let Some(ceiling) = gitignore::over_total(ctx.gitignore_bytes, ctx.limits) {
+        return Err(ceiling);
+    }
+    let pushed = loaded.layer.is_some();
+    if let Some(layer) = loaded.layer {
+        ctx.gitignores.push(layer);
+    }
+    let result = walk_dir(ctx, dir, rel, depth);
+    if pushed {
+        ctx.gitignores.pop();
+    }
+    result
+}
+
+fn walk_dir(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<(), Ceiling> {
     let room = ctx.limits.max_entries().saturating_sub(ctx.listed);
-    let items = match list_dir(dir, room) {
+    let items = match list_dir(dir, rel, &ctx.gitignores, room) {
         Ok(items) => {
-            ctx.listed += items
-                .iter()
-                .filter(|i| {
-                    !is_git_name(i.name.to_bytes())
-                        && !(i.kind == Some(FileType::Directory) && is_pruned(i.name.to_bytes()))
-                })
-                .count();
+            ctx.listed += items.iter().filter(|i| i.counts).count();
             items
         }
         Err(ListError::TooMany) => return Err(Ceiling::Entries),
@@ -387,6 +421,9 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
         }
         match kind {
             FileType::Symlink => ctx.ignore(path, 0, Reason::Symlink),
+            FileType::Directory if gitignore::excluded(&ctx.gitignores, &path, true) => {
+                ctx.ignore(path, 0, Reason::Gitignore);
+            }
             FileType::Directory => descend(ctx, dir, item, path, depth)?,
             FileType::RegularFile => file(ctx, dir, item, path)?,
             _ => ctx.ignore(path, 0, Reason::SpecialFile),
@@ -425,11 +462,15 @@ fn descend(
     }
 }
 
-/// Decide um arquivo regular, na ordem: segredo, lista, abrir sem seguir link, tipo e tamanho no
+/// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, abrir sem seguir link, tipo e tamanho no
 /// descritor aberto, texto, e só então os tetos de aborto (só arquivo permitido conta).
 fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Result<(), Ceiling> {
     if is_secret_path(&path) {
         ctx.ignore(path, item.size, Reason::Secret);
+        return Ok(());
+    }
+    if gitignore::excluded(&ctx.gitignores, &path, false) {
+        ctx.ignore(path, item.size, Reason::Gitignore);
         return Ok(());
     }
     if classify(&path).is_none() {

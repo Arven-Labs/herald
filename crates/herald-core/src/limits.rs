@@ -110,6 +110,16 @@ impl Limits {
             spec.max_pruned_entries,
             CAP_PRUNED_ENTRIES,
         )?;
+        check(
+            "max_gitignore_bytes",
+            spec.max_gitignore_bytes,
+            CAP_GITIGNORE_BYTES,
+        )?;
+        check(
+            "max_gitignore_total_bytes",
+            spec.max_gitignore_total_bytes,
+            CAP_GITIGNORE_TOTAL_BYTES,
+        )?;
         Ok(Self {
             max_file_bytes: spec.max_file_bytes,
             max_total_bytes: spec.max_total_bytes,
