@@ -402,12 +402,7 @@ fn descend(
         ctx.ignore(path, 0, Reason::OtherDevice);
         return Ok(());
     }
-    match openat(
-        dir,
-        item.name.as_c_str(),
-        DIR_FLAGS.union(OFlags::NOFOLLOW),
-        Mode::empty(),
-    ) {
+    match openat(dir, item.name.as_c_str(), DIR_FLAGS, Mode::empty()) {
         Ok(sub) => walk(ctx, &sub, &path, depth + 1),
         // Trocada por um link depois da listagem.
         Err(e) if e == Errno::LOOP || e == Errno::NOTDIR => {
