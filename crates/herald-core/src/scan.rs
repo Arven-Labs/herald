@@ -48,6 +48,8 @@ pub enum Reason {
     SpecialFile,
     /// Pasta em outro dispositivo (ponto de montagem).
     OtherDevice,
+    /// Excluído por um `.gitignore` da própria árvore (ADR 0006, fatia 1b-1).
+    Gitignore,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +66,8 @@ pub enum Ceiling {
     PermittedFiles,
     /// Pastas podadas listadas além de `max_pruned_entries`.
     PrunedEntries,
+    /// Soma dos bytes dos `.gitignore` lidos acima de `max_gitignore_total_bytes`.
+    GitignoreBytes,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

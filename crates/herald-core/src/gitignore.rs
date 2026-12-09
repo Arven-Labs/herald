@@ -1,0 +1,387 @@
+//! `.gitignore` na varredura (ADR 0006, fatia 1b-1). Esqueleto: só os testes existem; a leitura e o
+//! matcher entram na implementação.
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use crate::limits::{Limits, LimitsSpec};
+    use crate::scan::{scan, Ceiling, Decision, Reason, Scan, Status};
+    use crate::testutil::Tree;
+
+    const GITIGNORED: Decision = Decision::Ignored(Reason::Gitignore);
+
+    fn limits(f: impl FnOnce(&mut LimitsSpec)) -> Limits {
+        let mut spec = LimitsSpec::default();
+        f(&mut spec);
+        Limits::new(spec).expect("tetos válidos no teste")
+    }
+
+    fn run(root: &Path) -> Scan {
+        scan(root, &Limits::default()).expect("a raiz é válida")
+    }
+
+    fn run_with(root: &Path, l: &Limits) -> Scan {
+        scan(root, l).expect("a raiz é válida")
+    }
+
+    fn decision(s: &Scan, path: &str) -> Option<Decision> {
+        s.entries()
+            .iter()
+            .find(|e| e.path() == path.as_bytes())
+            .map(|e| e.decision())
+    }
+
+    fn paths(s: &Scan) -> Vec<String> {
+        s.entries()
+            .iter()
+            .map(|e| String::from_utf8_lossy(e.path()).into_owned())
+            .collect()
+    }
+
+    /// Premissa de todo teste de recusa: o README válido ao lado existe e foi permitido.
+    fn assert_readme_allowed(s: &Scan) {
+        assert_eq!(
+            decision(s, "README.md"),
+            Some(Decision::Allowed),
+            "premissa: README.md deveria estar permitido; entradas: {:?}",
+            paths(s)
+        );
+    }
+
+    /// Roda a varredura numa thread: um FIFO aberto por engano trava para sempre, e aqui isso vira
+    /// falha em vez de um CI pendurado.
+    fn run_or_fail_if_hung(root: &Path) -> Scan {
+        let root = root.to_path_buf();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(scan(&root, &Limits::default()));
+        });
+        rx.recv_timeout(Duration::from_secs(20))
+            .expect("a varredura travou (um FIFO foi aberto?)")
+            .expect("a raiz é válida")
+    }
+
+    // ---- o que o `.gitignore` exclui e como aparece
+
+    #[test]
+    fn a_file_excluded_by_gitignore_is_listed_as_gitignore() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/old.md", b"old");
+        t.write("docs/new.md", b"new");
+        t.write(".gitignore", b"old.md\n");
+        let s = run(t.root());
+        assert_readme_allowed(&s);
+        assert_eq!(decision(&s, "docs/old.md"), Some(GITIGNORED));
+        assert_eq!(decision(&s, "docs/new.md"), Some(Decision::Allowed));
+        assert_eq!(s.status(), Status::Complete);
+    }
+
+    #[test]
+    fn a_directory_excluded_by_gitignore_is_listed_without_children() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("vendor/README.md", b"vendored");
+        t.write("vendor/docs/a.md", b"a");
+        t.write(".gitignore", b"vendor/\n");
+        let s = run(t.root());
+        assert_readme_allowed(&s);
+        assert_eq!(decision(&s, "vendor"), Some(GITIGNORED));
+        let below: Vec<String> = paths(&s)
+            .into_iter()
+            .filter(|p| p.starts_with("vendor/"))
+            .collect();
+        assert!(below.is_empty(), "a pasta excluída foi aberta: {below:?}");
+    }
+
+    #[test]
+    fn an_excluded_directory_does_not_count_toward_the_entry_ceiling() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write(".gitignore", b"vendor/\n");
+        for i in 0..50 {
+            t.write(&format!("vendor/f{i}.md"), b"x");
+        }
+        // Contam README.md e .gitignore (2); a pasta excluída e seus 50 arquivos não.
+        let s = run_with(t.root(), &limits(|l| l.max_entries = 2));
+        assert_eq!(s.status(), Status::Complete, "entradas: {:?}", paths(&s));
+        assert_eq!(decision(&s, "vendor"), Some(GITIGNORED));
+        // O limite menos um recusa: README.md e .gitignore de fato contam.
+        let s = run_with(t.root(), &limits(|l| l.max_entries = 1));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::Entries));
+    }
+
+    #[test]
+    fn an_excluded_file_counts_toward_the_entry_ceiling() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write(".gitignore", b"*.log\n");
+        for n in ["a", "b", "c", "d", "e"] {
+            t.write(&format!("{n}.log"), b"x");
+        }
+        // README.md, .gitignore e 5 .log = 7 entradas.
+        let s = run_with(t.root(), &limits(|l| l.max_entries = 7));
+        assert_eq!(s.status(), Status::Complete, "entradas: {:?}", paths(&s));
+        assert_eq!(decision(&s, "a.log"), Some(GITIGNORED));
+        assert_eq!(decision(&s, "e.log"), Some(GITIGNORED));
+        let s = run_with(t.root(), &limits(|l| l.max_entries = 6));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::Entries));
+    }
+
+    #[test]
+    fn negation_reincludes_a_file() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/keep.md", b"keep");
+        t.write("docs/other.md", b"other");
+        t.write(".gitignore", b"docs/*.md\n!docs/keep.md\n");
+        let s = run(t.root());
+        assert_readme_allowed(&s);
+        assert_eq!(decision(&s, "docs/other.md"), Some(GITIGNORED));
+        assert_eq!(decision(&s, "docs/keep.md"), Some(Decision::Allowed));
+    }
+
+    #[test]
+    fn negation_does_not_reinclude_inside_an_excluded_directory() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("vendor/README.md", b"vendored");
+        t.write(".gitignore", b"vendor/\n!vendor/README.md\n");
+        let s = run(t.root());
+        assert_readme_allowed(&s);
+        assert_eq!(decision(&s, "vendor"), Some(GITIGNORED));
+        assert_eq!(decision(&s, "vendor/README.md"), None);
+    }
+
+    #[test]
+    fn a_nested_gitignore_overrides_the_parent_one() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/keep.md", b"keep");
+        t.write("docs/other.md", b"other");
+        t.write(".gitignore", b"docs/*.md\n");
+        t.write("docs/.gitignore", b"!keep.md\n");
+        let s = run(t.root());
+        assert_readme_allowed(&s);
+        assert_eq!(decision(&s, "docs/other.md"), Some(GITIGNORED));
+        assert_eq!(decision(&s, "docs/keep.md"), Some(Decision::Allowed));
+    }
+
+    #[test]
+    fn a_nested_gitignore_applies_only_to_its_own_subtree() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"a");
+        t.write("docs/sub/a.md", b"a");
+        t.write("docs/sub/.gitignore", b"a.md\n");
+        let s = run(t.root());
+        assert_readme_allowed(&s);
+        assert_eq!(decision(&s, "docs/sub/a.md"), Some(GITIGNORED));
+        assert_eq!(decision(&s, "docs/a.md"), Some(Decision::Allowed));
+    }
+
+    #[test]
+    fn comments_and_a_trailing_slash_pattern_do_not_exclude_a_regular_file() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/old.md", b"old");
+        // `# README.md` é comentário; `README.md/` só casa pasta.
+        t.write(".gitignore", b"# README.md\nREADME.md/\ndocs/old.md\n");
+        let s = run(t.root());
+        assert_eq!(decision(&s, "docs/old.md"), Some(GITIGNORED), "premissa");
+        assert_readme_allowed(&s);
+    }
+
+    // ---- precedência
+
+    #[test]
+    fn a_secret_name_stays_secret_when_it_is_also_gitignored() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/old.md", b"old");
+        t.write("docs/credentials.md", b"x");
+        t.write(".gitignore", b"docs/old.md\ndocs/credentials.md\n");
+        let s = run(t.root());
+        assert_eq!(decision(&s, "docs/old.md"), Some(GITIGNORED), "premissa");
+        assert_eq!(
+            decision(&s, "docs/credentials.md"),
+            Some(Decision::Ignored(Reason::Secret))
+        );
+    }
+
+    #[test]
+    fn a_pruned_directory_stays_pruned_when_it_is_also_gitignored() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("node_modules/x/README.md", b"x");
+        t.write("docs/old.md", b"old");
+        t.write(".gitignore", b"node_modules/\ndocs/old.md\n");
+        let s = run(t.root());
+        assert_eq!(decision(&s, "docs/old.md"), Some(GITIGNORED), "premissa");
+        assert_eq!(
+            decision(&s, "node_modules"),
+            Some(Decision::Ignored(Reason::Pruned))
+        );
+    }
+
+    #[test]
+    fn the_gitignore_file_itself_is_outside_the_allow_list() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write(".gitignore", b"nothing-matches-this\n");
+        let s = run(t.root());
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, ".gitignore"),
+            Some(Decision::Ignored(Reason::OutsideList))
+        );
+    }
+
+    // ---- o que NÃO é lido
+
+    #[test]
+    fn a_gitignore_above_the_root_is_not_read() {
+        let t = Tree::new();
+        t.write("outer/.gitignore", b"README.md\n");
+        t.write("outer/inner/README.md", b"hello");
+        // Premissa: com a raiz em `outer`, o mesmo `.gitignore` vale.
+        let s = run(&t.path("outer"));
+        assert_eq!(
+            decision(&s, "inner/README.md"),
+            Some(GITIGNORED),
+            "premissa"
+        );
+        // Com a raiz em `inner`, o `.gitignore` do pai não é lido.
+        let s = run(&t.path("outer/inner"));
+        assert_readme_allowed(&s);
+        assert_eq!(s.status(), Status::Complete);
+    }
+
+    #[test]
+    fn git_info_exclude_is_not_read() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/old.md", b"old");
+        t.write(".gitignore", b"docs/old.md\n");
+        t.write(".git/info/exclude", b"README.md\n");
+        let s = run(t.root());
+        assert_eq!(decision(&s, "docs/old.md"), Some(GITIGNORED), "premissa");
+        assert_readme_allowed(&s);
+    }
+
+    // ---- `.gitignore` que não dá para ler: ausente e varredura incompleta
+
+    #[test]
+    fn a_symlink_gitignore_is_treated_as_absent_and_the_scan_is_incomplete() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("elsewhere/rules", b"README.md\n");
+        t.symlink(&t.path("elsewhere/rules"), ".gitignore");
+        let s = run(t.root());
+        assert_readme_allowed(&s);
+        assert_eq!(s.status(), Status::Incomplete);
+    }
+
+    #[test]
+    fn a_fifo_gitignore_does_not_hang_and_is_treated_as_absent() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.fifo(".gitignore");
+        let s = run_or_fail_if_hung(t.root());
+        assert_readme_allowed(&s);
+        assert_eq!(s.status(), Status::Incomplete);
+    }
+
+    #[test]
+    fn an_unreadable_gitignore_is_treated_as_absent_and_the_scan_is_incomplete() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write(".gitignore", b"README.md\n");
+        if !t.deny(".gitignore") {
+            return;
+        }
+        let s = run(t.root());
+        assert_readme_allowed(&s);
+        assert_eq!(s.status(), Status::Incomplete);
+    }
+
+    #[test]
+    fn a_gitignore_at_the_size_ceiling_is_applied_and_one_byte_more_is_absent() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        // 10 + 89 + 1 = 100 bytes.
+        t.write(
+            ".gitignore",
+            format!("README.md\n{}\n", "#".repeat(89)).as_bytes(),
+        );
+        let l = limits(|l| l.max_gitignore_bytes = 100);
+        let s = run_with(t.root(), &l);
+        assert_eq!(decision(&s, "README.md"), Some(GITIGNORED));
+        assert_eq!(s.status(), Status::Complete);
+
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write(
+            ".gitignore",
+            format!("README.md\n{}\n", "#".repeat(90)).as_bytes(),
+        );
+        let s = run_with(t.root(), &l);
+        assert_readme_allowed(&s);
+        assert_eq!(s.status(), Status::Incomplete);
+    }
+
+    #[test]
+    fn a_line_that_cannot_be_used_is_skipped_and_the_scan_is_incomplete() {
+        let cases: [(&str, &[u8]); 2] = [
+            ("glob inválido", b"[\ndocs/old.md\n"),
+            ("não UTF-8", b"\xff\xfe\ndocs/old.md\n"),
+        ];
+        let wrong: Vec<String> = cases
+            .iter()
+            .filter_map(|(name, content)| {
+                let t = Tree::new();
+                t.write("README.md", b"hello");
+                t.write("docs/old.md", b"old");
+                t.write(".gitignore", content);
+                let s = run(t.root());
+                let ok = decision(&s, "docs/old.md") == Some(GITIGNORED)
+                    && decision(&s, "README.md") == Some(Decision::Allowed)
+                    && s.status() == Status::Incomplete;
+                (!ok).then(|| format!("{name}: {:?} {:?}", s.status(), paths(&s)))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    // ---- teto da soma dos `.gitignore`
+
+    #[test]
+    fn the_total_gitignore_bytes_ceiling_aborts_without_a_partial_list() {
+        let build = || {
+            let t = Tree::new();
+            t.write("README.md", b"hello");
+            t.write("docs/a.md", b"a");
+            // 10 + 39 + 1 = 50 bytes em cada um, 100 no total.
+            t.write(
+                ".gitignore",
+                format!("docs/a.md\n{}\n", "#".repeat(39)).as_bytes(),
+            );
+            t.write(
+                "docs/.gitignore",
+                format!("{}\n", "#".repeat(49)).as_bytes(),
+            );
+            t
+        };
+        let t = build();
+        let s = run_with(t.root(), &limits(|l| l.max_gitignore_total_bytes = 100));
+        assert_eq!(s.status(), Status::Complete, "entradas: {:?}", paths(&s));
+        assert_eq!(decision(&s, "docs/a.md"), Some(GITIGNORED), "premissa");
+
+        let s = run_with(t.root(), &limits(|l| l.max_gitignore_total_bytes = 99));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::GitignoreBytes));
+        assert!(s.entries().is_empty(), "lista parcial: {:?}", paths(&s));
+    }
+}
