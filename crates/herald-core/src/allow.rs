@@ -51,7 +51,7 @@ fn has_text_extension(name: &[u8]) -> bool {
 /// depois de outra extensão (`README.sh.`) não vale: a extensão vazia só entra em `readme.`.
 fn is_readme(name: &[u8]) -> bool {
     name.starts_with(b"readme")
-        && (name == b"readme." || extension(name).is_none_or(|e| TEXT_EXTENSIONS.contains(&e)))
+        && (name.ends_with(b".") || extension(name).is_none_or(|e| TEXT_EXTENSIONS.contains(&e)))
 }
 
 fn is_manifest(name: &[u8]) -> bool {
