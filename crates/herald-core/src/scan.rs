@@ -194,7 +194,7 @@ const FILE_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC);
 
 /// Quantos bytes do começo do arquivo são vistos para decidir "é texto" (ADR 0006).
-const TEXT_PROBE_BYTES: u64 = 8192;
+const TEXT_PROBE_BYTES: u64 = 8193;
 
 /// Pastas podadas sem entrar e sem contar, sem diferenciar maiúsculas (ADR 0006, hipótese de lista).
 const PRUNED: &[&[u8]] = &[
