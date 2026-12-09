@@ -475,7 +475,7 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         return Err(Ceiling::PermittedFiles);
     }
     ctx.total_bytes = ctx.total_bytes.saturating_add(size);
-    if ctx.total_bytes > ctx.limits.max_total_bytes() {
+    if ctx.total_bytes >= ctx.limits.max_total_bytes() {
         return Err(Ceiling::TotalBytes);
     }
     ctx.push(path, size, Decision::Allowed);
