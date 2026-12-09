@@ -12,3 +12,8 @@ publish = false
 workspace = true
 
 [dependencies]
+# Abertura sem seguir link (`openat` com `O_NOFOLLOW`) e leitura de pasta, sem `unsafe` nosso. Mesma
+# versão e features do arca (`dirfd.rs`); aprovada pelo dono em 2026-12-09 (project/SESSIONS.md, Sessão 5).
+# Só Unix: o herald-core recusa compilar fora dele (lib.rs).
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.6", default-features = false, features = ["fs", "std"] }

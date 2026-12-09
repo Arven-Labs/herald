@@ -1,6 +1,25 @@
-//! Núcleo do herald (ADR 0006, fatia 0: só o esqueleto; o scanner entra na fatia 1).
+//! Núcleo do herald (ADR 0006, fatia 1a: o que entra na listagem).
 //!
-//! É biblioteca e não conhece a CLI nem o Tauri: os dois são clientes dela (ADR 0004).
+//! É biblioteca e não conhece a CLI nem o Tauri: os dois são clientes dela (ADR 0004). Aqui mora a
+//! fronteira de confiança nº 1 da ADR 0005: uma pasta de terceiros é lida **sem seguir link, sem
+//! executar nada e sem confiar no nome**, e só o que a lista de permissão deixa passar chega à
+//! listagem do prompt. O que aparece **para o usuário** e como é escrito (escape) é a fatia 1b.
+
+#[cfg(not(unix))]
+compile_error!(
+    "herald-core só suporta Unix (ADR 0006: Linux; Windows e macOS são pendência P-08 f)"
+);
+
+pub mod allow;
+pub mod limits;
+pub mod scan;
+pub mod secrets;
+
+#[cfg(test)]
+mod testutil;
+
+pub use limits::{Limits, LimitsError, LimitsSpec};
+pub use scan::{Ceiling, Decision, Entry, Reason, Scan, ScanError, Status};
 
 /// Versão do núcleo, a mesma que a CLI imprime.
 #[must_use]
