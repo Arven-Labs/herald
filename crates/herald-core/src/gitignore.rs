@@ -175,7 +175,7 @@ impl Meter {
 /// mais rasa: a primeira que decide (`ignore` ou `!`) vale, como no git.
 pub(crate) fn excluded(stack: &[Gitignore], rel: &[u8], is_dir: bool) -> bool {
     let path = virtual_path(rel);
-    for layer in stack.iter().rev() {
+    for layer in stack {
         let m = layer.matched(&path, is_dir);
         if m.is_ignore() {
             return true;
