@@ -338,7 +338,7 @@ fn list_dir(
         let bytes = item.name.to_bytes();
         let is_dir = item.kind == Some(FileType::Directory);
         // `.git` e pasta podada não são consultadas ao `.gitignore` (nem cobradas).
-        if is_dir && !is_git_name(bytes) && !is_pruned(bytes) {
+        if is_dir && !is_git_name(bytes) {
             let path = join(rel, bytes);
             meter
                 .charge(limits, path.len())
