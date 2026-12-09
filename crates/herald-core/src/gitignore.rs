@@ -122,6 +122,40 @@ pub(crate) fn read(
     Ok(out)
 }
 
+/// Mede o trabalho do matcher: cada consulta (um arquivo ou uma pasta) custa tantos pontos quanto há
+/// globs nas camadas ativas, porque cada glob pode ser uma regex consultada em sequência (medição
+/// da fatia 1b-1: ~0,7 a 1,3 µs por arquivo e por glob). Sem `.gitignore` o custo é zero.
+#[derive(Default)]
+pub(crate) struct Meter {
+    stack_globs: u64,
+    work: u64,
+}
+
+impl Meter {
+    /// Uma camada com `globs` globs entrou na pilha.
+    pub(crate) fn push(&mut self, globs: u64) {
+        self.stack_globs = self.stack_globs.saturating_add(globs);
+    }
+
+    /// A camada com `globs` globs saiu da pilha.
+    pub(crate) fn pop(&mut self, globs: u64) {
+        self.stack_globs = self.stack_globs.saturating_sub(globs);
+    }
+
+    /// Cobra uma consulta.
+    ///
+    /// # Errors
+    /// `Ceiling::GitignoreWork` se o trabalho passar de `max_gitignore_work`.
+    pub(crate) fn charge(&mut self, limits: &Limits) -> Result<(), Ceiling> {
+        self.work = self.work.saturating_add(self.stack_globs);
+        if self.work > limits.max_gitignore_work() {
+            Err(Ceiling::GitignoreWork)
+        } else {
+            Ok(())
+        }
+    }
+}
+
 /// `rel` (caminho relativo à raiz da varredura) está excluído pelas camadas, da mais funda para a
 /// mais rasa: a primeira que decide (`ignore` ou `!`) vale, como no git.
 pub(crate) fn excluded(stack: &[Gitignore], rel: &[u8], is_dir: bool) -> bool {
@@ -678,6 +712,9 @@ mod tests {
         let s = run_with(t.root(), &limits(|l| l.max_gitignore_work = 3));
         assert_eq!(s.status(), Status::Complete, "entradas: {:?}", paths(&s));
         assert_eq!(decision(&s, "vendor"), Some(GITIGNORED), "premissa");
+        // O teto de 3 aceito acima prova a cobrança única (duas seriam 4); com 2 a cobrança existe.
+        let s = run_with(t.root(), &limits(|l| l.max_gitignore_work = 2));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::GitignoreWork));
     }
 
     #[test]

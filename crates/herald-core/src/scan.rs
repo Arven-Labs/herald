@@ -176,6 +176,8 @@ pub(crate) fn scan_with_hook(
         root_dev: dev_of(&root_stat),
         gitignores: Vec::new(),
         gitignore_bytes: 0,
+        gitignore_globs: 0,
+        meter: gitignore::Meter::default(),
     };
     if let Err(ceiling) = walk(&mut ctx, &root_fd, b"", 0) {
         // Teto de aborto: sem lista parcial (ADR 0006).
@@ -234,6 +236,10 @@ struct Ctx<'a> {
     gitignores: Vec<Gitignore>,
     /// Soma dos bytes dos `.gitignore` lidos.
     gitignore_bytes: u64,
+    /// Soma dos globs de todos os `.gitignore` montados.
+    gitignore_globs: u64,
+    /// Trabalho do matcher (consultas vezes globs ativos).
+    meter: gitignore::Meter,
 }
 
 impl Ctx<'_> {
@@ -265,6 +271,8 @@ struct Listed {
     /// Conta para o teto de entradas (`.git`, `.gitmodules`, pasta podada e pasta excluída pelo
     /// `.gitignore` não contam).
     counts: bool,
+    /// Pasta excluída por um `.gitignore` (decidida uma vez, na listagem).
+    excluded: bool,
 }
 
 enum ListError {
@@ -295,6 +303,8 @@ fn list_dir(
     stack: &[Gitignore],
     room: usize,
     pruned_room: usize,
+    meter: &mut gitignore::Meter,
+    limits: &Limits,
 ) -> Result<Vec<Listed>, ListError> {
     let mut items = Vec::new();
     let mut counted = 0usize;
@@ -312,6 +322,7 @@ fn list_dir(
                 size: u64::try_from(st.st_size).unwrap_or(0),
                 dev: dev_of(&st),
                 counts: true,
+                excluded: false,
             },
             Err(_) => Listed {
                 name: name.to_owned(),
@@ -319,13 +330,17 @@ fn list_dir(
                 size: 0,
                 dev: 0,
                 counts: true,
+                excluded: false,
             },
         };
         let bytes = item.name.to_bytes();
         let is_dir = item.kind == Some(FileType::Directory);
-        item.counts = !is_git_name(bytes)
-            && !(is_dir
-                && (is_pruned(bytes) || gitignore::excluded(stack, &join(rel, bytes), true)));
+        // `.git` e pasta podada não são consultadas ao `.gitignore` (nem cobradas).
+        if is_dir && !is_git_name(bytes) && !is_pruned(bytes) {
+            meter.charge(limits).map_err(ListError::TooMany)?;
+            item.excluded = gitignore::excluded(stack, &join(rel, bytes), true);
+        }
+        item.counts = !is_git_name(bytes) && !(is_dir && (is_pruned(bytes) || item.excluded));
         if item.counts {
             if counted >= room {
                 return Err(ListError::TooMany(Ceiling::Entries));
@@ -372,13 +387,23 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
     let loaded = gitignore::read(dir, rel, ctx.limits, ctx.gitignore_bytes)?;
     ctx.incomplete |= loaded.incomplete;
     ctx.gitignore_bytes = ctx.gitignore_bytes.saturating_add(loaded.bytes);
+    let globs = loaded
+        .layer
+        .as_ref()
+        .map_or(0, |layer| u64::try_from(layer.len()).unwrap_or(u64::MAX));
+    ctx.gitignore_globs = ctx.gitignore_globs.saturating_add(globs);
+    if ctx.gitignore_globs > ctx.limits.max_gitignore_globs() {
+        return Err(Ceiling::GitignoreGlobs);
+    }
     let pushed = loaded.layer.is_some();
     if let Some(layer) = loaded.layer {
         ctx.gitignores.push(layer);
+        ctx.meter.push(globs);
     }
     let result = walk_dir(ctx, dir, rel, depth);
     if pushed {
         ctx.gitignores.pop();
+        ctx.meter.pop(globs);
     }
     result
 }
@@ -386,7 +411,15 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
 fn walk_dir(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<(), Ceiling> {
     let room = ctx.limits.max_entries().saturating_sub(ctx.listed);
     let pruned_room = ctx.limits.max_pruned_entries().saturating_sub(ctx.pruned);
-    let items = match list_dir(dir, rel, &ctx.gitignores, room, pruned_room) {
+    let items = match list_dir(
+        dir,
+        rel,
+        &ctx.gitignores,
+        room,
+        pruned_room,
+        &mut ctx.meter,
+        ctx.limits,
+    ) {
         Ok(items) => {
             ctx.listed += items.iter().filter(|i| i.counts).count();
             items
@@ -435,7 +468,7 @@ fn walk_dir(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Resul
         }
         match kind {
             FileType::Symlink => ctx.ignore(path, 0, Reason::Symlink),
-            FileType::Directory if gitignore::excluded(&ctx.gitignores, &path, true) => {
+            FileType::Directory if item.excluded => {
                 ctx.pruned += 1;
                 if ctx.pruned > ctx.limits.max_pruned_entries() {
                     return Err(Ceiling::PrunedEntries);
@@ -487,6 +520,7 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         ctx.ignore(path, item.size, Reason::Secret);
         return Ok(());
     }
+    ctx.meter.charge(ctx.limits)?;
     if gitignore::excluded(&ctx.gitignores, &path, false) {
         ctx.ignore(path, item.size, Reason::Gitignore);
         return Ok(());

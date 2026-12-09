@@ -135,6 +135,16 @@ impl Limits {
             spec.max_gitignore_total_bytes,
             CAP_GITIGNORE_TOTAL_BYTES,
         )?;
+        check(
+            "max_gitignore_globs",
+            spec.max_gitignore_globs,
+            CAP_GITIGNORE_GLOBS,
+        )?;
+        check(
+            "max_gitignore_work",
+            spec.max_gitignore_work,
+            CAP_GITIGNORE_WORK,
+        )?;
         Ok(Self {
             max_file_bytes: spec.max_file_bytes,
             max_total_bytes: spec.max_total_bytes,
