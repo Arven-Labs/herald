@@ -459,8 +459,9 @@ mod tests {
     #[test]
     fn a_line_that_cannot_be_used_is_skipped_and_the_scan_is_incomplete() {
         let cases: [(&str, &[u8]); 2] = [
-            // `[` sem fechar é literal no `ignore` (semântica do git); `{a,b` é recusado
-            // (`UnclosedAlternates`, globset 0.4.22, `glob.rs`).
+            // `[` sem fechar é literal na crate `ignore` (o git não casa nada com ele); `{a,b` é
+            // recusado pela crate (`UnclosedAlternates`, globset 0.4.22), embora no git seja literal.
+            // As duas divergências do git estão registradas no ADR 0006.
             ("glob inválido", b"{a,b\ndocs/old.md\n"),
             ("não UTF-8", b"\xff\xfe\ndocs/old.md\n"),
         ];
@@ -507,6 +508,113 @@ mod tests {
 
         let s = run_with(t.root(), &limits(|l| l.max_gitignore_total_bytes = 99));
         assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::GitignoreBytes));
+        assert!(s.entries().is_empty(), "lista parcial: {:?}", paths(&s));
+    }
+
+    #[test]
+    fn a_gitignore_over_the_size_ceiling_still_counts_toward_the_total() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"a");
+        t.write("docs/sub/a.md", b"a");
+        // 101 bytes cada (um acima do teto por arquivo de 100): nenhum é usado, mas cada um foi lido.
+        let big = format!("{}\n", "#".repeat(100));
+        t.write(".gitignore", big.as_bytes());
+        t.write("docs/.gitignore", big.as_bytes());
+        t.write("docs/sub/.gitignore", big.as_bytes());
+        let each = |total: u64| {
+            limits(|l| {
+                l.max_gitignore_bytes = 100;
+                l.max_gitignore_total_bytes = total;
+            })
+        };
+        let s = run_with(t.root(), &each(303));
+        assert_readme_allowed(&s);
+        assert_eq!(
+            s.status(),
+            Status::Incomplete,
+            "premissa: cada um é ilegível"
+        );
+        let s = run_with(t.root(), &each(302));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::GitignoreBytes));
+    }
+
+    // ---- achados da revisão (CRLF, BOM, raiz da camada, pilha, pastas excluídas em massa)
+
+    #[test]
+    fn crlf_line_endings_and_a_bom_do_not_disable_the_rules() {
+        let cases: [(&str, &[u8]); 4] = [
+            ("CRLF", b"docs/old.md\r\nvendor/\r\n"),
+            ("CR sem LF no fim", b"vendor/\ndocs/old.md\r"),
+            ("BOM", b"\xef\xbb\xbfdocs/old.md\nvendor/\n"),
+            ("BOM e CRLF", b"\xef\xbb\xbfdocs/old.md\r\nvendor/\r\n"),
+        ];
+        let wrong: Vec<String> = cases
+            .iter()
+            .filter_map(|(name, content)| {
+                let t = Tree::new();
+                t.write("README.md", b"hello");
+                t.write("docs/old.md", b"old");
+                t.write("vendor/README.md", b"vendored");
+                t.write(".gitignore", content);
+                let s = run(t.root());
+                let ok = decision(&s, "docs/old.md") == Some(GITIGNORED)
+                    && decision(&s, "vendor") == Some(GITIGNORED)
+                    && decision(&s, "README.md") == Some(Decision::Allowed)
+                    && s.status() == Status::Complete;
+                (!ok).then(|| format!("{name}: {:?} {:?}", s.status(), paths(&s)))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn a_nested_pattern_is_anchored_at_its_own_directory() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/a.md", b"a");
+        t.write("docs/sub/a.md", b"a");
+        t.write("docs/sub/c.md", b"c");
+        t.write("docs/other/sub/c.md", b"c");
+        // `/a.md` vale só em `docs/`; `sub/c.md` (com barra) é relativo a `docs/`, não à raiz.
+        t.write("docs/.gitignore", b"/a.md\nsub/c.md\n");
+        let s = run(t.root());
+        assert_readme_allowed(&s);
+        assert_eq!(decision(&s, "docs/a.md"), Some(GITIGNORED));
+        assert_eq!(decision(&s, "docs/sub/c.md"), Some(GITIGNORED));
+        assert_eq!(decision(&s, "docs/sub/a.md"), Some(Decision::Allowed));
+        assert_eq!(decision(&s, "docs/other/sub/c.md"), Some(Decision::Allowed));
+    }
+
+    #[test]
+    fn a_nested_gitignore_stops_applying_to_siblings_read_after_its_directory() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/sub/a.md", b"a");
+        t.write("docs/sub/.gitignore", b"a.md\n");
+        // `docs/zz` e `zz` vêm depois de `docs/sub` e de `docs` na ordem de bytes.
+        t.write("docs/zz/a.md", b"a");
+        t.write("zz/docs/a.md", b"a");
+        let s = run(t.root());
+        assert_eq!(decision(&s, "docs/sub/a.md"), Some(GITIGNORED), "premissa");
+        assert_eq!(decision(&s, "docs/zz/a.md"), Some(Decision::Allowed));
+        assert_eq!(decision(&s, "zz/docs/a.md"), Some(Decision::Allowed));
+    }
+
+    #[test]
+    fn excluded_directories_have_their_own_ceiling() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write(".gitignore", b"d*/\n");
+        for i in 0..5 {
+            t.write(&format!("d{i}/x.md"), b"x");
+        }
+        let with = |max: usize| limits(|l| l.max_pruned_entries = max);
+        let s = run_with(t.root(), &with(5));
+        assert_eq!(s.status(), Status::Complete, "entradas: {:?}", paths(&s));
+        assert_eq!(decision(&s, "d4"), Some(GITIGNORED), "premissa");
+        let s = run_with(t.root(), &with(4));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::PrunedEntries));
         assert!(s.entries().is_empty(), "lista parcial: {:?}", paths(&s));
     }
 }
