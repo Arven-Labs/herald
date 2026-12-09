@@ -733,7 +733,12 @@ mod tests {
         let with = |max: u64| limits(|l| l.max_gitignore_work = max);
         let s = run_with(t.root(), &with(116));
         assert_eq!(s.status(), Status::Complete, "entradas: {:?}", paths(&s));
-        assert_eq!(decision(&s, "b/y.md"), Some(Decision::Allowed), "premissa");
+        // `y.md` fora de `docs/` é `fora da lista`, mas foi consultado (e cobrado) antes disso.
+        assert_eq!(
+            decision(&s, "b/y.md"),
+            Some(Decision::Ignored(Reason::OutsideList)),
+            "premissa"
+        );
         let s = run_with(t.root(), &with(115));
         assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::GitignoreWork));
     }
