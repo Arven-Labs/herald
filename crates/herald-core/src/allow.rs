@@ -16,8 +16,56 @@ pub enum Class {
 /// O caminho relativo (componentes separados por `/`, em bytes) é permitido pela lista?
 /// `None` quer dizer "fora da lista".
 #[must_use]
-pub fn classify(_relative: &[u8]) -> Option<Class> {
-    None
+pub fn classify(relative: &[u8]) -> Option<Class> {
+    let lower = relative.to_ascii_lowercase();
+    let mut components = lower.split(|b| *b == b'/').rev();
+    let name = components.next()?;
+    let in_docs = components.any(|c| c == b"docs" || c == b"doc");
+
+    if is_readme(name) {
+        Some(Class::Readme)
+    } else if is_manifest(name) {
+        Some(Class::Manifest)
+    } else if in_docs && has_text_extension(name) {
+        Some(Class::Doc)
+    } else {
+        None
+    }
+}
+
+/// Extensões de texto aceitas (sem o ponto), em minúsculas.
+const TEXT_EXTENSIONS: &[&[u8]] = &[b"md", b"rst", b"txt", b"adoc"];
+
+/// O que vem depois do **último** ponto do nome, se houver ponto.
+fn extension(name: &[u8]) -> Option<&[u8]> {
+    name.iter()
+        .rposition(|b| *b == b'.')
+        .map(|i| &name[i + 1..])
+}
+
+fn has_text_extension(name: &[u8]) -> bool {
+    extension(name).is_some_and(|e| TEXT_EXTENSIONS.contains(&e))
+}
+
+/// `README*` sem extensão (`README`, `READMEfoo`), com extensão vazia (`README.`) ou de texto.
+fn is_readme(name: &[u8]) -> bool {
+    name.starts_with(b"readme")
+        && extension(name).is_none_or(|e| e.is_empty() || TEXT_EXTENSIONS.contains(&e))
+}
+
+fn is_manifest(name: &[u8]) -> bool {
+    const EXACT: &[&[u8]] = &[
+        b"package.json",
+        b"cargo.toml",
+        b"pyproject.toml",
+        b"pubspec.yaml",
+        b"go.mod",
+        b"gemfile",
+        b"composer.json",
+        b"pom.xml",
+        b"build.gradle",
+    ];
+    EXACT.contains(&name) || (name.starts_with(b"requirements") && name.ends_with(b".txt"))
 }
 
 #[cfg(test)]

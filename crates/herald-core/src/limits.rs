@@ -71,6 +71,21 @@ impl Limits {
     /// # Errors
     /// `Zero` ou `TooLarge`, com o nome do primeiro campo fora da faixa.
     pub fn new(spec: LimitsSpec) -> Result<Self, LimitsError> {
+        check("max_file_bytes", spec.max_file_bytes, CAP_FILE_BYTES)?;
+        check("max_total_bytes", spec.max_total_bytes, CAP_TOTAL_BYTES)?;
+        check_len(
+            "max_permitted_files",
+            spec.max_permitted_files,
+            CAP_PERMITTED_FILES,
+        )?;
+        check_len("max_entries", spec.max_entries, CAP_ENTRIES)?;
+        check_len("max_depth", spec.max_depth, CAP_DEPTH)?;
+        check_len(
+            "max_component_bytes",
+            spec.max_component_bytes,
+            CAP_COMPONENT_BYTES,
+        )?;
+        check_len("max_path_bytes", spec.max_path_bytes, CAP_PATH_BYTES)?;
         Ok(Self {
             max_file_bytes: spec.max_file_bytes,
             max_total_bytes: spec.max_total_bytes,
@@ -116,6 +131,25 @@ impl Limits {
     pub fn max_path_bytes(&self) -> usize {
         self.max_path_bytes
     }
+}
+
+/// `0` desliga o limite sem erro e um valor enorme também: os dois são recusados com o nome do campo.
+fn check(field: &'static str, value: u64, cap: u64) -> Result<(), LimitsError> {
+    if value == 0 {
+        Err(LimitsError::Zero(field))
+    } else if value > cap {
+        Err(LimitsError::TooLarge(field))
+    } else {
+        Ok(())
+    }
+}
+
+fn check_len(field: &'static str, value: usize, cap: usize) -> Result<(), LimitsError> {
+    check(
+        field,
+        u64::try_from(value).unwrap_or(u64::MAX),
+        u64::try_from(cap).unwrap_or(u64::MAX),
+    )
 }
 
 impl Default for Limits {

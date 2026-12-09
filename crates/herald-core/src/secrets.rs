@@ -8,8 +8,48 @@
 /// O caminho relativo (componentes separados por `/`, em bytes) tem algum componente de pasta ou
 /// algum prefixo do nome do arquivo que casa um padrão de segredo?
 #[must_use]
-pub fn is_secret_path(_relative: &[u8]) -> bool {
-    false
+pub fn is_secret_path(relative: &[u8]) -> bool {
+    relative.split(|b| *b == b'/').any(component_is_secret)
+}
+
+/// Algum prefixo do componente, cortado em cada ponto (e o componente inteiro), casa um padrão?
+/// `README.env.md` tem os prefixos `README` e `README.env`; o segundo casa `*.env`.
+fn component_is_secret(component: &[u8]) -> bool {
+    let lower = component.to_ascii_lowercase();
+    let mut ends = lower
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| **b == b'.')
+        .map(|(i, _)| i)
+        .chain(std::iter::once(lower.len()));
+    ends.any(|end| matches_pattern(&lower[..end]))
+}
+
+/// Os padrões da ADR 0005 (T2), já em minúsculas.
+fn matches_pattern(name: &[u8]) -> bool {
+    const EXACT: &[&[u8]] = &[
+        b".env",
+        b".netrc",
+        b".git-credentials",
+        b".npmrc",
+        b".pypirc",
+        b".htpasswd",
+        b".dockerconfigjson",
+    ];
+    const PREFIX: &[&[u8]] = &[
+        b".env.",
+        b"credentials",
+        b"id_rsa",
+        b"id_ed25519",
+        b"kubeconfig",
+        b"terraform.tfstate",
+    ];
+    const SUFFIX: &[&[u8]] = &[
+        b".env", b".pem", b".key", b".p12", b".pfx", b".kdbx", b".tfvars",
+    ];
+    EXACT.contains(&name)
+        || PREFIX.iter().any(|p| name.starts_with(p))
+        || SUFFIX.iter().any(|s| name.ends_with(s))
 }
 
 #[cfg(test)]

@@ -12,9 +12,18 @@
 //! A raiz escolhida e seus ancestrais podem ser symlink (escolha do usuário, ADR 0006); dentro da
 //! raiz nenhum link é seguido (ADR 0005, T5).
 
+use std::ffi::CString;
+use std::fs::File;
+use std::io::Read;
+use std::os::fd::OwnedFd;
 use std::path::Path;
 
+use rustix::fs::{fstat, openat, statat, AtFlags, Dir, FileType, Mode, OFlags, Stat, CWD};
+use rustix::io::Errno;
+
+use crate::allow::classify;
 use crate::limits::Limits;
+use crate::secrets::is_secret_path;
 
 /// Por que um item **não** vai ao prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,14 +143,307 @@ pub fn scan(root: &Path, limits: &Limits) -> Result<Scan, ScanError> {
 /// **depois de listar os nomes e antes de ler qualquer arquivo dela**. É a costura dos testes de
 /// "trocado depois da listagem" (TOCTOU); a produção passa um gancho vazio.
 pub(crate) fn scan_with_hook(
-    _root: &Path,
-    _limits: &Limits,
-    _after_listing: &mut dyn FnMut(&[u8]),
+    root: &Path,
+    limits: &Limits,
+    after_listing: &mut dyn FnMut(&[u8]),
 ) -> Result<Scan, ScanError> {
-    Ok(Scan {
+    // A raiz escolhida segue link (escolha do usuário, ADR 0006); de dentro dela nada é seguido.
+    let root_fd =
+        openat(CWD, root, DIR_FLAGS, Mode::empty()).map_err(|_| ScanError::InvalidRoot)?;
+    let root_stat = fstat(&root_fd).map_err(|_| ScanError::InvalidRoot)?;
+    let mut ctx = Ctx {
+        limits,
+        after_listing,
         entries: Vec::new(),
-        status: Status::Complete,
+        visited: 0,
+        permitted: 0,
+        total_bytes: 0,
+        incomplete: false,
+        root_dev: dev_of(&root_stat),
+    };
+    if let Err(ceiling) = walk(&mut ctx, &root_fd, b"", 0) {
+        // Teto de aborto: sem lista parcial (ADR 0006).
+        return Ok(Scan {
+            entries: Vec::new(),
+            status: Status::CeilingExceeded(ceiling),
+        });
+    }
+    ctx.entries.sort_by(|a, b| Ord::cmp(&a.path, &b.path));
+    let status = if ctx.incomplete {
+        Status::Incomplete
+    } else {
+        Status::Complete
+    };
+    Ok(Scan {
+        entries: ctx.entries,
+        status,
     })
+}
+
+const DIR_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::CLOEXEC);
+
+/// Abre sem seguir link e sem bloquear: um FIFO trocado na hora não trava a varredura.
+const FILE_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::NONBLOCK)
+    .union(OFlags::CLOEXEC);
+
+/// Quantos bytes do começo do arquivo são vistos para decidir "é texto" (ADR 0006).
+const TEXT_PROBE_BYTES: u64 = 8192;
+
+/// Pastas podadas sem entrar e sem contar, sem diferenciar maiúsculas (ADR 0006, hipótese de lista).
+const PRUNED: &[&[u8]] = &[
+    b"node_modules",
+    b"target",
+    b".venv",
+    b"venv",
+    b"__pycache__",
+];
+
+struct Ctx<'a> {
+    limits: &'a Limits,
+    after_listing: &'a mut dyn FnMut(&[u8]),
+    entries: Vec<Entry>,
+    visited: usize,
+    permitted: usize,
+    total_bytes: u64,
+    incomplete: bool,
+    root_dev: u64,
+}
+
+impl Ctx<'_> {
+    fn push(&mut self, path: Vec<u8>, size: u64, decision: Decision) {
+        self.entries.push(Entry {
+            path,
+            size,
+            decision,
+        });
+    }
+
+    fn ignore(&mut self, path: Vec<u8>, size: u64, reason: Reason) {
+        self.push(path, size, Decision::Ignored(reason));
+    }
+
+    /// Não deu para olhar: o item sai marcado e a varredura inteira vira incompleta.
+    fn no_access(&mut self, path: Vec<u8>, size: u64) {
+        self.incomplete = true;
+        self.ignore(path, size, Reason::NoAccess);
+    }
+}
+
+/// Uma entrada da pasta como o `statat` sem seguir link a viu. `kind` é `None` se não deu para olhar.
+struct Listed {
+    name: CString,
+    kind: Option<FileType>,
+    size: u64,
+    dev: u64,
+}
+
+/// O tipo de `st_dev` muda entre plataformas (`u64` no Linux, menor em outras): converte sem
+/// depender dele.
+#[allow(clippy::unnecessary_cast)]
+fn dev_of(st: &Stat) -> u64 {
+    st.st_dev as u64
+}
+
+/// As entradas de `dir` (sem `.` e `..`), cada uma vista sem seguir link, em ordem de bytes do nome.
+/// `Err` se a própria pasta não pôde ser lida.
+fn list_dir(dir: &OwnedFd) -> Result<Vec<Listed>, ()> {
+    let mut items = Vec::new();
+    for entry in Dir::read_from(dir).map_err(|_| ())? {
+        let entry = entry.map_err(|_| ())?;
+        let name = entry.file_name();
+        if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        let item = match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(st) => Listed {
+                name: name.to_owned(),
+                kind: Some(FileType::from_raw_mode(st.st_mode)),
+                size: u64::try_from(st.st_size).unwrap_or(0),
+                dev: dev_of(&st),
+            },
+            Err(_) => Listed {
+                name: name.to_owned(),
+                kind: None,
+                size: 0,
+                dev: 0,
+            },
+        };
+        items.push(item);
+    }
+    items.sort_by(|a, b| Ord::cmp(a.name.to_bytes(), b.name.to_bytes()));
+    Ok(items)
+}
+
+fn join(rel: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut path = Vec::with_capacity(rel.len() + 1 + name.len());
+    path.extend_from_slice(rel);
+    if !rel.is_empty() {
+        path.push(b'/');
+    }
+    path.extend_from_slice(name);
+    path
+}
+
+/// `.git` e `.gitmodules` nunca entram em nenhuma listagem (ADR 0005, T2 e T11).
+fn is_git_name(name: &[u8]) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == b".git" || lower == b".gitmodules"
+}
+
+fn is_pruned(name: &[u8]) -> bool {
+    let lower = name.to_ascii_lowercase();
+    PRUNED.contains(&lower.as_slice())
+}
+
+fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<(), Ceiling> {
+    let Ok(items) = list_dir(dir) else {
+        ctx.incomplete = true;
+        if !rel.is_empty() {
+            ctx.ignore(rel.to_vec(), 0, Reason::NoAccess);
+        }
+        return Ok(());
+    };
+    // Depois de listar e antes de ler qualquer arquivo: a costura do teste de "trocado depois".
+    (ctx.after_listing)(rel);
+
+    for item in &items {
+        let name = item.name.to_bytes();
+        if is_git_name(name) {
+            continue;
+        }
+        let path = join(rel, name);
+        let Some(kind) = item.kind else {
+            ctx.visit()?;
+            ctx.no_access(path, 0);
+            continue;
+        };
+        if kind == FileType::Directory && is_pruned(name) {
+            ctx.ignore(path, 0, Reason::Pruned);
+            continue;
+        }
+        ctx.visit()?;
+        if depth + 1 > ctx.limits.max_depth()
+            || name.len() > ctx.limits.max_component_bytes()
+            || path.len() > ctx.limits.max_path_bytes()
+        {
+            ctx.incomplete = true;
+            ctx.ignore(path, item.size, Reason::PathAboveCeiling);
+            continue;
+        }
+        match kind {
+            FileType::Symlink => ctx.ignore(path, 0, Reason::Symlink),
+            FileType::Directory => descend(ctx, dir, item, path, depth)?,
+            FileType::RegularFile => file(ctx, dir, item, path)?,
+            _ => ctx.ignore(path, 0, Reason::SpecialFile),
+        }
+    }
+    Ok(())
+}
+
+impl Ctx<'_> {
+    /// Conta uma entrada visitada; passou do teto, aborta.
+    fn visit(&mut self) -> Result<(), Ceiling> {
+        self.visited += 1;
+        if self.visited > self.limits.max_entries() {
+            return Err(Ceiling::Entries);
+        }
+        Ok(())
+    }
+}
+
+fn descend(
+    ctx: &mut Ctx<'_>,
+    dir: &OwnedFd,
+    item: &Listed,
+    path: Vec<u8>,
+    depth: usize,
+) -> Result<(), Ceiling> {
+    if item.dev != ctx.root_dev {
+        ctx.ignore(path, 0, Reason::OtherDevice);
+        return Ok(());
+    }
+    match openat(
+        dir,
+        item.name.as_c_str(),
+        DIR_FLAGS.union(OFlags::NOFOLLOW),
+        Mode::empty(),
+    ) {
+        Ok(sub) => walk(ctx, &sub, &path, depth + 1),
+        // Trocada por um link depois da listagem.
+        Err(e) if e == Errno::LOOP || e == Errno::NOTDIR => {
+            ctx.ignore(path, 0, Reason::Symlink);
+            Ok(())
+        }
+        Err(_) => {
+            ctx.no_access(path, 0);
+            Ok(())
+        }
+    }
+}
+
+/// Decide um arquivo regular, na ordem: segredo, lista, abrir sem seguir link, tipo e tamanho no
+/// descritor aberto, texto, e só então os tetos de aborto (só arquivo permitido conta).
+fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Result<(), Ceiling> {
+    if is_secret_path(&path) {
+        ctx.ignore(path, item.size, Reason::Secret);
+        return Ok(());
+    }
+    if classify(&path).is_none() {
+        ctx.ignore(path, item.size, Reason::OutsideList);
+        return Ok(());
+    }
+    let fd = match openat(dir, item.name.as_c_str(), FILE_FLAGS, Mode::empty()) {
+        Ok(fd) => fd,
+        // Trocado por um symlink depois da listagem: `O_NOFOLLOW` recusa com ELOOP.
+        Err(e) if e == Errno::LOOP => {
+            ctx.ignore(path, item.size, Reason::Symlink);
+            return Ok(());
+        }
+        Err(_) => {
+            ctx.no_access(path, item.size);
+            return Ok(());
+        }
+    };
+    let Ok(st) = fstat(&fd) else {
+        ctx.no_access(path, item.size);
+        return Ok(());
+    };
+    if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile {
+        ctx.ignore(path, item.size, Reason::SpecialFile);
+        return Ok(());
+    }
+    let size = u64::try_from(st.st_size).unwrap_or(0);
+    if size > ctx.limits.max_file_bytes() {
+        ctx.ignore(path, size, Reason::AboveCeiling);
+        return Ok(());
+    }
+    let mut head = Vec::new();
+    if File::from(fd)
+        .take(TEXT_PROBE_BYTES)
+        .read_to_end(&mut head)
+        .is_err()
+    {
+        ctx.no_access(path, size);
+        return Ok(());
+    }
+    if head.contains(&0) {
+        ctx.ignore(path, size, Reason::NotText);
+        return Ok(());
+    }
+    ctx.permitted += 1;
+    if ctx.permitted > ctx.limits.max_permitted_files() {
+        return Err(Ceiling::PermittedFiles);
+    }
+    ctx.total_bytes = ctx.total_bytes.saturating_add(size);
+    if ctx.total_bytes > ctx.limits.max_total_bytes() {
+        return Err(Ceiling::TotalBytes);
+    }
+    ctx.push(path, size, Decision::Allowed);
+    Ok(())
 }
 
 #[cfg(test)]
