@@ -408,7 +408,6 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
     }
     let result = walk_dir(ctx, dir, rel, depth);
     if pushed {
-        ctx.gitignores.pop();
         ctx.meter.pop(globs);
     }
     result
