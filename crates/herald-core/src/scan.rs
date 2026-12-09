@@ -398,7 +398,7 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
         .map_or(0, |layer| u64::try_from(layer.len()).unwrap_or(u64::MAX));
     // O teto vale para a pilha ativa (a memória medida é a das camadas empilhadas), não para a
     // soma de tudo que já foi lido: pastas irmãs não se somam.
-    if ctx.meter.stack_globs().saturating_add(globs) > ctx.limits.max_gitignore_globs() {
+    if ctx.meter.stack_globs().saturating_add(globs) >= ctx.limits.max_gitignore_globs() {
         return Err(Ceiling::GitignoreGlobs);
     }
     let pushed = loaded.layer.is_some();
