@@ -111,6 +111,8 @@ mod tests {
             "README.sqlite.",
             "README.zip.",
             "README.sh.",
+            "README.md.",
+            "READMEfoo.",
             "README.env",
             "README.ENV",
             "README.pem",

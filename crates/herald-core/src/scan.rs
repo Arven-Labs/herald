@@ -157,7 +157,6 @@ pub(crate) fn scan_with_hook(
         limits,
         after_listing,
         entries: Vec::new(),
-        visited: 0,
         listed: 0,
         pruned: 0,
         permitted: 0,
@@ -210,9 +209,9 @@ struct Ctx<'a> {
     limits: &'a Limits,
     after_listing: &'a mut dyn FnMut(&[u8]),
     entries: Vec<Entry>,
-    visited: usize,
-    /// Entradas que contam, já listadas (inclui as de pastas ainda não percorridas).
+    /// Entradas que contam para o teto, já listadas (inclui as de pastas ainda não percorridas).
     listed: usize,
+    /// Itens que não contam como entrada (pastas podadas, `.git`, `.gitmodules`) e têm teto próprio.
     pruned: usize,
     permitted: usize,
     total_bytes: u64,
@@ -265,8 +264,9 @@ fn dev_of(st: &Stat) -> u64 {
 /// As entradas de `dir` (sem `.` e `..`), cada uma vista sem seguir link, em ordem de bytes do nome.
 /// Para de ler quando passa de `room` entradas **que contam** (o que `.git`, `.gitmodules` e pastas
 /// podadas não são): uma pasta com milhões de nomes não pode gastar memória e tempo antes de o teto
-/// de entradas valer. `room` já desconta o que as pastas-pai listaram. As que não contam são
-/// poucas (as variantes de caixa de 6 nomes fixos) e têm teto próprio.
+/// de entradas valer. `room` já desconta o que as pastas-pai listaram. As que não contam são as
+/// variantes de caixa de 7 nomes fixos (2 de git e 5 podados, até 3.304 por pasta) e entram no
+/// teto próprio de `max_pruned_entries`, conferido em `walk`.
 fn list_dir(dir: &OwnedFd, room: usize) -> Result<Vec<Listed>, ListError> {
     let mut items = Vec::new();
     let mut counted = 0usize;
@@ -354,11 +354,14 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
     for item in &items {
         let name = item.name.to_bytes();
         if is_git_name(name) {
+            ctx.pruned += 1;
+            if ctx.pruned > ctx.limits.max_pruned_entries() {
+                return Err(Ceiling::PrunedEntries);
+            }
             continue;
         }
         let path = join(rel, name);
         let Some(kind) = item.kind else {
-            ctx.visit()?;
             ctx.no_access(path, 0);
             continue;
         };
@@ -370,7 +373,6 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
             ctx.ignore(path, 0, Reason::Pruned);
             continue;
         }
-        ctx.visit()?;
         if depth + 1 > ctx.limits.max_depth()
             || name.len() > ctx.limits.max_component_bytes()
             || path.len() > ctx.limits.max_path_bytes()
@@ -387,17 +389,6 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
         }
     }
     Ok(())
-}
-
-impl Ctx<'_> {
-    /// Conta uma entrada visitada; passou do teto, aborta.
-    fn visit(&mut self) -> Result<(), Ceiling> {
-        self.visited += 1;
-        if self.visited > self.limits.max_entries() {
-            return Err(Ceiling::Entries);
-        }
-        Ok(())
-    }
 }
 
 fn descend(
@@ -1024,12 +1015,15 @@ mod tests {
     }
 
     #[test]
-    fn listing_counts_what_the_parent_folders_already_listed_not_only_what_was_visited() {
+    fn listing_counts_what_sibling_folders_already_listed_not_only_what_was_descended() {
         // Teto de 5 entradas. A raiz lista 2 nomes (README.md e docs), `docs` lista 3 (a, b, c): 5
-        // de 5 já listados quando `docs/a` vai ser lida, e ela tem 3. Contar só o que foi
-        // visitado deixaria `docs/a` ser lida inteira; contar o que os pais listaram aborta antes.
+        // de 5 já listados, inclusive `b` e `c`, que ainda não foram percorridas. `docs/a` tem 2
+        // arquivos. Contando só o que foi percorrido (README.md, docs, a = 3), sobrariam 2 e `a`
+        // seria lida; contando o listado, sobram 0 e a listagem de `a` aborta antes do gancho.
         let t = Tree::new();
-        for dir in ["a", "b", "c"] {
+        t.write("docs/a/f1.md", b"x");
+        t.write("docs/a/f2.md", b"x");
+        for dir in ["b", "c"] {
             for f in ["f1.md", "f2.md", "f3.md"] {
                 t.write(&format!("docs/{dir}/{f}"), b"x");
             }
@@ -1049,6 +1043,22 @@ mod tests {
             !listed_dirs.contains(&b"docs/a".to_vec()),
             "`docs/a` foi listada com o teto já gasto pelos pais: {listed_dirs:?}"
         );
+    }
+
+    #[test]
+    fn git_name_variants_share_the_ceiling_of_pruned_items() {
+        // `.git`, `.GIT` e `.Git` nunca são listados, mas cada variante é um `statat` a mais: sem
+        // teto, 1.032 variantes por pasta somariam sem fim (revisão do delta pós-auditoria).
+        let t = Tree::new();
+        t.write("README.md", b"a");
+        for name in [".git", ".GIT", ".Git"] {
+            t.write(&format!("{name}/HEAD"), b"x");
+        }
+        let s = run_with(&t, &limits(|s| s.max_pruned_entries = 2));
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::PrunedEntries));
+        let s = run_with(&t, &limits(|s| s.max_pruned_entries = 3));
+        assert_eq!(s.status(), Status::Complete, "3 variantes cabem em 3");
+        assert_eq!(allowed(&s), vec!["README.md".to_string()]);
     }
 
     #[test]
@@ -1100,7 +1110,7 @@ mod tests {
     fn a_mount_point_is_not_crossed() {
         use std::os::unix::fs::MetadataExt;
         let dev = std::fs::metadata("/dev").map(|m| m.dev());
-        let shm = std::fs::metadata("/dev/shm").map(|m| m.dev());
+        let shm = std::fs::symlink_metadata("/dev/shm").map(|m| m.dev());
         let (Ok(dev), Ok(shm)) = (dev, shm) else {
             eprintln!("PULADO: sem /dev/shm");
             assert!(std::env::var_os("CI").is_none(), "o CI tem /dev/shm");

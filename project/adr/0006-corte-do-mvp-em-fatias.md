@@ -42,7 +42,7 @@ O clone do GitHub (ADR 0005, T4) entra entre as fatias 3 e 4, quando o dono quis
 
 | Teto | Ao passar |
 |---|---|
-| Entradas visitadas (100.000), bytes permitidos totais (1 MiB), arquivos permitidos (1.000) | aborta, código `3`, sem lista parcial |
+| Entradas **listadas** (100.000: a pasta é lida só até o teto, contando o que as pastas-pai já listaram, para uma pasta com milhões de nomes não gastar memória antes de abortar), bytes permitidos totais (1 MiB), arquivos permitidos (1.000), itens podados (10.000: pastas podadas e as variantes de caixa de `.git`/`.gitmodules`, que não contam como entrada mas custam um `statat` cada; padrão hipótese, sem medição) | aborta, código `3`, sem lista parcial |
 | Profundidade (32), componente (255 B), caminho (1.024 B) | o item **e tudo abaixo dele** vira `ignorado: caminho acima do teto`, e a varredura sai com código `4` |
 | Arquivo permitido acima de 64 KiB | `ignorado: acima do teto`, código inalterado |
 
@@ -53,7 +53,7 @@ Além do `.gitignore`, a varredura **poda sem entrar e sem contar**, sem diferen
 
 ### Lista de permissão (proposta, ADR 0005, T2)
 Decidida por **nome canônico e extensão, sobre arquivo regular, sem diferenciar maiúsculas**, em **qualquer profundidade** fora das pastas podadas, **depois** de excluir os padrões de segredo da ADR 0005 (a ordem é: padrão de segredo nega, só então a lista permite). Entram:
-- `README*` com extensão de texto: `.md`, `.rst`, `.txt`, `.adoc` ou nenhuma (`README.sqlite`, `README.zip`, `README.md.bak` e `README.env` **não**). "Extensão" é o que vem depois do **último** ponto; `README.` (ponto final) conta como extensão vazia e é decisão a fixar com teste na implementação. `README_secrets.txt` e `READMEfoo` **entram** pela regra: o conteúdo é limite conhecido da ADR 0005;
+- `README*` com extensão de texto: `.md`, `.rst`, `.txt`, `.adoc` ou nenhuma (`README.sqlite`, `README.zip`, `README.md.bak` e `README.env` **não**). "Extensão" é o que vem depois do **último** ponto; `README.` (ponto final) conta como extensão vazia **só no nome exato `README.`** (fixado na fatia 1a): `README.sh.`, `README.md.` e `READMEfoo.` **não** entram. `README_secrets.txt` e `READMEfoo` **entram** pela regra: o conteúdo é limite conhecido da ADR 0005;
 - manifestos: `package.json`, `Cargo.toml`, `pyproject.toml`, `pubspec.yaml`, `go.mod`, `Gemfile`, `composer.json`, `pom.xml`, `build.gradle`, `requirements*.txt`;
 - documentação: `*.md`, `*.rst`, `*.txt`, `*.adoc` dentro de uma pasta chamada `docs` ou `doc`, em qualquer nível.
 
@@ -72,7 +72,7 @@ Antes de entrar, o arquivo precisa ser **texto**: sem byte NUL nos primeiros 8 K
 | Leitura de arquivo permitido | 65.536 B (64 KiB), igual para README, manifesto e doc | README max 15.492; manifesto max 7.321; doc max 12.719; **nenhum dos 121 permitidos passa de 64 KiB** | Hipótese de folga (4× o maior). Acima do teto: `ignorado: acima do teto`, nunca truncado |
 | Total de bytes permitidos por varredura | 1.048.576 B (1 MiB) | Maior total por repo: 90.686 | Hipótese de folga (11×); acima aborta com código `3` |
 | Arquivos permitidos por varredura | 1.000 | Maior repo: 45 | Hipótese (22×) |
-| Entradas (arquivos e pastas) visitadas | 100.000; acima aborta com código `3` | Maior repo rastreado: 1.386 **arquivos** (pastas **não** foram medidas) | Hipótese; árvore **não rastreada** é maior que a medida |
+| Entradas (arquivos e pastas) listadas | 100.000; acima aborta com código `3` | Maior repo rastreado: 1.386 **arquivos** (pastas **não** foram medidas) | Hipótese; árvore **não rastreada** é maior que a medida |
 | Profundidade de caminho | 32 componentes | Máximo 12 | Hipótese de folga |
 | Componente de nome | 255 B | Máximo 70 | Limite comum de sistema de arquivos; **no Linux ele já é imposto pelo sistema**, então não tem teste próprio, só o `+1` do nosso `Limits` |
 | Caminho relativo à raiz | 1.024 B | Máximo 128 | Hipótese de folga |

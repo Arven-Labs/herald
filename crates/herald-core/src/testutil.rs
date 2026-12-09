@@ -16,8 +16,9 @@ pub struct Tree {
 
 impl Tree {
     pub fn new() -> Self {
-        // Nome imprevisível e `create_dir` (falha se já existe): um link plantado em /tmp por outro
-        // usuário não é seguido nem reaproveitado.
+        // O que protege é o `create_dir` (falha se o nome já existe, e não segue link): um link
+        // plantado em /tmp por outro usuário não é seguido nem reaproveitado. O nome (pid, contador,
+        // nanossegundos) é só para não colidir. Outro erro (TMPDIR ruim, disco cheio) para o teste.
         let root = loop {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
             let nanos = std::time::SystemTime::now()
@@ -27,8 +28,10 @@ impl Tree {
                 "herald-core-test-{}-{n}-{nanos:x}",
                 std::process::id()
             ));
-            if fs::create_dir(&candidate).is_ok() {
-                break candidate;
+            match fs::create_dir(&candidate) {
+                Ok(()) => break candidate,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("criar a pasta do teste {}: {e}", candidate.display()),
             }
         };
         Self {

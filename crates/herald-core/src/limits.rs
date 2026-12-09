@@ -21,8 +21,9 @@ pub struct LimitsSpec {
     pub max_component_bytes: usize,
     /// Bytes do caminho relativo à raiz.
     pub max_path_bytes: usize,
-    /// Pastas podadas listadas (`node_modules`, `target`...). Não contam como entrada, mas cada
-    /// uma gera um item: sem teto, as 2.272 variantes de caixa por pasta somariam sem fim.
+    /// Pastas podadas (`node_modules`, `target`...) e nomes `.git`/`.gitmodules`. Não contam como
+    /// entrada, mas cada um custa um `statat`: sem teto, as 3.304 variantes de caixa por pasta
+    /// somariam sem fim. O padrão de 10.000 é hipótese, sem medição.
     pub max_pruned_entries: usize,
 }
 
