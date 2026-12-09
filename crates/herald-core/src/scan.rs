@@ -244,19 +244,33 @@ struct Listed {
 /// O tipo de `st_dev` muda entre plataformas (`u64` no Linux, menor em outras): converte sem
 /// depender dele.
 #[allow(clippy::unnecessary_cast)]
+enum ListError {
+    /// A própria pasta não pôde ser lida.
+    Unreadable,
+    /// Mais entradas do que o teto deixa passar.
+    TooMany,
+}
+
+/// Folga para `.git`, `.gitmodules` e pastas podadas, que são listadas mas não contam como entrada.
+const LISTING_SLACK: usize = 8;
+
 fn dev_of(st: &Stat) -> u64 {
     st.st_dev as u64
 }
 
 /// As entradas de `dir` (sem `.` e `..`), cada uma vista sem seguir link, em ordem de bytes do nome.
-/// `Err` se a própria pasta não pôde ser lida.
-fn list_dir(dir: &OwnedFd) -> Result<Vec<Listed>, ()> {
+/// Para de ler quando passa de `max_items` entradas: uma pasta com milhões de nomes não pode gastar
+/// memória e tempo antes de o teto de entradas valer.
+fn list_dir(dir: &OwnedFd, max_items: usize) -> Result<Vec<Listed>, ListError> {
     let mut items = Vec::new();
-    for entry in Dir::read_from(dir).map_err(|_| ())? {
-        let entry = entry.map_err(|_| ())?;
+    for entry in Dir::read_from(dir).map_err(|_| ListError::Unreadable)? {
+        let entry = entry.map_err(|_| ListError::Unreadable)?;
         let name = entry.file_name();
         if matches!(name.to_bytes(), b"." | b"..") {
             continue;
+        }
+        if items.len() >= max_items {
+            return Err(ListError::TooMany);
         }
         let item = match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(st) => Listed {
@@ -300,12 +314,21 @@ fn is_pruned(name: &[u8]) -> bool {
 }
 
 fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<(), Ceiling> {
-    let Ok(items) = list_dir(dir) else {
-        ctx.incomplete = true;
-        if !rel.is_empty() {
-            ctx.ignore(rel.to_vec(), 0, Reason::NoAccess);
+    let room = ctx
+        .limits
+        .max_entries()
+        .saturating_sub(ctx.visited)
+        .saturating_add(LISTING_SLACK);
+    let items = match list_dir(dir, room) {
+        Ok(items) => items,
+        Err(ListError::TooMany) => return Err(Ceiling::Entries),
+        Err(ListError::Unreadable) => {
+            ctx.incomplete = true;
+            if !rel.is_empty() {
+                ctx.ignore(rel.to_vec(), 0, Reason::NoAccess);
+            }
+            return Ok(());
         }
-        return Ok(());
     };
     // Depois de listar e antes de ler qualquer arquivo: a costura do teste de "trocado depois".
     (ctx.after_listing)(rel);
