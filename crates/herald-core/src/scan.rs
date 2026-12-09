@@ -448,7 +448,7 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         ctx.no_access(path, item.size);
         return Ok(());
     };
-    if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile {
+    if FileType::from_raw_mode(st.st_mode) == FileType::Socket {
         ctx.ignore(path, item.size, Reason::SpecialFile);
         return Ok(());
     }
