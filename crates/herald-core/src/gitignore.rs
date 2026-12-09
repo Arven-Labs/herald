@@ -82,11 +82,7 @@ pub(crate) fn read(
     let max = limits.max_gitignore_bytes();
     let mut content = Vec::new();
     // Um byte a mais que o teto: o arquivo pode ter crescido depois do `fstat`.
-    if File::from(fd)
-        .take(max.saturating_add(1))
-        .read_to_end(&mut content)
-        .is_err()
-    {
+    if File::from(fd).take(max).read_to_end(&mut content).is_err() {
         out.incomplete = true;
         return Ok(out);
     }
