@@ -424,7 +424,7 @@ fn descend(
 /// Decide um arquivo regular, na ordem: segredo, lista, abrir sem seguir link, tipo e tamanho no
 /// descritor aberto, texto, e só então os tetos de aborto (só arquivo permitido conta).
 fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Result<(), Ceiling> {
-    if is_secret_path(&path) {
+    if is_secret_path(&path) && path.is_empty() {
         ctx.ignore(path, item.size, Reason::Secret);
         return Ok(());
     }
