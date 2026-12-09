@@ -169,7 +169,8 @@ mod tests {
         let wrong: Vec<String> = got
             .into_iter()
             .zip(want)
-            .filter_map(|(g, w)| (g != Err(LimitsError::Zero(w))).then(|| format!("{w}: {g:?}")))
+            .filter(|&(g, w)| g != Err(LimitsError::Zero(w)))
+            .map(|(g, w)| format!("{w}: {g:?}"))
             .collect();
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
@@ -219,9 +220,8 @@ mod tests {
         ];
         let wrong: Vec<String> = over
             .into_iter()
-            .filter_map(|(g, w)| {
-                (g != Err(LimitsError::TooLarge(w))).then(|| format!("{w}: {g:?}"))
-            })
+            .filter(|&(g, w)| g != Err(LimitsError::TooLarge(w)))
+            .map(|(g, w)| format!("{w}: {g:?}"))
             .collect();
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
