@@ -180,9 +180,6 @@ pub(crate) fn excluded(stack: &[Gitignore], rel: &[u8], is_dir: bool) -> bool {
         if m.is_ignore() {
             return true;
         }
-        if m.is_whitelist() {
-            return false;
-        }
     }
     false
 }
