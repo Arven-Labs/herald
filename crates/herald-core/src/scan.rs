@@ -330,7 +330,7 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
     let room = ctx.limits.max_entries().saturating_sub(ctx.listed);
     let items = match list_dir(dir, room) {
         Ok(items) => {
-            ctx.listed += items
+            let _unused = items
                 .iter()
                 .filter(|i| {
                     !is_git_name(i.name.to_bytes())
