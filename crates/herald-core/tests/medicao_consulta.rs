@@ -73,36 +73,37 @@ fn medicao_consulta() {
     fs::write(base.join(".gitignore"), b"").expect("gitignore");
     measure("base_sem_regras_20000_arquivos", &base, &mut out);
 
-    // F-ext: 13.000 linhas `?.md` (65.000 bytes) e os mesmos 20.000 arquivos.
-    fs::write(base.join(".gitignore"), question_lines(13_000)).expect("gitignore");
-    measure("F-ext_13000_globs_20000_arquivos", &base, &mut out);
-
-    // F-pilha: 16 níveis, cada um com 13.000 linhas (1.040.000 bytes no total), 5.000 arquivos na folha.
-    let pile = tmp_sub(&base, "pilha");
-    let mut cur = pile.clone();
-    for level in 0..16 {
-        fs::write(cur.join(".gitignore"), question_lines(13_000)).expect("gitignore");
-        cur = cur.join(format!("n{level}"));
-        fs::create_dir(&cur).expect("nivel");
+    // F-ext em escala: N linhas `?.md` sobre os mesmos 20.000 arquivos (para achar o custo por
+    // arquivo e por glob). Para no primeiro TIMEOUT, porque a thread pendurada distorceria o resto.
+    for n in [100usize, 250, 500, 1_000, 2_000, 4_000] {
+        if out.contains("TIMEOUT") {
+            break;
+        }
+        fs::write(base.join(".gitignore"), question_lines(n)).expect("gitignore");
+        measure(&format!("F-ext_{n}_globs_20000_arquivos"), &base, &mut out);
     }
-    for f in 0..5_000 {
-        fs::write(cur.join(format!("file{f:05}.md")), b"x").expect("gravar");
-    }
-    measure("F-pilha_16x13000_globs_5000_arquivos", &pile, &mut out);
 
-    // F-dfa: uma linha `*a` seguida de 60.000 `?`, 2.000 arquivos.
-    let dfa = tmp_sub(&base, "dfa");
-    files(&dfa, 20, 100);
-    fs::write(
-        dfa.join(".gitignore"),
-        format!("*a{}\n", "?".repeat(60_000)),
-    )
-    .expect("gitignore");
-    measure(
-        "F-dfa_1_glob_60000_interrogacoes_2000_arquivos",
-        &dfa,
-        &mut out,
-    );
+    // F-pilha em escala: L níveis com G linhas cada, 5.000 arquivos na folha.
+    for (layers, globs) in [(4usize, 250usize), (4, 1_000), (8, 500), (16, 250)] {
+        if out.contains("TIMEOUT") {
+            break;
+        }
+        let pile = tmp_sub(&base, &format!("pilha-{layers}x{globs}"));
+        let mut cur = pile.clone();
+        for level in 0..layers {
+            fs::write(cur.join(".gitignore"), question_lines(globs)).expect("gitignore");
+            cur = cur.join(format!("n{level}"));
+            fs::create_dir(&cur).expect("nivel");
+        }
+        for f in 0..5_000 {
+            fs::write(cur.join(format!("file{f:05}.md")), b"x").expect("gravar");
+        }
+        measure(
+            &format!("F-pilha_{layers}x{globs}_globs_5000_arquivos"),
+            &pile,
+            &mut out,
+        );
+    }
 
     let _ = fs::remove_dir_all(&base);
     panic!("MEDICAO (esperado falhar)\n{out}");
