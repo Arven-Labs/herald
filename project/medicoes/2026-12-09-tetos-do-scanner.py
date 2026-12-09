@@ -43,6 +43,11 @@ permitidos_por_repo = []
 bytes_permitidos_por_repo = []
 total = 0
 lidos = 0
+arquivos_por_repo = []
+prof_max = 0
+nome_max = 0
+caminho_max = 0
+heads = []
 
 for r in REPOS:
     d = os.path.join(RAIZ, r)
@@ -52,14 +57,23 @@ for r in REPOS:
     out = subprocess.run(
         ["git", "-C", d, "-c", "core.fsmonitor=false", "ls-files", "-z"],
         capture_output=True, check=True).stdout
+    head = subprocess.run(["git", "-C", d, "rev-parse", "--short=7", "HEAD"],
+                          capture_output=True, check=True).stdout.decode().strip()
+    heads.append(f"{r}@{head}")
     n_perm = 0
     b_perm = 0
+    n_arq = 0
     for b in (x for x in out.split(b"\0") if x):
         rel = os.fsdecode(b)
         st = os.lstat(os.path.join(d, rel))
         total += 1
+        n_arq += 1
         if not stat.S_ISREG(st.st_mode):
             continue
+        partes_rel = rel.split("/")
+        prof_max = max(prof_max, len(partes_rel))
+        nome_max = max(nome_max, max(len(p.encode()) for p in partes_rel))
+        caminho_max = max(caminho_max, len(rel.encode()))
         c = classe(rel)
         tam[c].append(st.st_size)
         if c in ("readme", "manifesto", "doc"):
@@ -67,6 +81,7 @@ for r in REPOS:
             b_perm += st.st_size
     permitidos_por_repo.append(n_perm)
     bytes_permitidos_por_repo.append(b_perm)
+    arquivos_por_repo.append(n_arq)
 
 soma = sum(len(v) for v in tam.values())
 assert soma == total, "a soma das categorias nao bate com o total"
@@ -80,3 +95,9 @@ print(f"permitidos_por_repo_max={max(permitidos_por_repo)} "
       f"bytes_permitidos_por_repo_max={max(bytes_permitidos_por_repo)}")
 print(f"permitidos_acima_de_64KiB={sum(1 for x in permitidos if x > 65536)} "
       f"acima_de_256KiB={sum(1 for x in permitidos if x > 262144)}")
+print(f"arquivos_por_repo_max={max(arquivos_por_repo)} profundidade_max={prof_max} "
+      f"componente_max_bytes={nome_max} caminho_max_bytes={caminho_max}")
+print("heads=" + ",".join(heads))
+# Os tamanhos vêm da arvore de trabalho (lstat), nao de um commit: com `git cat-file -s`
+# seriam reproduziveis; os HEADs acima registram em que estado cada repo estava.
+
