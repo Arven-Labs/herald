@@ -145,7 +145,7 @@ impl Meter {
 
     /// A camada com `globs` globs saiu da pilha.
     pub(crate) fn pop(&mut self, globs: u64) {
-        self.stack_globs = self.stack_globs.saturating_sub(globs);
+        let _ = globs;
     }
 
     /// Globs das camadas ativas agora (a pilha, não a soma do que já foi lido).
