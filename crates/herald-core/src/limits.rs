@@ -32,13 +32,15 @@ pub struct LimitsSpec {
     /// montar o matcher (medição da fatia 1b-1), então sem este teto um repo com milhares de pastas
     /// e um `.gitignore` grande em cada uma travaria o import.
     pub max_gitignore_total_bytes: u64,
-    /// Globs de todos os `.gitignore` da varredura somados (acima: aborta). Cada glob é uma
-    /// regex própria: 13.000 em uma pilha de 16 camadas passaram de 2 GB de memória (medição da
-    /// fatia 1b-1). Hipótese de folga: 10.000.
+    /// Globs das camadas de `.gitignore` ATIVAS ao mesmo tempo, isto é, da raiz até a pasta atual
+    /// (acima: aborta); pastas irmãs não se somam. Cada glob é uma regex própria: 13.000 em uma
+    /// pilha de 16 camadas passaram de 2 GB de memória (medição da fatia 1b-1). Hipótese: 10.000.
     pub max_gitignore_globs: u64,
-    /// Trabalho do matcher: cada arquivo e cada pasta consultados custam tantos "pontos" quanto há
-    /// globs nas camadas ativas (acima: aborta). Medido no runner do GitHub: ~0,7 a 1,3 µs por
-    /// ponto (globs `?.md`, o pior caso medido), então 50.000.000 são ~35 a 65 s. Hipótese.
+    /// Trabalho do matcher: cada arquivo e cada pasta consultados custam
+    /// `globs ativos × (bytes do caminho + 20)` pontos (acima: aborta). Medido no runner do GitHub
+    /// com globs `?.md`, o pior caso medido: ~16 ns por glob e por byte (1.000 globs, 2.000
+    /// arquivos: 1,2 s com caminho de ~17 B, 30 s com ~900 B), então 3.000.000.000 são ~50 s. Um
+    /// repo hostil pode gastar esse tempo de CPU antes do aborto (custo assumido). Hipótese.
     pub max_gitignore_work: u64,
 }
 
@@ -56,7 +58,7 @@ impl Default for LimitsSpec {
             max_gitignore_bytes: 65_536,
             max_gitignore_total_bytes: 1_048_576,
             max_gitignore_globs: 10_000,
-            max_gitignore_work: 50_000_000,
+            max_gitignore_work: 3_000_000_000,
         }
     }
 }
@@ -271,7 +273,7 @@ mod tests {
         assert_eq!(l.max_gitignore_bytes(), 65_536);
         assert_eq!(l.max_gitignore_total_bytes(), 1_048_576);
         assert_eq!(l.max_gitignore_globs(), 10_000);
-        assert_eq!(l.max_gitignore_work(), 50_000_000);
+        assert_eq!(l.max_gitignore_work(), 3_000_000_000);
     }
 
     #[test]

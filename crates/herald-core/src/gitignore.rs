@@ -122,9 +122,15 @@ pub(crate) fn read(
     Ok(out)
 }
 
-/// Mede o trabalho do matcher: cada consulta (um arquivo ou uma pasta) custa tantos pontos quanto há
-/// globs nas camadas ativas, porque cada glob pode ser uma regex consultada em sequência (medição
-/// da fatia 1b-1: ~0,7 a 1,3 µs por arquivo e por glob). Sem `.gitignore` o custo é zero.
+/// Pontos somados a cada consulta, além dos bytes do caminho: o custo fixo medido (~0,3 µs) em
+/// bytes equivalentes (~16 ns por byte).
+const QUERY_BASE_POINTS: u64 = 20;
+
+/// Mede o trabalho do matcher: cada consulta (um arquivo ou uma pasta) custa
+/// `globs ativos × (bytes do caminho + 20)` pontos, porque cada glob pode ser uma regex consultada
+/// em sequência sobre o caminho inteiro. Medição da fatia 1b-1, 1.000 globs `?.md` sobre 2.000
+/// arquivos: 1,2 s com caminho de ~17 B e 30 s com ~900 B, ou seja ~16 ns por glob e por byte mais
+/// ~0,3 µs fixos. Sem `.gitignore` o custo é zero.
 #[derive(Default)]
 pub(crate) struct Meter {
     stack_globs: u64,
@@ -142,12 +148,21 @@ impl Meter {
         self.stack_globs = self.stack_globs.saturating_sub(globs);
     }
 
-    /// Cobra uma consulta.
+    /// Globs das camadas ativas agora (a pilha, não a soma do que já foi lido).
+    pub(crate) fn stack_globs(&self) -> u64 {
+        self.stack_globs
+    }
+
+    /// Cobra uma consulta sobre um caminho de `path_len` bytes.
     ///
     /// # Errors
     /// `Ceiling::GitignoreWork` se o trabalho passar de `max_gitignore_work`.
-    pub(crate) fn charge(&mut self, limits: &Limits) -> Result<(), Ceiling> {
-        self.work = self.work.saturating_add(self.stack_globs);
+    pub(crate) fn charge(&mut self, limits: &Limits, path_len: usize) -> Result<(), Ceiling> {
+        let bytes = u64::try_from(path_len).unwrap_or(u64::MAX);
+        let cost = self
+            .stack_globs
+            .saturating_mul(bytes.saturating_add(QUERY_BASE_POINTS));
+        self.work = self.work.saturating_add(cost);
         if self.work > limits.max_gitignore_work() {
             Err(Ceiling::GitignoreWork)
         } else {
