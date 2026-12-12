@@ -22,10 +22,10 @@ const FORBIDDEN: [string, RegExp][] = [
   ["srcdoc", /srcdoc/i],
   ["javascript:", /javascript:/i],
   ["plugin:", /plugin:/],
-  ["@tauri-apps fora de api/core", /@tauri-apps\/(?!api\/core["'])/],
+  ["@tauri-apps fora de api/core", /@tauri-apps\/(?!api\/core["'`])/],
   ["__TAURI_INTERNALS__", /__TAURI_INTERNALS__/],
   ["EventSource", /\bEventSource\b/],
-  ["URL sem esquema", /["'`]\/\/[a-z0-9.-]+/i],
+  ["URL sem esquema", /(?:["'`(=]|url\(\s*)\s*\/\/[a-z0-9.-]+/i],
   ["document.write", /document\s*\.\s*write/],
   ["eval", /\beval\s*\(/],
   ["new Function", /new\s+Function\s*\(/],
@@ -34,7 +34,7 @@ const FORBIDDEN: [string, RegExp][] = [
   ["WebSocket", /\bWebSocket\b/],
   ["window.open", /window\s*\.\s*open\s*\(/],
   ["URL remota", /https?:\/\//],
-  ["__TAURI__", /__TAURI__\b/],
+  ["__TAURI__", /__TAURI__/],
 ];
 
 export function forbiddenApis(source: string): string[] {
@@ -68,12 +68,20 @@ describe("o código do front não usa API de HTML cru, de rede nem o objeto glob
       ["__TAURI_INTERNALS__", "window.__TAURI_INTERNALS__.invoke(c)"],
       ["EventSource", "new EventSource(u)"],
       ["URL sem esquema", "const u = '//evil.example/x'"],
+      ["URL sem esquema", "background: url(//evil.example/x.png)"],
+      ["URL sem esquema", "@import url(//fonts.example/css);"],
+      ["URL sem esquema", "<img src=//evil.example/x>"],
+      ["URL sem esquema", 'const u = "//EVIL.example"'],
+      ["javascript:", "href='JavaScript:alert(1)'"],
     ];
     const missed = samples.filter(([name, sample]) => !forbiddenApis(sample).includes(name));
     expect(missed).toEqual([]);
     expect(forbiddenApis("pre.textContent = reply.text; invoke('import_folder', { limits })")).toEqual([]);
     // O único import do Tauri que o front pode ter.
     expect(forbiddenApis('import { invoke } from "@tauri-apps/api/core";')).toEqual([]);
+    // Controles negativos: nome de código entre crases num comentário e caminho com `//` no meio.
+    expect(forbiddenApis("// usa `@tauri-apps/api/core` para o invoke")).toEqual([]);
+    expect(forbiddenApis("const parts = path.split('//'); const a = b // comentario")).toEqual([]);
   });
 
   it("o glob achou os arquivos reais do front (senão o teste abaixo olharia o nada)", () => {

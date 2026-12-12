@@ -3,6 +3,6 @@
 # Esquemas e ACL que o `tauri-build` gera a cada compilação.
 /src-tauri/gen
 # Front: dependências e saída do `vite build`. Nada disso é gerado pelo `tauri dev`: num clone limpo
-# rode `npm ci && npm run build` em `app/` antes (o `desktop.yml` faz o mesmo).
+# rode `npm ci` em `app/` antes (o `dist` só um build de release usa).
 /app/node_modules
 /app/dist

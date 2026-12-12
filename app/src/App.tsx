@@ -16,7 +16,7 @@ export function App() {
     return FIELDS.map((name) => {
       const input = form.current?.elements.namedItem(name);
       if (!(input instanceof HTMLInputElement)) {
-        throw new Error(`campo ausente na tela (${name}): feche e abra o herald de novo`);
+        throw new Error(`erro interno da tela: o campo ${name} não foi lido`);
       }
       return { name, value: input.value, badInput: input.validity.badInput };
     });

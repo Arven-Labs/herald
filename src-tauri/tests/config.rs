@@ -1,6 +1,7 @@
 //! Contrato de segurança da webview (ADR 0005, T8): CSP, capabilities, comandos registrados e a
-//! página. Todos leem os ARQUIVOS REAIS (`tauri.conf.json`, `capabilities/`, `src/lib.rs`, e do front
-//! `../app/index.html` e `../app/src/limits.ts`): um teste que só casasse numa fixture passaria sobre
+//! página. Todos leem os ARQUIVOS REAIS (`tauri.conf.json`, `capabilities/`, `build.rs`, `src/lib.rs`,
+//! e do front `../app/index.html`, `../app/src/limits.ts` e `../app/vite.config.ts`): um teste que só
+//! casasse numa fixture passaria sobre
 //! qualquer configuração. As APIs proibidas no código do front ficam em `app/src/sources.test.ts`. Os
 //! valores da CSP vêm da regra de T8 e do `tauri.conf.json` do truthid. **Em `cargo tauri dev` a CSP
 //! NÃO vale** (a janela abre o servidor do Vite, e o cabeçalho só sai do protocolo `tauri://`), e o CI
@@ -184,15 +185,16 @@ fn the_tauri_config_has_no_other_way_to_loosen_the_security_section() {
 
 /// Os campos que `LimitsInput` aceita, lidos do PRÓPRIO serde: com `deny_unknown_fields`, um campo
 /// desconhecido devolve "unknown field `x`, expected one of `a`, `b`, ...". Isso cobre `rename`,
-/// visibilidade e atributos, que um recorte de texto do `lib.rs` não veria.
+/// visibilidade e atributos, que um recorte de texto do `lib.rs` não veria. Limites (por leitura do
+/// `serde_derive` 1.0.230, não compilado): `#[serde(alias)]` entra como um nome a mais (o teste cai
+/// pelo tamanho) e `flatten` some com a lista (cai pelo `panic` abaixo).
 fn limits_input_fields() -> Vec<String> {
     let err = serde_json::from_value::<LimitsInput>(serde_json::json!({ "__unknown": 1 }))
         .expect_err("`deny_unknown_fields` precisa recusar um campo desconhecido")
         .to_string();
-    let list = err
-        .split("expected one of")
-        .nth(1)
-        .unwrap_or_else(|| panic!("o erro do serde mudou de formato: {err}"));
+    let list = err.split("expected one of").nth(1).unwrap_or_else(|| {
+        panic!("o erro do serde mudou de formato (ou `LimitsInput` ganhou `flatten`): {err}")
+    });
     list.split('`')
         .skip(1)
         .step_by(2)
@@ -280,14 +282,23 @@ fn the_page_comes_from_the_local_build_or_the_loopback_dev_server_only() {
         !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()),
         "porta do `build.devUrl`: {dev}"
     );
-    // A mesma porta que o Vite escuta (`strictPort`: ocupada, ele não sobe em outra).
+    // A mesma porta que o Vite escuta, lida DENTRO do bloco `server: { ... }` (um `port:` de `hmr` ou
+    // de `preview` não conta), com `strictPort` (ocupada, ele não sobe em outra).
     let vite = read("../app/vite.config.ts");
+    let server = vite
+        .split("server: {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("bloco `server: { ... }` em vite.config.ts");
     assert!(
-        vite.contains(&format!("port: {port},")) && vite.contains("strictPort: true"),
-        "o `devUrl` ({dev}) e o `server.port` do vite.config.ts precisam ser a mesma porta"
+        server.contains(&format!("port: {port},")) && server.contains("strictPort: true"),
+        "o `devUrl` ({dev}) e o `server.port` do vite.config.ts precisam ser a mesma porta: {server}"
     );
-    // Porta própria: nodus e warden usam a 1420.
-    assert_ne!(port, "1420", "a 1420 é do nodus e do warden");
+    // Porta própria: 1420 e 1421 são do nodus e do warden, 1425 e 1426 do truthid, 1430 do anchor.
+    assert!(
+        !["1420", "1421", "1425", "1426", "1430"].contains(&port),
+        "porta já usada por outro projeto do workspace: {port}"
+    );
 }
 
 #[test]

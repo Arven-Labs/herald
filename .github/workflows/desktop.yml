@@ -112,6 +112,7 @@ jobs:
 
       # Advisories das dependências de runtime do front, contra o package-lock.json (não instala nada).
       - name: Node
+        if: ${{ !cancelled() }}
         uses: actions/setup-node@v4
         with:
           node-version: 22
