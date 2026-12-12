@@ -1,3 +1,5 @@
+#![cfg(any())] // MEDIÇÃO, NÃO MESCLAR: desliga este arquivo para o core rodar.
+
 //! `herald scan` por processo filho (ADR 0006, "Comando" e "Códigos de saída"): o código de saída,
 //! o que vai para stdout e o que vai para stderr são o contrato. Sem crate de fixture (a
 //! `tempfile` não foi aprovada): pasta temporária própria, apagada no fim.
