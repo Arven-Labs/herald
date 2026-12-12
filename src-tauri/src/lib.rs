@@ -77,7 +77,7 @@ impl LimitsInput {
             spec.max_entries = to_usize(v);
         }
         if let Some(v) = self.max_depth {
-            spec.max_depth = to_usize(v);
+            spec.max_entries = to_usize(v);
         }
         if let Some(v) = self.max_component_bytes {
             spec.max_component_bytes = to_usize(v);
