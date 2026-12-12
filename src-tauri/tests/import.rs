@@ -8,8 +8,12 @@ use std::os::unix::ffi::OsStrExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Barrier;
 
-use herald_app_lib::{import_with, ImportGuard, ImportReply, Kind, LimitsInput, BUSY, CANCELLED};
+use herald_app_lib::{
+    import_capped, import_with, ImportGuard, ImportReply, Kind, LimitsInput, BUSY, CANCELLED,
+    MAX_REPLY_BYTES, TOO_LARGE,
+};
 use herald_core::escape::escape;
 use herald_core::limits::{self, Limits, LimitsSpec};
 use herald_core::render::render;
@@ -174,9 +178,12 @@ fn a_ceiling_prints_only_the_header_and_the_ceiling_that_was_hit() {
 
 #[test]
 fn invalid_limits_are_refused_with_the_field_name_before_the_picker_opens() {
-    let cases: [(&str, LimitsInput); 5] = [
+    let zero = "precisa ser maior que zero";
+    let large = "passa do máximo permitido";
+    let cases: [(&str, &str, LimitsInput); 5] = [
         (
             "max_entries",
+            zero,
             LimitsInput {
                 max_entries: Some(0),
                 ..LimitsInput::default()
@@ -184,6 +191,7 @@ fn invalid_limits_are_refused_with_the_field_name_before_the_picker_opens() {
         ),
         (
             "max_depth",
+            large,
             LimitsInput {
                 max_depth: Some(limits::CAP_DEPTH as u64 + 1),
                 ..LimitsInput::default()
@@ -191,6 +199,7 @@ fn invalid_limits_are_refused_with_the_field_name_before_the_picker_opens() {
         ),
         (
             "max_file_bytes",
+            large,
             LimitsInput {
                 max_file_bytes: Some(u64::MAX),
                 ..LimitsInput::default()
@@ -198,6 +207,7 @@ fn invalid_limits_are_refused_with_the_field_name_before_the_picker_opens() {
         ),
         (
             "max_gitignore_work",
+            zero,
             LimitsInput {
                 max_gitignore_work: Some(0),
                 ..LimitsInput::default()
@@ -205,6 +215,7 @@ fn invalid_limits_are_refused_with_the_field_name_before_the_picker_opens() {
         ),
         (
             "max_path_bytes",
+            large,
             LimitsInput {
                 max_path_bytes: Some(limits::CAP_PATH_BYTES as u64 + 1),
                 ..LimitsInput::default()
@@ -213,17 +224,137 @@ fn invalid_limits_are_refused_with_the_field_name_before_the_picker_opens() {
     ];
     let dir = Dir::new();
     let mut wrong = Vec::new();
-    for (field, input) in &cases {
+    for (field, why, input) in &cases {
         let (reply, calls) = import(&ImportGuard::new(), input, Some(dir.path()));
-        if reply.kind != Kind::InvalidLimits
-            || !reply.text.starts_with("teto inválido")
-            || !reply.text.contains(field)
-            || calls != 0
-        {
+        // O texto inteiro: um motivo trocado (zero dizendo "máximo") não pode passar.
+        let expected = format!("teto inválido ({field}): {why}");
+        if reply.kind != Kind::InvalidLimits || reply.text != expected || calls != 0 {
             wrong.push(format!("{field}: {reply:?}, seletor chamado {calls}x"));
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_busy_lock_wins_over_invalid_limits_and_never_opens_the_picker() {
+    let guard = ImportGuard::new();
+    let _held = guard.try_acquire().expect("pegar a trava");
+    let input = LimitsInput {
+        max_entries: Some(0),
+        ..LimitsInput::default()
+    };
+
+    let (reply, calls) = import(&guard, &input, None);
+
+    assert_eq!(reply.kind, Kind::Busy);
+    assert_eq!(reply.text, BUSY);
+    assert_eq!(calls, 0);
+}
+
+#[test]
+fn only_one_of_many_simultaneous_acquirers_gets_the_lock() {
+    const THREADS: usize = 8;
+    let guard = ImportGuard::new();
+    let start = Barrier::new(THREADS);
+    let done = Barrier::new(THREADS);
+    let winners = AtomicUsize::new(0);
+
+    std::thread::scope(|scope| {
+        for _ in 0..THREADS {
+            scope.spawn(|| {
+                start.wait();
+                let held = guard.try_acquire();
+                if held.is_some() {
+                    winners.fetch_add(1, Ordering::SeqCst);
+                }
+                // Todos seguram o resultado até todos terem tentado: ninguém solta no meio.
+                done.wait();
+                drop(held);
+            });
+        }
+    });
+
+    assert_eq!(winners.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_symlink_root_is_scanned_and_shown_as_its_resolved_target() {
+    let dir = Dir::new();
+    dir.write("real/README.md", b"x");
+    let link = dir.path().join("atalho-para-a-pasta");
+    std::os::unix::fs::symlink(dir.path().join("real"), &link).expect("criar o symlink");
+
+    let (reply, _) = import(&ImportGuard::new(), &no_limits(), Some(link.as_path()));
+
+    let target = fs::canonicalize(dir.path().join("real")).expect("resolver");
+    assert_eq!(reply.kind, Kind::Listing);
+    assert!(
+        reply.text.starts_with(&format!(
+            "raiz: {}\n",
+            escape(target.as_os_str().as_bytes())
+        )),
+        "{}",
+        reply.text
+    );
+    assert!(
+        !reply.text.contains("atalho-para-a-pasta"),
+        "{}",
+        reply.text
+    );
+    assert!(
+        reply.text.contains("README.md\tpermitido\t"),
+        "{}",
+        reply.text
+    );
+}
+
+#[test]
+fn a_listing_over_the_reply_cap_is_refused_whole_and_exactly_at_the_cap_is_shown() {
+    let dir = Dir::new();
+    dir.write("README.md", b"x");
+    dir.write("src/main.rs", b"fn main() {}");
+    let path = dir.path().to_path_buf();
+    let full = import(&ImportGuard::new(), &no_limits(), Some(path.as_path())).0;
+    assert_eq!(full.kind, Kind::Listing);
+    let size = full.text.len();
+    let run = |cap: usize| {
+        import_capped(
+            &ImportGuard::new(),
+            &no_limits(),
+            || Some(path.clone()),
+            cap,
+        )
+    };
+
+    let at_cap = run(size);
+    let over_cap = run(size - 1);
+
+    assert_eq!((at_cap.kind, at_cap.text), (Kind::Listing, full.text));
+    assert_eq!(over_cap.kind, Kind::TooLarge);
+    assert_eq!(over_cap.text, TOO_LARGE);
+}
+
+#[test]
+fn the_default_reply_cap_is_four_mebibytes() {
+    assert_eq!(MAX_REPLY_BYTES, 4 * 1024 * 1024);
+}
+
+#[test]
+fn a_regular_file_chosen_as_the_folder_is_unreadable() {
+    let dir = Dir::new();
+    dir.write("README.md", b"x");
+    let file = dir.path().join("README.md");
+
+    let (reply, calls) = import(&ImportGuard::new(), &no_limits(), Some(file.as_path()));
+
+    assert_eq!(calls, 1);
+    assert_eq!(reply.kind, Kind::RootUnreadable);
+    assert!(reply.text.contains("não é pasta"), "{}", reply.text);
+    assert!(
+        reply.text.contains(&escape(file.as_os_str().as_bytes())),
+        "{}",
+        reply.text
+    );
 }
 
 #[test]
@@ -267,6 +398,21 @@ fn the_limits_at_their_exact_boundaries_are_accepted() {
 
 #[test]
 fn each_limit_field_replaces_only_its_own_field_of_the_core() {
+    // Desestruturação exaustiva: um 13º campo em `LimitsInput` não compila sem passar por aqui.
+    let LimitsInput {
+        max_file_bytes: _,
+        max_total_bytes: _,
+        max_permitted_files: _,
+        max_entries: _,
+        max_depth: _,
+        max_component_bytes: _,
+        max_path_bytes: _,
+        max_pruned_entries: _,
+        max_gitignore_bytes: _,
+        max_gitignore_total_bytes: _,
+        max_gitignore_globs: _,
+        max_gitignore_work: _,
+    } = LimitsInput::default();
     let mut wrong = Vec::new();
     for field in 0..12_u64 {
         // Um valor diferente por campo (5, 6, 7...), todos dentro da faixa e abaixo do padrão, e só
@@ -376,6 +522,7 @@ fn replies_reach_the_window_with_snake_case_kinds() {
         (Kind::Busy, "busy"),
         (Kind::InvalidLimits, "invalid_limits"),
         (Kind::RootUnreadable, "root_unreadable"),
+        (Kind::TooLarge, "too_large"),
     ];
     let mut wrong = Vec::new();
     for (kind, name) in kinds {

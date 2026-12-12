@@ -46,3 +46,5 @@ serde = { version = "1", features = ["derive"] }
 [dev-dependencies]
 # Só os testes leem o `tauri.conf.json` e as capabilities reais.
 serde_json = "1"
+# Só para o teste de ACL (`tauri::test`): a feature `test` não puxa crate novo.
+tauri = { version = "2", features = ["test"] }

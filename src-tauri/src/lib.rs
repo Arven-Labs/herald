@@ -24,6 +24,12 @@ pub const CANCELLED: &str = "nenhuma pasta escolhida";
 /// Texto fixo quando já há uma importação em andamento.
 pub const BUSY: &str = "já há uma importação em andamento";
 
+/// Texto fixo quando a listagem não cabe na tela.
+pub const TOO_LARGE: &str = "a listagem é grande demais para a tela: reduza os tetos (por exemplo max_entries) ou use `herald scan` na CLI";
+/// Maior texto que vai por IPC para a webview (4 MiB). HIPÓTESE: o valor não foi medido; o auditor
+/// calculou por leitura que o pior caso passa de 100 MB (P-11 item 1).
+pub const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
+
 /// Tetos que a janela pode mudar; o que faltar fica no padrão do núcleo. Valida em `Limits::new`.
 #[derive(Debug, Default, Clone, Copy, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -42,8 +48,10 @@ pub struct LimitsInput {
     pub max_gitignore_work: Option<u64>,
 }
 
-fn to_usize(field: &'static str, value: u64) -> Result<usize, LimitsError> {
-    usize::try_from(value).map_err(|_| LimitsError::TooLarge(field))
+/// Um valor que não cabe em `usize` (só em 32 bits) vira `usize::MAX`, que `Limits::new` recusa como
+/// `TooLarge` com o nome certo do campo.
+fn to_usize(value: u64) -> usize {
+    usize::try_from(value).unwrap_or(usize::MAX)
 }
 
 impl LimitsInput {
@@ -60,22 +68,22 @@ impl LimitsInput {
             spec.max_total_bytes = v;
         }
         if let Some(v) = self.max_permitted_files {
-            spec.max_permitted_files = to_usize("max_permitted_files", v)?;
+            spec.max_permitted_files = to_usize(v);
         }
         if let Some(v) = self.max_entries {
-            spec.max_entries = to_usize("max_entries", v)?;
+            spec.max_entries = to_usize(v);
         }
         if let Some(v) = self.max_depth {
-            spec.max_depth = to_usize("max_depth", v)?;
+            spec.max_depth = to_usize(v);
         }
         if let Some(v) = self.max_component_bytes {
-            spec.max_component_bytes = to_usize("max_component_bytes", v)?;
+            spec.max_component_bytes = to_usize(v);
         }
         if let Some(v) = self.max_path_bytes {
-            spec.max_path_bytes = to_usize("max_path_bytes", v)?;
+            spec.max_path_bytes = to_usize(v);
         }
         if let Some(v) = self.max_pruned_entries {
-            spec.max_pruned_entries = to_usize("max_pruned_entries", v)?;
+            spec.max_pruned_entries = to_usize(v);
         }
         if let Some(v) = self.max_gitignore_bytes {
             spec.max_gitignore_bytes = v;
@@ -103,6 +111,8 @@ pub enum Kind {
     Busy,
     InvalidLimits,
     RootUnreadable,
+    /// O texto passaria de `MAX_REPLY_BYTES`: a tela não o recebe.
+    TooLarge,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -126,6 +136,7 @@ pub struct ImportGuard {
 
 /// Prova de que a trava está presa; ao cair (fim, erro ou pânico), solta.
 #[derive(Debug)]
+#[must_use = "a trava solta assim que a guarda cai: guarde-a numa variável nomeada"]
 pub struct Held<'a> {
     guard: &'a ImportGuard,
 }
@@ -166,6 +177,16 @@ pub fn import_with(
     input: &LimitsInput,
     pick: impl FnOnce() -> Option<PathBuf>,
 ) -> ImportReply {
+    import_capped(guard, input, pick, MAX_REPLY_BYTES)
+}
+
+/// `import_with` com o teto de tamanho do texto explícito (os testes usam um pequeno).
+pub fn import_capped(
+    guard: &ImportGuard,
+    input: &LimitsInput,
+    pick: impl FnOnce() -> Option<PathBuf>,
+    max_reply_bytes: usize,
+) -> ImportReply {
     let Some(_held) = guard.try_acquire() else {
         return reply(Kind::Busy, BUSY);
     };
@@ -193,14 +214,19 @@ pub fn import_with(
     let Ok(result) = scan(&root, &limits) else {
         return unreadable();
     };
-    reply(Kind::Listing, render(root.as_os_str().as_bytes(), &result))
+    let text = render(root.as_os_str().as_bytes(), &result);
+    // Nunca uma lista parcial (ADR 0006): ou o texto inteiro cabe na tela, ou nada dele vai.
+    if text.len() > max_reply_bytes {
+        return reply(Kind::TooLarge, TOO_LARGE);
+    }
+    reply(Kind::Listing, text)
 }
 
 /// O único comando que a webview pode chamar (`build.rs` e `capabilities/default.json`). O seletor
 /// abre aqui, numa thread de bloqueio: `blocking_pick_folder` não pode rodar na thread da janela.
 #[tauri::command]
-async fn import_folder(
-    app: tauri::AppHandle,
+async fn import_folder<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     guard: tauri::State<'_, Arc<ImportGuard>>,
     limits: LimitsInput,
 ) -> Result<ImportReply, String> {
@@ -217,15 +243,22 @@ async fn import_folder(
     .map_err(|_| "a importação falhou".to_string())
 }
 
-/// Abre a janela. Só o plugin de diálogo é registrado, e nenhuma capability o expõe à webview.
+/// Liga ao `builder` o plugin de diálogo (só o lado Rust o usa: nenhuma capability o expõe à webview),
+/// a trava e o único comando. Separada de `run` para o teste de ACL montar o mesmo app com o runtime
+/// de teste do Tauri.
+pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    builder
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Arc::new(ImportGuard::new()))
+        .invoke_handler(tauri::generate_handler![import_folder])
+}
+
+/// Abre a janela.
 ///
 /// # Panics
 /// Se o Tauri não conseguir abrir a janela (sem ambiente gráfico, por exemplo).
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .manage(Arc::new(ImportGuard::new()))
-        .invoke_handler(tauri::generate_handler![import_folder])
+    configure(tauri::Builder::default())
         .run(tauri::generate_context!())
         .expect("não foi possível abrir a janela do herald");
 }

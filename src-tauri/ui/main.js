@@ -20,21 +20,29 @@ for (const name of FIELDS) {
   form.append(label, document.createElement("br"));
 }
 
+// Só inteiros seguros e maiores que zero seguem para o Rust. Qualquer outro valor (1.5, -5, 1e21)
+// pararia na leitura do JSON pelo Tauri, com um texto de erro em inglês que repete o valor.
 function limits() {
   const chosen = {};
   for (const input of form.querySelectorAll("input")) {
-    if (input.value !== "") chosen[input.name] = Number(input.value);
+    if (input.value === "") continue;
+    const n = Number(input.value);
+    if (!Number.isSafeInteger(n) || n < 1) {
+      throw new Error("teto inválido (" + input.name + "): use um inteiro maior que zero");
+    }
+    chosen[input.name] = n;
   }
   return chosen;
 }
 
 button.addEventListener("click", async () => {
   button.disabled = true;
+  result.textContent = "aguardando a escolha da pasta...";
   try {
     const reply = await window.__TAURI__.core.invoke("import_folder", { limits: limits() });
     result.textContent = reply.text;
   } catch (error) {
-    result.textContent = String(error);
+    result.textContent = error instanceof Error ? error.message : String(error);
   } finally {
     button.disabled = false;
   }
