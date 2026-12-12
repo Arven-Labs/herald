@@ -57,8 +57,10 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
 
+      # `--no-fail-fast`: sem ele o cargo para no 1º binário de teste que falha (`config` antes de
+      # `import`), e os testes do outro nunca aparecem no log nem na rodada vermelha.
       - name: Test
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast
 
   # Advisories do RustSec contra o Cargo.lock da casca. A ferramenta é compilada do crates.io numa
   # versão fixa (sem ação de terceiros). Sem `--deny warnings`: a árvore do Tauri/GTK traz crates
