@@ -169,7 +169,7 @@ impl Drop for Held<'_> {
 fn invalid_limits_text(error: LimitsError) -> String {
     // Só o nome do campo (nosso) e um motivo fixo: o valor digitado nunca volta para a tela.
     let (field, why) = match error {
-        LimitsError::Zero(field) => (field, "precisa ser maior que zero"),
+        LimitsError::Zero(field) => (field, "passa do máximo permitido"),
         LimitsError::TooLarge(field) => (field, "passa do máximo permitido"),
     };
     format!("teto inválido ({field}): {why}")
