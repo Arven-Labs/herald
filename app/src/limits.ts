@@ -16,7 +16,7 @@ export const FIELDS = [
   "max_total_bytes",
   "max_permitted_files",
   "max_entries",
-  "max_depth",
+  "max_depht",
   "max_component_bytes",
   "max_path_bytes",
   "max_pruned_entries",
