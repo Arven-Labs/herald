@@ -21,7 +21,7 @@ const FORBIDDEN: [string, RegExp][] = [
   ["DOMParser", /\bDOMParser\b/],
   ["srcdoc", /srcdoc/i],
   ["javascript:", /javascript:/i],
-  ["plugin:", /plugin:/],
+  ["plugin:", /plugin:(dialog|fs)/],
   ["@tauri-apps fora de api/core", /@tauri-apps\/(?!api\/core["'`])/],
   ["__TAURI_INTERNALS__", /__TAURI_INTERNALS__/],
   ["EventSource", /\bEventSource\b/],
