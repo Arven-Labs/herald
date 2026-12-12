@@ -157,7 +157,7 @@ fn an_unusable_gitignore_exits_4_and_is_named() {
     assert_eq!(code(&o), Some(4), "stderr: {}", stderr(&o));
     let out = stdout(&o);
     assert!(
-        out.contains("\n.gitignore inutilizável\tsub/.gitignore\n"),
+        out.contains("\n.gitignore não lido por inteiro\tsub/.gitignore\n"),
         "{out}"
     );
     assert!(
@@ -165,7 +165,7 @@ fn an_unusable_gitignore_exits_4_and_is_named() {
         "listagem presente: {out}"
     );
     assert!(
-        out.ends_with("corrija o que está listado e rode de novo)\n"),
+        out.ends_with("rodar de novo só muda se a causa for corrigida)\n"),
         "{out}"
     );
 }
@@ -187,6 +187,48 @@ fn a_ceiling_exits_3_with_no_list() {
     );
     assert!(!out.contains("== usuário =="), "lista parcial: {out}");
     assert!(!out.contains("README.md"), "lista parcial: {out}");
+}
+
+#[test]
+fn a_write_error_on_stdout_exits_74_and_never_looks_like_a_complete_listing() {
+    // `/dev/full` aceita o `open` e recusa toda escrita com ENOSPC (Linux; o herald-core só
+    // compila em Unix e a ADR 0006 fixa Linux). Antes, o erro era engolido e o código era 0.
+    let d = Dir::new();
+    d.write("README.md", b"x");
+    let full = fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .expect("abrir /dev/full");
+    let o = Command::new(env!("CARGO_BIN_EXE_herald"))
+        .arg("scan")
+        .arg(&d.0)
+        .stdout(full)
+        .output()
+        .expect("rodar o herald");
+    assert_eq!(code(&o), Some(74), "stderr: {}", stderr(&o));
+    assert!(
+        stderr(&o).contains("não foi possível escrever a listagem"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn a_closed_pipe_on_stdout_keeps_the_scan_exit_code() {
+    // O leitor fecha o cano logo depois de o processo nascer (como `| head -0`). Se a escrita
+    // chegar depois, dá EPIPE; se chegar antes, dá certo: nos dois casos o código é o da
+    // varredura (0), nunca 74 nem 101. O teste não controla qual dos dois acontece.
+    let d = Dir::new();
+    d.write("README.md", b"x");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_herald"))
+        .arg("scan")
+        .arg(&d.0)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("rodar o herald");
+    drop(child.stdout.take());
+    let status = child.wait().expect("esperar o herald");
+    assert_eq!(status.code(), Some(0));
 }
 
 #[test]

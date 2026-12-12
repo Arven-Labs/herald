@@ -3,12 +3,14 @@
 //! moram no núcleo (`render`), para os testes não dependerem de um processo.
 //!
 //! Códigos: 0 listagem completa (nunca "seguro para enviar"), 2 raiz inválida, 3 teto excedido,
-//! 4 varredura incompleta, 64 uso errado (fora da tabela da ADR 0006, decisão da fatia 1b-2).
-//! Erros vão para stderr, com todo caminho escapado; o `main` devolve `ExitCode` e não `Result`,
-//! porque o `Termination` de um `Result` imprimiria o erro com `Debug`.
+//! 4 varredura incompleta, 64 uso errado e 74 erro ao escrever a listagem (os dois últimos fora da
+//! tabela da ADR 0006, decisão da fatia 1b-2). Erros vão para stderr, com todo caminho escapado; o
+//! `main` devolve `ExitCode` e não `Result`, porque o `Termination` de um `Result` imprimiria o
+//! erro com `Debug`. O stderr é escrito com `writeln!` e o erro ignorado: `eprintln!` entra em
+//! pânico (101) se o stderr for um cano fechado.
 
 use std::ffi::OsString;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
@@ -20,12 +22,17 @@ use herald_core::scan::scan;
 
 const USAGE: &str = "uso: herald scan <pasta>";
 
+/// Uma linha no stderr; o erro de escrita não muda nada (não há onde avisar).
+fn warn(message: &str) {
+    let _ = writeln!(std::io::stderr(), "{message}");
+}
+
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [cmd, dir] if cmd == "scan" => run_scan(Path::new(dir)),
         _ => {
-            eprintln!("{USAGE}");
+            warn(USAGE);
             ExitCode::from(64)
         }
     }
@@ -33,10 +40,10 @@ fn main() -> ExitCode {
 
 fn run_scan(dir: &Path) -> ExitCode {
     let invalid = || {
-        eprintln!(
-            "herald: a raiz não existe ou não é uma pasta: {}",
+        warn(&format!(
+            "herald: a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem acesso): {}",
             escape(dir.as_os_str().as_bytes())
-        );
+        ));
         ExitCode::from(2)
     };
     // A raiz (e seus ancestrais) pode ser symlink, escolha do usuário (ADR 0006); o cabeçalho mostra
@@ -48,7 +55,19 @@ fn run_scan(dir: &Path) -> ExitCode {
         return invalid();
     };
     let text = render(root.as_os_str().as_bytes(), &result);
-    // Saída fechada (`| head`) não é erro da varredura: o código continua sendo o dela.
-    let _ = std::io::stdout().write_all(text.as_bytes());
+    let mut stdout = std::io::stdout().lock();
+    match stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        Ok(()) => {}
+        // Leitor que saiu (`| head`) não é erro da varredura: o código continua sendo o dela.
+        Err(e) if e.kind() == ErrorKind::BrokenPipe => {}
+        // Qualquer outro erro (disco cheio, E/S) deixa a listagem truncada: 0 diria "completa".
+        Err(_) => {
+            warn("herald: não foi possível escrever a listagem; a saída pode estar truncada");
+            return ExitCode::from(74);
+        }
+    }
     ExitCode::from(exit_code(&result))
 }

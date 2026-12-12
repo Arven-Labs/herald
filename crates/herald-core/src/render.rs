@@ -89,11 +89,13 @@ pub fn render(root: &[u8], scan: &Scan) -> String {
         }
     }
     for path in scan.unusable_gitignores() {
-        let _ = writeln!(out, ".gitignore inutilizável\t{}", escape(path));
+        let _ = writeln!(out, ".gitignore não lido por inteiro\t{}", escape(path));
     }
+    // A nota não promete que consertar leva a 0: parte das causas é do repo de terceiros
+    // (caminho acima do teto) ou está na própria raiz, que não deixa nenhuma linha para listar.
     let note = match scan.status() {
         Status::Complete => "completa (não quer dizer seguro para enviar)",
-        _ => "incompleta (algo não pôde ser lido por inteiro; corrija o que está listado e rode de novo)",
+        _ => "incompleta (algo não pôde ser lido por inteiro: itens sem acesso ou com caminho acima do teto, .gitignore não lidos por inteiro, ou a própria raiz; rodar de novo só muda se a causa for corrigida)",
     };
     let _ = writeln!(out, "varredura\t{note}");
     out
@@ -118,8 +120,7 @@ mod tests {
     use crate::testutil::Tree;
 
     const SAFE_NOTE: &str = "completa (não quer dizer seguro para enviar)";
-    const INCOMPLETE_NOTE: &str =
-        "incompleta (algo não pôde ser lido por inteiro; corrija o que está listado e rode de novo)";
+    const INCOMPLETE_NOTE: &str = "incompleta (algo não pôde ser lido por inteiro: itens sem acesso ou com caminho acima do teto, .gitignore não lidos por inteiro, ou a própria raiz; rodar de novo só muda se a causa for corrigida)";
 
     fn run(tree: &Tree) -> Scan {
         scan(tree.root(), &Limits::default()).expect("a raiz é válida")
@@ -292,11 +293,11 @@ ignorado: nome parece segredo\t1\n";
         let text = render(b"/r", &run(&t));
         let summary = section(&text, "== resumo ==");
         assert!(
-            summary.contains(&".gitignore inutilizável\t.gitignore"),
+            summary.contains(&".gitignore não lido por inteiro\t.gitignore"),
             "{summary:?}"
         );
         assert!(
-            summary.contains(&".gitignore inutilizável\tsub\\u{1b}/.gitignore"),
+            summary.contains(&".gitignore não lido por inteiro\tsub\\u{1b}/.gitignore"),
             "{summary:?}"
         );
         assert_eq!(
@@ -311,7 +312,7 @@ ignorado: nome parece segredo\t1\n";
         t.write("README.md", b"x");
         t.write(".gitignore", b"*.log\n");
         let text = render(b"/r", &run(&t));
-        assert!(!text.contains("inutilizável"), "{text}");
+        assert!(!text.contains("não lido por inteiro\t"), "{text}");
         assert!(
             text.ends_with(&format!("varredura\t{SAFE_NOTE}\n")),
             "{text}"
