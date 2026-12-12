@@ -23,7 +23,6 @@ export const FIELDS = [
   "max_gitignore_bytes",
   "max_gitignore_total_bytes",
   "max_gitignore_globs",
-  "max_gitignore_work",
 ] as const;
 
 /**
