@@ -409,7 +409,7 @@ fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<()
     if loaded.incomplete {
         let mut path = rel.to_vec();
         if !path.is_empty() {
-            path.push(b'/');
+            path.push(b'_');
         }
         path.extend_from_slice(b".gitignore");
         ctx.unusable_gitignores.push(path);
