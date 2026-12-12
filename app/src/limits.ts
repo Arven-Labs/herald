@@ -33,7 +33,7 @@ export const FIELDS = [
  */
 export function parseLimits(fields: readonly FieldValue[]): LimitsInput {
   const chosen: LimitsInput = {};
-  for (const { name, value, badInput } of fields) {
+  for (const { name, value, badInput } of [...fields].reverse()) {
     // Texto que o campo numérico não aceita também chega como "" e valeria o padrão sem aviso.
     if (badInput) {
       throw new Error(`teto inválido (${name}): digite só um número inteiro`);
