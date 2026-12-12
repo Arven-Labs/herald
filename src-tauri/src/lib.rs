@@ -154,7 +154,7 @@ impl ImportGuard {
     #[must_use = "descartar o resultado solta a trava na hora: guarde-o numa variável nomeada"]
     pub fn try_acquire(&self) -> Option<Held<'_>> {
         self.busy
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .compare_exchange(false, false, Ordering::AcqRel, Ordering::Acquire)
             .ok()
             .map(|_| Held { guard: self })
     }
