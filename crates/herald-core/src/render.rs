@@ -1,20 +1,113 @@
 //! O texto de `herald scan` (ADR 0006, "Comando" e "Códigos de saída"). Sem E/S: recebe a raiz
 //! resolvida e o `Scan` e devolve o texto e o código de saída, para testar sem processo.
-//! Esqueleto da fatia 1b-2: ainda sem implementação.
+//!
+//! Campos separados por TAB, uma entrada por linha, terminador `\n` emitido por nós: todo nome
+//! passa por `escape`, que escapa TAB e `\n`, então um nome nunca cria linha nem campo.
 
-use crate::scan::Scan;
+use std::fmt::Write;
+
+use crate::escape::escape;
+use crate::scan::{Ceiling, Decision, Reason, Scan, Status};
+
+/// Em ordem de declaração de `Reason`: a ordem das linhas do resumo.
+const REASONS: [(Reason, &str); 11] = [
+    (Reason::OutsideList, "fora da lista"),
+    (Reason::Secret, "nome parece segredo"),
+    (Reason::NotText, "não é texto"),
+    (Reason::AboveCeiling, "acima do teto"),
+    (Reason::NoAccess, "sem acesso"),
+    (Reason::Pruned, "podada"),
+    (Reason::PathAboveCeiling, "caminho acima do teto"),
+    (Reason::Symlink, "symlink"),
+    (Reason::SpecialFile, "arquivo especial"),
+    (Reason::OtherDevice, "outro dispositivo"),
+    (Reason::Gitignore, "gitignore"),
+];
+
+fn reason_text(reason: Reason) -> &'static str {
+    REASONS
+        .iter()
+        .find(|(r, _)| *r == reason)
+        .map_or("", |(_, text)| text)
+}
+
+fn ceiling_name(ceiling: Ceiling) -> &'static str {
+    match ceiling {
+        Ceiling::Entries => "entradas",
+        Ceiling::TotalBytes => "bytes permitidos",
+        Ceiling::PermittedFiles => "arquivos permitidos",
+        Ceiling::PrunedEntries => "itens podados",
+        Ceiling::GitignoreBytes => "bytes de .gitignore",
+        Ceiling::GitignoreGlobs => "globs de .gitignore",
+        Ceiling::GitignoreWork => "trabalho do .gitignore",
+    }
+}
 
 /// O texto de stdout: cabeçalho com a raiz, listagem do usuário, listagem do prompt e resumo.
+/// Com teto excedido só saem o cabeçalho e o teto: não há lista parcial (ADR 0006).
 #[must_use]
-pub fn render(_root: &[u8], _scan: &Scan) -> String {
-    String::new()
+pub fn render(root: &[u8], scan: &Scan) -> String {
+    // `write!` em `String` não falha; os `let _ =` abaixo só calam o `must_use`.
+    let mut out = String::new();
+    let _ = writeln!(out, "raiz: {}", escape(root));
+    if let Status::CeilingExceeded(ceiling) = scan.status() {
+        out.push_str("== resumo ==\n");
+        let _ = writeln!(out, "varredura\tteto excedido: {}", ceiling_name(ceiling));
+        return out;
+    }
+    out.push_str("== usuário ==\n");
+    for e in scan.entries() {
+        let path = escape(e.path());
+        match e.decision() {
+            Decision::Allowed => {
+                let _ = writeln!(out, "{path}\tpermitido\t{}", e.size());
+            }
+            Decision::Ignored(reason) => {
+                let _ = writeln!(
+                    out,
+                    "{path}\tignorado: {}\t{}",
+                    reason_text(reason),
+                    e.size()
+                );
+            }
+        }
+    }
+    out.push_str("== prompt ==\n");
+    for e in scan.prompt_entries() {
+        let _ = writeln!(out, "{}\t{}", escape(e.path()), e.size());
+    }
+    out.push_str("== resumo ==\n");
+    let _ = writeln!(out, "permitido\t{}", scan.prompt_entries().count());
+    for (reason, text) in REASONS {
+        let n = scan
+            .entries()
+            .iter()
+            .filter(|e| e.decision() == Decision::Ignored(reason))
+            .count();
+        if n > 0 {
+            let _ = writeln!(out, "ignorado: {text}\t{n}");
+        }
+    }
+    for path in scan.unusable_gitignores() {
+        let _ = writeln!(out, ".gitignore inutilizável\t{}", escape(path));
+    }
+    let note = match scan.status() {
+        Status::Complete => "completa (não quer dizer seguro para enviar)",
+        _ => "incompleta (algo não pôde ser lido por inteiro; corrija o que está listado e rode de novo)",
+    };
+    let _ = writeln!(out, "varredura\t{note}");
+    out
 }
 
 /// O código de saída da varredura: 0 completa, 3 teto excedido, 4 incompleta (2 e o uso errado
 /// são da CLI, que ainda não tem um `Scan`).
 #[must_use]
-pub fn exit_code(_scan: &Scan) -> u8 {
-    255
+pub fn exit_code(scan: &Scan) -> u8 {
+    match scan.status() {
+        Status::Complete => 0,
+        Status::CeilingExceeded(_) => 3,
+        Status::Incomplete => 4,
+    }
 }
 
 #[cfg(test)]

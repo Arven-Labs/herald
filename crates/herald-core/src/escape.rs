@@ -1,12 +1,98 @@
 //! Escape do que o herald escreve no terminal (ADR 0006, "Escape da saída"; ADR 0005, T12).
 //!
 //! Lista de permitidos: só letra, número, pontuação, símbolo e o espaço ASCII passam como estão;
-//! o resto vira `\u{hex}`. Esqueleto da fatia 1b-2: ainda sem implementação.
+//! o resto vira `\u{hex}`. A barra invertida vira `\\` e bytes que não são UTF-8 viram `\xNN`
+//! (minúsculo), para o escape ser injetivo: dois nomes diferentes nunca saem iguais.
+//!
+//! Categorias: `unicode-general-category =1.1.0` (Unicode 16.0.0). Ela não traz
+//! `Default_Ignorable_Code_Point`; as faixas abaixo vêm do registro da Sessão 5 (copiadas de
+//! `DerivedCoreProperties.txt` 16.0.0, **não reconferidas na fonte**: não há cópia local). Só
+//! importam as que as categorias deixariam passar (Lo e So: U+115F, U+1160, U+3164, U+FFA0,
+//! U+2800, U+FFFC); as demais já escapam por serem Mn, Cf ou não atribuídas.
+
+use std::fmt::Write;
+
+use unicode_general_category::{get_general_category, GeneralCategory};
+
+/// `(primeiro, último)`, inclusive.
+const DEFAULT_IGNORABLE: &[(u32, u32)] = &[
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x061C, 0x061C),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x2800, 0x2800),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0xFFFC, 0xFFFC),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+];
+
+fn passes(c: char) -> bool {
+    use GeneralCategory as G;
+    if c == ' ' {
+        return true;
+    }
+    let cp = u32::from(c);
+    if DEFAULT_IGNORABLE
+        .iter()
+        .any(|&(lo, hi)| (lo..=hi).contains(&cp))
+    {
+        return false;
+    }
+    matches!(
+        get_general_category(c),
+        G::UppercaseLetter
+            | G::LowercaseLetter
+            | G::TitlecaseLetter
+            | G::ModifierLetter
+            | G::OtherLetter
+            | G::DecimalNumber
+            | G::LetterNumber
+            | G::OtherNumber
+            | G::ConnectorPunctuation
+            | G::DashPunctuation
+            | G::OpenPunctuation
+            | G::ClosePunctuation
+            | G::InitialPunctuation
+            | G::FinalPunctuation
+            | G::OtherPunctuation
+            | G::MathSymbol
+            | G::CurrencySymbol
+            | G::ModifierSymbol
+            | G::OtherSymbol
+    )
+}
 
 /// Escreve `bytes` (um nome ou caminho, não necessariamente UTF-8) de forma segura para o terminal.
 #[must_use]
-pub fn escape(_bytes: &[u8]) -> String {
-    String::new()
+pub fn escape(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if c == '\\' {
+                out.push_str("\\\\");
+            } else if passes(c) {
+                out.push(c);
+            } else {
+                // `write!` em `String` não falha.
+                let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
+            }
+        }
+        for b in chunk.invalid() {
+            let _ = write!(out, "\\x{b:02x}");
+        }
+    }
+    out
 }
 
 #[cfg(test)]
