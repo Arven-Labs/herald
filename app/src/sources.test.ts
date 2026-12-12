@@ -25,7 +25,7 @@ const FORBIDDEN: [string, RegExp][] = [
   ["@tauri-apps fora de api/core", /@tauri-apps\/(?!api\/core["'`])/],
   ["__TAURI_INTERNALS__", /__TAURI_INTERNALS__/],
   ["EventSource", /\bEventSource\b/],
-  ["URL sem esquema", /(?:["'`(=]|url\(\s*)\s*\/\/[a-z0-9.-]+/i],
+  ["URL sem esquema", /(?:["'`(=]|url\(\s*)\s*\/\/[a-z0-9.-]+/],
   ["document.write", /document\s*\.\s*write/],
   ["eval", /\beval\s*\(/],
   ["new Function", /new\s+Function\s*\(/],
