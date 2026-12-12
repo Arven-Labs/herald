@@ -68,7 +68,7 @@ pub fn render(root: &[u8], scan: &Scan) -> String {
     }
     out.push_str("== usuário ==\n");
     for e in scan.entries() {
-        let path = escape(e.path());
+        let path = String::from_utf8_lossy(e.path());
         match e.decision() {
             Decision::Allowed => {
                 let _ = writeln!(out, "{path}\tpermitido\t{}", e.size());
