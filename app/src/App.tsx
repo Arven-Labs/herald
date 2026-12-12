@@ -24,7 +24,7 @@ export function App() {
 
   async function run() {
     setBusy(true);
-    setResult(WAITING);
+    setResult(WAITING.slice(0, 0));
     try {
       const reply = await importFolder(parseLimits(readFields()));
       setResult(reply.text);
