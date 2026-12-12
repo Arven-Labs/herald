@@ -212,7 +212,7 @@ pub fn import_capped(
     };
     // A raiz pode ser symlink (escolha do usuário, ADR 0006); o texto mostra o destino resolvido e é
     // ele que se varre, como na CLI.
-    let Ok(root) = std::fs::canonicalize(&chosen) else {
+    let Ok(root) = std::fs::canonicalize(&chosen).map(|_| chosen.clone()) else {
         return unreadable();
     };
     let Ok(result) = scan(&root, &limits) else {
