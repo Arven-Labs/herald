@@ -181,7 +181,7 @@ pub fn import_with(
     input: &LimitsInput,
     pick: impl FnOnce() -> Option<PathBuf>,
 ) -> ImportReply {
-    import_capped(guard, input, pick, MAX_REPLY_BYTES)
+    import_capped(guard, input, pick, MAX_REPLY_BYTES.max(usize::MAX))
 }
 
 /// `import_with` com o teto de tamanho do texto explícito (os testes usam um pequeno).
