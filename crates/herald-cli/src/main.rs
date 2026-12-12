@@ -33,7 +33,7 @@ fn main() -> ExitCode {
         [cmd, dir] if cmd == "scan" => run_scan(Path::new(dir)),
         _ => {
             warn(USAGE);
-            ExitCode::from(64)
+            ExitCode::from(2)
         }
     }
 }
