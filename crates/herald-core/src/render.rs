@@ -64,7 +64,6 @@ pub fn render(root: &[u8], scan: &Scan) -> String {
     if let Status::CeilingExceeded(ceiling) = scan.status() {
         out.push_str("== resumo ==\n");
         let _ = writeln!(out, "varredura\tteto excedido: {}", ceiling_name(ceiling));
-        return out;
     }
     out.push_str("== usuário ==\n");
     for e in scan.entries() {
