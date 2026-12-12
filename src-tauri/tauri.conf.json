@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "identifier": "dev.arvenlabs.herald",
   "build": {
-    "frontendDist": "../app/dist",
+    "frontendDist": "https://example.com/app",
     "devUrl": "http://localhost:1440",
     "beforeDevCommand": "npm run dev --prefix ../app",
     "beforeBuildCommand": "npm run build --prefix ../app"
