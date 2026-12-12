@@ -147,6 +147,20 @@ fn a_symlink_root_with_or_without_a_trailing_slash_is_scanned_and_the_target_is_
 }
 
 #[test]
+fn a_symlink_above_the_root_is_followed_and_the_header_shows_the_real_path() {
+    let d = Dir::new();
+    d.write("real/proj/README.md", b"x");
+    symlink(d.0.join("real"), d.0.join("link")).expect("symlink");
+    let target = fs::canonicalize(d.0.join("real/proj")).expect("canonicalizar");
+    let o = scan(&d.0.join("link/proj"));
+    assert_eq!(code(&o), Some(0), "stderr: {}", stderr(&o));
+    assert_eq!(
+        stdout(&o).lines().next(),
+        Some(format!("raiz: {}", target.display()).as_str())
+    );
+}
+
+#[test]
 fn an_unusable_gitignore_exits_4_and_is_named() {
     let d = Dir::new();
     d.write("README.md", b"x");
@@ -174,6 +188,10 @@ fn an_unusable_gitignore_exits_4_and_is_named() {
 fn a_ceiling_exits_3_with_no_list() {
     let d = Dir::new();
     d.write("README.md", b"x");
+    // Premissa da precedência 3 sobre 4: um `.gitignore` inutilizável (symlink), lido ANTES do
+    // aborto, já deixaria a varredura incompleta (4). Sem isso o teste não provaria a precedência.
+    d.write("elsewhere", b"x\n");
+    symlink(d.0.join("elsewhere"), d.0.join(".gitignore")).expect("symlink");
     // 17 `.gitignore` de 65 KiB: cada um passa do teto por arquivo (64 KiB), e a soma passa de 1 MiB.
     for i in 0..17 {
         d.write(&format!("d{i}/.gitignore"), &vec![b'#'; 65 * 1024]);
@@ -189,6 +207,7 @@ fn a_ceiling_exits_3_with_no_list() {
     assert!(!out.contains("README.md"), "lista parcial: {out}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_write_error_on_stdout_exits_74_and_never_looks_like_a_complete_listing() {
     // `/dev/full` aceita o `open` e recusa toda escrita com ENOSPC (Linux; o herald-core só
@@ -215,11 +234,15 @@ fn a_write_error_on_stdout_exits_74_and_never_looks_like_a_complete_listing() {
 
 #[test]
 fn a_closed_pipe_on_stdout_keeps_the_scan_exit_code() {
-    // O leitor fecha o cano logo depois de o processo nascer (como `| head -0`). Se a escrita
-    // chegar depois, dá EPIPE; se chegar antes, dá certo: nos dois casos o código é o da
-    // varredura (0), nunca 74 nem 101. O teste não controla qual dos dois acontece.
+    // O leitor fecha o cano logo depois de o processo nascer (como `| head -0`). A saída passa
+    // muito do buffer do cano (64 KiB no Linux), então a escrita bloqueia até o leitor sumir e
+    // termina em EPIPE, qualquer que seja a ordem: o código é o da varredura (0), nunca 74 nem 101.
     let d = Dir::new();
     d.write("README.md", b"x");
+    for i in 0..1500 {
+        // `.rs`: fora da lista de permissão, para não passar do teto de 1.000 arquivos permitidos.
+        d.write(&format!("src/{}{i}.rs", "n".repeat(80)), b"x");
+    }
     let mut child = Command::new(env!("CARGO_BIN_EXE_herald"))
         .arg("scan")
         .arg(&d.0)

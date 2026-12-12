@@ -5,9 +5,10 @@
 //! (minúsculo), para o escape ser injetivo: dois nomes diferentes nunca saem iguais.
 //!
 //! Categorias: `unicode-general-category =1.1.0` (Unicode 16.0.0). Ela não traz
-//! `Default_Ignorable_Code_Point`; as faixas abaixo vêm do registro da Sessão 5 (copiadas de
-//! `DerivedCoreProperties.txt` 16.0.0, **não reconferidas na fonte**: não há cópia local). Só
-//! importam as que as categorias deixariam passar (Lo e So: U+115F, U+1160, U+3164, U+FFA0,
+//! `Default_Ignorable_Code_Point`; as 17 primeiras faixas abaixo são essa propriedade (Sessão 5;
+//! o revisor da 1b-2 as conferiu contra o `ucd-16.0.0` da `regex-syntax`). **U+2800 e U+FFFC não
+//! são da propriedade**: entram por acréscimo manual (a ADR 0006 os cita), e é só fail-closed.
+//! Só importam as que as categorias deixariam passar (Lo e So: U+115F, U+1160, U+3164, U+FFA0,
 //! U+2800, U+FFFC); as demais já escapam por serem Mn, Cf ou não atribuídas.
 
 use std::fmt::Write;
@@ -235,6 +236,48 @@ mod tests {
                 wrong.push(format!("U+{cp:04X} deveria passar, saiu {got:?}"));
             }
         }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn format_spacing_and_enclosing_marks_outside_default_ignorable_are_escaped() {
+        // Cf fora de Default_Ignorable (U+0600 e U+06DD mudam a leitura do que vem depois), Mc e Me:
+        // a lista de permitidos não pode ganhar `Format`, `SpacingMark` nem `EnclosingMark`.
+        let wrong = cases(&[
+            ("\u{600}", "\\u{600}"),
+            ("\u{6dd}", "\\u{6dd}"),
+            ("\u{70f}", "\\u{70f}"),
+            ("\u{8e2}", "\\u{8e2}"),
+            ("\u{110bd}", "\\u{110bd}"),
+            ("\u{fff9}", "\\u{fff9}"),
+            ("\u{fffb}", "\\u{fffb}"),
+            ("\u{13430}", "\\u{13430}"),
+            ("\u{903}", "\\u{903}"),
+            ("\u{20dd}", "\\u{20dd}"),
+        ]);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn every_permitted_letter_number_punctuation_and_symbol_category_passes() {
+        // Uma amostra de cada categoria permitida, e os vizinhos de baixo das faixas invisíveis
+        // (alargar uma faixa para baixo escaparia um caractere visível).
+        let wrong = cases(&[
+            ("\u{ab}", "\u{ab}"),
+            ("\u{bb}", "\u{bb}"),
+            ("\u{1c5}", "\u{1c5}"),
+            ("\u{2b0}", "\u{2b0}"),
+            ("\u{2167}", "\u{2167}"),
+            ("_", "_"),
+            ("-", "-"),
+            ("$", "$"),
+            ("^", "^"),
+            ("+", "+"),
+            ("\u{3163}", "\u{3163}"),
+            ("\u{ff9f}", "\u{ff9f}"),
+            ("\u{27ff}", "\u{27ff}"),
+            ("\u{115e}", "\u{115e}"),
+        ]);
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 

@@ -1,8 +1,8 @@
 //! A varredura (ADR 0006, fatia 1a): percorre uma pasta **sem seguir link, sem executar nada e sem
 //! rodar `git`**, e devolve, para cada arquivo, se ele é `Allowed` (pode ir ao prompt) ou
-//! `Ignored(motivo)`. O texto mostrado ao usuário e o escape são da fatia 1b.
+//! `Ignored(motivo)`. O texto mostrado ao usuário e o escape moram em `render` e `escape`.
 //!
-//! Contrato de saída (a CLI da 1b o traduz em código de saída):
+//! Contrato de saída (`render::exit_code` o traduz em código de saída; 2 é da CLI):
 //! - `Err(InvalidRoot)`: a raiz não existe ou não é pasta (código 2);
 //! - `Status::CeilingExceeded`: um teto de aborto foi passado e **não há lista parcial** (código 3);
 //! - `Status::Incomplete`: algo não pôde ser lido ou passou do teto do caminho; a lista sai, e o

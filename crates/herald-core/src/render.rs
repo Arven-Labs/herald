@@ -9,26 +9,37 @@ use std::fmt::Write;
 use crate::escape::escape;
 use crate::scan::{Ceiling, Decision, Reason, Scan, Status};
 
-/// Em ordem de declaração de `Reason`: a ordem das linhas do resumo.
-const REASONS: [(Reason, &str); 11] = [
-    (Reason::OutsideList, "fora da lista"),
-    (Reason::Secret, "nome parece segredo"),
-    (Reason::NotText, "não é texto"),
-    (Reason::AboveCeiling, "acima do teto"),
-    (Reason::NoAccess, "sem acesso"),
-    (Reason::Pruned, "podada"),
-    (Reason::PathAboveCeiling, "caminho acima do teto"),
-    (Reason::Symlink, "symlink"),
-    (Reason::SpecialFile, "arquivo especial"),
-    (Reason::OtherDevice, "outro dispositivo"),
-    (Reason::Gitignore, "gitignore"),
+/// A ordem das linhas do resumo (a de declaração de `Reason`). `reason_text` é um `match`
+/// exaustivo: um `Reason` novo não compila até ganhar texto, mas só aparece no resumo se entrar
+/// aqui também, e nada confere isso (limite conhecido: o compilador não enumera variantes).
+const ORDER: [Reason; 11] = [
+    Reason::OutsideList,
+    Reason::Secret,
+    Reason::NotText,
+    Reason::AboveCeiling,
+    Reason::NoAccess,
+    Reason::Pruned,
+    Reason::PathAboveCeiling,
+    Reason::Symlink,
+    Reason::SpecialFile,
+    Reason::OtherDevice,
+    Reason::Gitignore,
 ];
 
 fn reason_text(reason: Reason) -> &'static str {
-    REASONS
-        .iter()
-        .find(|(r, _)| *r == reason)
-        .map_or("", |(_, text)| text)
+    match reason {
+        Reason::OutsideList => "fora da lista",
+        Reason::Secret => "nome parece segredo",
+        Reason::NotText => "não é texto",
+        Reason::AboveCeiling => "acima do teto",
+        Reason::NoAccess => "sem acesso",
+        Reason::Pruned => "podada",
+        Reason::PathAboveCeiling => "caminho acima do teto",
+        Reason::Symlink => "symlink",
+        Reason::SpecialFile => "arquivo especial",
+        Reason::OtherDevice => "outro dispositivo",
+        Reason::Gitignore => "gitignore",
+    }
 }
 
 fn ceiling_name(ceiling: Ceiling) -> &'static str {
@@ -78,24 +89,26 @@ pub fn render(root: &[u8], scan: &Scan) -> String {
     }
     out.push_str("== resumo ==\n");
     let _ = writeln!(out, "permitido\t{}", scan.prompt_entries().count());
-    for (reason, text) in REASONS {
+    for reason in ORDER {
         let n = scan
             .entries()
             .iter()
             .filter(|e| e.decision() == Decision::Ignored(reason))
             .count();
         if n > 0 {
-            let _ = writeln!(out, "ignorado: {text}\t{n}");
+            let _ = writeln!(out, "ignorado: {}\t{n}", reason_text(reason));
         }
     }
     for path in scan.unusable_gitignores() {
         let _ = writeln!(out, ".gitignore não lido por inteiro\t{}", escape(path));
     }
     // A nota não promete que consertar leva a 0: parte das causas é do repo de terceiros
-    // (caminho acima do teto) ou está na própria raiz, que não deixa nenhuma linha para listar.
+    // (caminho acima do teto) ou está na própria raiz, que não deixa nenhuma linha para listar. E
+    // diz o lado perigoso do `.gitignore`: sem as regras dele, o que ele excluiria pode constar
+    // como permitido (a lista do prompt fica MAIOR, não menor).
     let note = match scan.status() {
         Status::Complete => "completa (não quer dizer seguro para enviar)",
-        _ => "incompleta (algo não pôde ser lido por inteiro: itens sem acesso ou com caminho acima do teto, .gitignore não lidos por inteiro, ou a própria raiz; rodar de novo só muda se a causa for corrigida)",
+        _ => "incompleta (algo não pôde ser lido por inteiro: itens sem acesso ou com caminho acima do teto, a própria raiz, ou .gitignore cujas regras não foram aplicadas por inteiro, e então o que eles excluiriam pode constar como permitido; rodar de novo só muda se a causa for corrigida)",
     };
     let _ = writeln!(out, "varredura\t{note}");
     out
@@ -120,7 +133,7 @@ mod tests {
     use crate::testutil::Tree;
 
     const SAFE_NOTE: &str = "completa (não quer dizer seguro para enviar)";
-    const INCOMPLETE_NOTE: &str = "incompleta (algo não pôde ser lido por inteiro: itens sem acesso ou com caminho acima do teto, .gitignore não lidos por inteiro, ou a própria raiz; rodar de novo só muda se a causa for corrigida)";
+    const INCOMPLETE_NOTE: &str = "incompleta (algo não pôde ser lido por inteiro: itens sem acesso ou com caminho acima do teto, a própria raiz, ou .gitignore cujas regras não foram aplicadas por inteiro, e então o que eles excluiriam pode constar como permitido; rodar de novo só muda se a causa for corrigida)";
 
     fn run(tree: &Tree) -> Scan {
         scan(tree.root(), &Limits::default()).expect("a raiz é válida")
@@ -238,6 +251,65 @@ ignorado: nome parece segredo\t1\n";
     }
 
     #[test]
+    fn a_path_above_the_ceiling_and_a_folder_without_access_have_their_own_text() {
+        let t = Tree::new();
+        t.write("README.md", b"x");
+        t.write("docs/a.md", b"x");
+        t.write("docs/sub/b.md", b"x");
+        let s = scan(t.root(), &limits(|l| l.max_depth = 2)).expect("raiz");
+        let text = render(b"/r", &s);
+        assert!(
+            text.contains("\ndocs/sub/b.md\tignorado: caminho acima do teto\t1\n"),
+            "{text}"
+        );
+        assert!(
+            section(&text, "== resumo ==").contains(&"ignorado: caminho acima do teto\t1"),
+            "{text}"
+        );
+
+        let t = Tree::new();
+        t.write("README.md", b"x");
+        t.write("docs/a.md", b"x");
+        if !t.deny("docs") {
+            return;
+        }
+        let text = render(b"/r", &run(&t));
+        assert!(text.contains("\ndocs\tignorado: sem acesso\t0\n"), "{text}");
+        assert!(
+            section(&text, "== resumo ==").contains(&"ignorado: sem acesso\t1"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn names_that_are_not_utf8_come_out_as_hex_and_differ_from_each_other() {
+        use std::os::unix::ffi::OsStrExt;
+        let t = Tree::new();
+        t.write("README.md", b"x");
+        for name in [&b"docs/a\xff.md"[..], &b"docs/a\xfe.md"[..]] {
+            let p = t.root().join(std::ffi::OsStr::from_bytes(name));
+            std::fs::create_dir_all(p.parent().expect("pai")).expect("pasta");
+            std::fs::write(p, b"x").expect("gravar");
+        }
+        let sub = t.root().join(std::ffi::OsStr::from_bytes(b"sub\xff"));
+        std::fs::create_dir_all(&sub).expect("pasta");
+        std::os::unix::fs::symlink("../README.md", sub.join(".gitignore")).expect("symlink");
+        let text = render(b"/r", &run(&t));
+        let user = section(&text, "== usuário ==");
+        assert!(user.contains(&"docs/a\\xff.md\tpermitido\t1"), "{user:?}");
+        assert!(user.contains(&"docs/a\\xfe.md\tpermitido\t1"), "{user:?}");
+        assert!(
+            section(&text, "== resumo ==")
+                .contains(&".gitignore não lido por inteiro\tsub\\xff/.gitignore"),
+            "{text}"
+        );
+        assert!(
+            !text.contains('\u{fffd}'),
+            "substituição lossy na saída: {text}"
+        );
+    }
+
+    #[test]
     fn hostile_names_never_add_lines_or_fields() {
         let t = Tree::new();
         t.write("README.md", b"x");
@@ -335,11 +407,14 @@ ignorado: nome parece segredo\t1\n";
     #[test]
     fn each_ceiling_has_its_own_name() {
         type Tweak = fn(&mut LimitsSpec);
-        let cases: [(&str, Tweak); 4] = [
+        let cases: [(&str, Tweak); 7] = [
+            ("entradas", |l| l.max_entries = 1),
             ("arquivos permitidos", |l| l.max_permitted_files = 1),
             ("bytes permitidos", |l| l.max_total_bytes = 1),
             ("itens podados", |l| l.max_pruned_entries = 1),
             ("bytes de .gitignore", |l| l.max_gitignore_total_bytes = 1),
+            ("globs de .gitignore", |l| l.max_gitignore_globs = 1),
+            ("trabalho do .gitignore", |l| l.max_gitignore_work = 1),
         ];
         let mut wrong = Vec::new();
         for (name, tweak) in cases {
@@ -348,7 +423,7 @@ ignorado: nome parece segredo\t1\n";
             t.write("docs/a.md", b"xx");
             t.write("node_modules/x.md", b"x");
             t.write("target/x.md", b"x");
-            t.write(".gitignore", b"*.log\n");
+            t.write(".gitignore", b"*.log\n*.tmp\n");
             let s = scan(t.root(), &limits(tweak)).expect("raiz");
             let text = render(b"/r", &s);
             if !text.ends_with(&format!("varredura\tteto excedido: {name}\n")) {
