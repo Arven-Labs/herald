@@ -280,6 +280,14 @@ fn the_page_comes_from_the_local_build_or_the_loopback_dev_server_only() {
         !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()),
         "porta do `build.devUrl`: {dev}"
     );
+    // A mesma porta que o Vite escuta (`strictPort`: ocupada, ele não sobe em outra).
+    let vite = read("../app/vite.config.ts");
+    assert!(
+        vite.contains(&format!("port: {port},")) && vite.contains("strictPort: true"),
+        "o `devUrl` ({dev}) e o `server.port` do vite.config.ts precisam ser a mesma porta"
+    );
+    // Porta própria: nodus e warden usam a 1420.
+    assert_ne!(port, "1420", "a 1420 é do nodus e do warden");
 }
 
 #[test]

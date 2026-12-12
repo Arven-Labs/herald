@@ -6,7 +6,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
-  server: { port: 1420, strictPort: true },
+  // Porta própria do herald: nodus e warden usam a 1420, e um Vite deles no ar ocuparia a janela.
+  server: { port: 1421, strictPort: true },
   test: {
     environment: "jsdom",
     globals: true,
