@@ -88,7 +88,7 @@ pub fn render(root: &[u8], scan: &Scan) -> String {
         let _ = writeln!(out, "{}\t{}", escape(e.path()), e.size());
     }
     out.push_str("== resumo ==\n");
-    let _ = writeln!(out, "permitido\t{}", scan.prompt_entries().count());
+    let _ = writeln!(out, "permitido\t{}", scan.entries().len());
     for reason in ORDER {
         let n = scan
             .entries()
