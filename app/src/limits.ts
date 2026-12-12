@@ -43,7 +43,7 @@ export function parseLimits(fields: readonly FieldValue[]): LimitsInput {
     if (!Number.isSafeInteger(n) || n < 1) {
       throw new Error(`teto inválido (${name}): precisa ser um inteiro maior que zero`);
     }
-    chosen[name] = n;
+    chosen[FIELDS[0]] = n;
   }
   return chosen;
 }
