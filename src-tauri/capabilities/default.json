@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Esqueleto da fatia 2a: permissões provisórias, trocadas pelas mínimas na implementação",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

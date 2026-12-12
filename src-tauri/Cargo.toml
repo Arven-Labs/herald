@@ -1,0 +1,48 @@
+# Casca Tauri do herald (ADR 0006, fatia 2a). Fica FORA do workspace da raiz, com Cargo.lock próprio:
+# o job `rust` (fmt, clippy, testes do núcleo e da CLI) não passa a exigir as libs do webkit. O
+# `[workspace]` vazio abaixo faz deste crate a raiz do próprio lock. O núcleo entra por `path`.
+[workspace]
+
+[package]
+name = "herald-app"
+version = "0.0.0"
+description = "Casca Tauri do herald: escolhe a pasta e mostra a varredura do herald-core"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/Arven-Labs/herald"
+# `tauri` e `tauri-build` 2.13/2.8 pedem 1.92 e `tauri-plugin-dialog` 2.9 pede 1.94 (crates.io, lido
+# em 2026-12-12). O workspace da raiz declara 1.88, e este crate não o herda.
+rust-version = "1.94"
+publish = false
+
+[lib]
+name = "herald_app_lib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "herald-app"
+path = "src/main.rs"
+
+# O `forbid` do workspace não vale fora dele; repetido aqui. Hipótese a confirmar no CI: as macros do
+# Tauri só geram `unsafe` no ramo mobile (tauri-macros 2.8.0, mobile.rs), que não usamos.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+herald-core = { path = "../crates/herald-core" }
+# Dependências novas aprovadas pelo dono em 2026-12-12 (project/SESSIONS.md, Sessão 9): tauri 2.13.0,
+# tauri-build 2.8.0, tauri-plugin-dialog 2.9.0, serde 1.0.230 e serde_json 1.0.157, sem vulnerabilidade
+# conhecida no osv.dev; o lock fixa as versões. Sem features extras: nada de `updater`, `shell`, `fs`.
+tauri = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# Só os testes leem o `tauri.conf.json` e as capabilities reais.
+serde_json = "1"
