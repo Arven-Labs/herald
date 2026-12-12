@@ -48,7 +48,7 @@ fn run_scan(dir: &Path) -> ExitCode {
     };
     // A raiz (e seus ancestrais) pode ser symlink, escolha do usuário (ADR 0006); o cabeçalho mostra
     // o destino resolvido, e é ele que se varre, para a saída dizer o que foi lido de fato.
-    let Ok(root) = std::fs::canonicalize(dir) else {
+    let Ok(root) = std::fs::canonicalize(dir).map(|_| dir.to_path_buf()) else {
         return invalid();
     };
     let Ok(result) = scan(&root, &Limits::default()) else {
