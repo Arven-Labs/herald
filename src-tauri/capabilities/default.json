@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Só o comando do app: a webview não chama diálogo, disco, shell nem o opener (ADR 0005, T8)",
   "windows": ["main"],
-  "permissions": ["allow-import-folder"]
+  "permissions": ["allow-import-folder", "dialog:default"]
 }
