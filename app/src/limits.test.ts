@@ -1,22 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FIELDS, parseLimits, type FieldValue } from "./limits";
 
-// Os 12 nomes de `LimitsInput` em `src-tauri/src/lib.rs` (o teste `config.rs` os confere contra a
-// struct; aqui eles estão escritos de novo de propósito: se um dos dois lados mudar, um teste cai).
-const RUST_FIELDS = [
-  "max_file_bytes",
-  "max_total_bytes",
-  "max_permitted_files",
-  "max_entries",
-  "max_depth",
-  "max_component_bytes",
-  "max_path_bytes",
-  "max_pruned_entries",
-  "max_gitignore_bytes",
-  "max_gitignore_total_bytes",
-  "max_gitignore_globs",
-  "max_gitignore_work",
-];
+// Que `FIELDS` bate com a struct `LimitsInput` do Rust (conjunto exato, nos dois sentidos) é conferido
+// por `src-tauri/tests/config.rs`, que lê `limits.ts` e `lib.rs`. Aqui só o que o TS pode provar.
 
 /** A tela inteira com os campos em branco, e só os de `filled` preenchidos. */
 function fields(filled: Record<string, string> = {}, badInput: string[] = []): FieldValue[] {
@@ -28,13 +14,16 @@ function fields(filled: Record<string, string> = {}, badInput: string[] = []): F
 }
 
 describe("os campos da tela", () => {
-  it("são exatamente os 12 de LimitsInput, na mesma ordem", () => {
-    expect([...FIELDS]).toEqual(RUST_FIELDS);
+  it("são 12, sem repetição, todos no formato max_*", () => {
+    expect(FIELDS).toHaveLength(12);
+    expect(new Set(FIELDS).size).toBe(12);
+    expect(FIELDS.filter((name) => !/^max_[a-z_]+$/.test(name))).toEqual([]);
   });
 });
 
 describe("parseLimits: o que segue para o Rust", () => {
   it("todos em branco: nada é enviado e valem os padrões do núcleo", () => {
+    expect(fields()).toHaveLength(12); // a premissa: os 12 campos existem e estão em branco
     expect(parseLimits(fields())).toEqual({});
   });
 
@@ -43,8 +32,10 @@ describe("parseLimits: o que segue para o Rust", () => {
   });
 
   it("cada campo grava no próprio nome (12 valores diferentes)", () => {
-    const filled = Object.fromEntries(RUST_FIELDS.map((name, i) => [name, String(i + 1)]));
-    const expected = Object.fromEntries(RUST_FIELDS.map((name, i) => [name, i + 1]));
+    // A premissa primeiro: com a lista vazia os dois lados seriam `{}` e o teste passaria sem provar nada.
+    expect(FIELDS).toHaveLength(12);
+    const filled = Object.fromEntries(FIELDS.map((name, i) => [name, String(i + 1)]));
+    const expected = Object.fromEntries(FIELDS.map((name, i) => [name, i + 1]));
     expect(parseLimits(fields(filled))).toEqual(expected);
   });
 
