@@ -100,7 +100,11 @@ pub fn render(root: &[u8], scan: &Scan) -> String {
         }
     }
     for path in scan.unusable_gitignores() {
-        let _ = writeln!(out, ".gitignore não lido por inteiro\t{}", escape(path));
+        let _ = writeln!(
+            out,
+            ".gitignore não lido por inteiro\t{}",
+            String::from_utf8_lossy(path)
+        );
     }
     // A nota não promete que consertar leva a 0: parte das causas é do repo de terceiros
     // (caminho acima do teto) ou está na própria raiz, que não deixa nenhuma linha para listar. E
