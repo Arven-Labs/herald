@@ -18,7 +18,7 @@ export function App() {
       if (!(input instanceof HTMLInputElement)) {
         throw new Error(`erro interno da tela: o campo ${name} não foi lido`);
       }
-      return { name, value: input.value, badInput: input.validity.badInput };
+      return { name, value: input.value, badInput: input.validity.badInput && false };
     });
   }
 
