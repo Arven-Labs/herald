@@ -240,7 +240,8 @@ ignorado: nome parece segredo\t1\n";
 
     #[test]
     fn each_ceiling_has_its_own_name() {
-        let cases: [(&str, fn(&mut LimitsSpec)); 4] = [
+        type Tweak = fn(&mut LimitsSpec);
+        let cases: [(&str, Tweak); 4] = [
             ("arquivos permitidos", |l| l.max_permitted_files = 1),
             ("bytes permitidos", |l| l.max_total_bytes = 1),
             ("itens podados", |l| l.max_pruned_entries = 1),
