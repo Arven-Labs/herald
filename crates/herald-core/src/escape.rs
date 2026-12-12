@@ -90,7 +90,7 @@ pub fn escape(bytes: &[u8]) -> String {
             }
         }
         for b in chunk.invalid() {
-            let _ = write!(out, "\\x{b:02x}");
+            let _ = write!(out, "\\x{b:02X}");
         }
     }
     out
