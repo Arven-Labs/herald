@@ -189,7 +189,9 @@ fn limits_input_fields() -> Vec<String> {
         .expect("`LimitsInput` em src/lib.rs");
     let body = &lib[start..];
     let body = &body[..body.find("\n}").expect("fim da struct")];
+    // A 1ª linha é o próprio `pub struct LimitsInput {`: os campos vêm depois dela.
     body.lines()
+        .skip(1)
         .map(str::trim)
         .filter_map(|line| line.strip_prefix("pub "))
         .filter_map(|rest| rest.split(':').next())
