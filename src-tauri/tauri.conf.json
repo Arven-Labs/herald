@@ -4,10 +4,12 @@
   "version": "0.0.0",
   "identifier": "dev.arvenlabs.herald",
   "build": {
-    "frontendDist": "./ui"
+    "frontendDist": "../app/dist",
+    "devUrl": "http://localhost:1440",
+    "beforeDevCommand": "npm run dev --prefix ../app",
+    "beforeBuildCommand": "npm run build --prefix ../app"
   },
   "app": {
-    "withGlobalTauri": true,
     "windows": [
       {
         "label": "main",

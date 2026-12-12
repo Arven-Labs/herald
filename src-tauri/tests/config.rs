@@ -1,8 +1,11 @@
 //! Contrato de segurança da webview (ADR 0005, T8): CSP, capabilities, comandos registrados e a
-//! página. Todos leem os ARQUIVOS REAIS do crate (`tauri.conf.json`, `capabilities/`, `ui/`,
-//! `src/lib.rs`): um teste que só casasse numa fixture passaria sobre qualquer configuração. Os
-//! valores da CSP vêm da regra de T8 e do `tauri.conf.json` do truthid; **só a janela real no PC do
-//! dono prova que o IPC funciona com eles** (o CI não abre a janela).
+//! página. Todos leem os ARQUIVOS REAIS (`tauri.conf.json`, `capabilities/`, `build.rs`, `src/lib.rs`,
+//! e do front `../app/index.html`, `../app/src/limits.ts` e `../app/vite.config.ts`): um teste que só
+//! casasse numa fixture passaria sobre
+//! qualquer configuração. As APIs proibidas no código do front ficam em `app/src/sources.test.ts`. Os
+//! valores da CSP vêm da regra de T8 e do `tauri.conf.json` do truthid. **Em `cargo tauri dev` a CSP
+//! NÃO vale** (a janela abre o servidor do Vite, e o cabeçalho só sai do protocolo `tauri://`), e o CI
+//! nunca embute o `dist`: a CSP de produção só se prova num build com `custom-protocol` (P-12).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,38 +39,6 @@ fn csp_directives() -> Vec<String> {
         .collect();
     parts.sort();
     parts
-}
-
-/// APIs que montam HTML ou código a partir de texto, e caminhos que dariam à página o diálogo ou o
-/// disco. Devolve as que aparecem em `src`.
-fn forbidden_apis(src: &str) -> Vec<&'static str> {
-    const FORBIDDEN: [&str; 20] = [
-        "innerHTML",
-        "outerHTML",
-        "insertAdjacentHTML",
-        "createContextualFragment",
-        "DOMParser",
-        "srcdoc",
-        "javascript:",
-        "document.write",
-        "eval(",
-        "new Function",
-        "http://",
-        "https://",
-        "plugin:dialog",
-        "plugin:fs",
-        "plugin:shell",
-        "plugin:opener",
-        "__TAURI__.dialog",
-        "__TAURI__.fs",
-        "__TAURI__.shell",
-        "__TAURI__.opener",
-    ];
-    FORBIDDEN
-        .iter()
-        .copied()
-        .filter(|f| src.contains(f))
-        .collect()
 }
 
 /// Quantos `<script>` de `src` não têm o atributo `src=`: script inline pediria `unsafe-inline` na CSP.
@@ -187,19 +158,6 @@ fn there_is_one_window_and_it_is_the_one_the_capability_names() {
 }
 
 #[test]
-fn the_page_wires_the_command_and_shows_text_only() {
-    let html = read("ui/index.html");
-    let js = read("ui/main.js");
-    assert!(html.contains(r#"<script src="main.js">"#), "{html}");
-    assert!(html.contains("<pre"), "sem o <pre> do resultado: {html}");
-    assert!(js.contains("import_folder"), "{js}");
-    // A atribuição, não a palavra: o comentário do arquivo também a cita.
-    assert!(js.contains("result.textContent = "), "{js}");
-    // O JS não roda no CI (sem node na 2a): a validação do valor digitado só é conferida por texto.
-    assert!(js.contains("Number.isSafeInteger"), "{js}");
-}
-
-#[test]
 fn the_tauri_config_has_no_other_way_to_loosen_the_security_section() {
     let conf = conf();
     let security = conf["app"]["security"].as_object().expect("`app.security`");
@@ -225,26 +183,62 @@ fn the_tauri_config_has_no_other_way_to_loosen_the_security_section() {
     );
 }
 
-#[test]
-fn the_screen_offers_exactly_the_twelve_limits_the_command_accepts() {
-    let js = read("ui/main.js");
-    let start = js
-        .find("const FIELDS = [")
-        .expect("lista FIELDS no main.js");
-    let rest = &js[start..];
-    let list = &rest[..rest.find("];").expect("fim da lista")];
+/// Os campos que `LimitsInput` aceita, lidos do PRÓPRIO serde: com `deny_unknown_fields`, um campo
+/// desconhecido devolve "unknown field `x`, expected one of `a`, `b`, ...". Isso cobre `rename`,
+/// visibilidade e atributos, que um recorte de texto do `lib.rs` não veria. Limites (por leitura do
+/// `serde_derive` 1.0.230, não compilado): `#[serde(alias)]` entra como um nome a mais (o teste cai
+/// pelo tamanho) e `flatten` some com a lista (cai pelo `panic` abaixo).
+fn limits_input_fields() -> Vec<String> {
+    let err = serde_json::from_value::<LimitsInput>(serde_json::json!({ "__unknown": 1 }))
+        .expect_err("`deny_unknown_fields` precisa recusar um campo desconhecido")
+        .to_string();
+    let list = err.split("expected one of").nth(1).unwrap_or_else(|| {
+        panic!("o erro do serde mudou de formato (ou `LimitsInput` ganhou `flatten`): {err}")
+    });
+    list.split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+/// Os nomes da lista `FIELDS` de `app/src/limits.ts`, na ordem em que estão escritos.
+fn front_fields() -> Vec<String> {
+    let ts = read("../app/src/limits.ts");
+    let start = ts
+        .find("export const FIELDS")
+        .expect("`FIELDS` em app/src/limits.ts");
+    let rest = &ts[start..];
+    let rest = &rest[rest.find("= [").expect("abre a lista") + 2..];
+    let list = &rest[..rest.find(']').expect("fecha a lista")];
     // Os nomes são os trechos entre aspas (índices ímpares ao cortar por `"`).
-    let names: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
-    let mut sorted = names.clone();
-    sorted.sort_unstable();
-    sorted.dedup();
-    assert_eq!(names.len(), 12, "{names:?}");
-    assert_eq!(sorted.len(), 12, "nome repetido: {names:?}");
-    let refused: Vec<&&str> = names
+    list.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn the_screen_offers_exactly_the_limits_the_command_accepts() {
+    // Conjunto exato nos dois sentidos: um campo renomeado OU acrescentado no Rust sem a tela (ou o
+    // contrário) derruba este teste, em vez de só aparecer quando alguém preenche o campo.
+    let rust = limits_input_fields();
+    let front = front_fields();
+    assert_eq!(rust.len(), 12, "{rust:?}");
+    let mut rust_sorted = rust.clone();
+    rust_sorted.sort_unstable();
+    let mut front_sorted = front.clone();
+    front_sorted.sort_unstable();
+    assert_eq!(front_sorted, rust_sorted, "tela: {front:?}, Rust: {rust:?}");
+    let mut deduped = front_sorted.clone();
+    deduped.dedup();
+    assert_eq!(deduped.len(), 12, "nome repetido: {front:?}");
+    let refused: Vec<&String> = front
         .iter()
         .filter(|name| {
             let mut one = serde_json::Map::new();
-            one.insert((***name).to_string(), Value::from(5));
+            one.insert((*name).clone(), Value::from(5));
             serde_json::from_value::<LimitsInput>(Value::Object(one)).is_err()
         })
         .collect();
@@ -255,34 +249,63 @@ fn the_screen_offers_exactly_the_twelve_limits_the_command_accepts() {
 }
 
 #[test]
-fn the_real_page_uses_no_html_building_api_remote_url_or_plugin_path() {
-    let mut wrong = Vec::new();
-    for rel in ["ui/index.html", "ui/main.js"] {
-        let src = read(rel);
-        let found = forbidden_apis(&src);
-        if !found.is_empty() {
-            wrong.push(format!("{rel}: {found:?}"));
-        }
-        if inline_scripts(&src) > 0 {
-            wrong.push(format!("{rel}: <script> inline"));
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
+fn the_global_tauri_object_is_not_exposed_to_the_page() {
+    // O front importa `@tauri-apps/api/core`, então o objeto global `window.__TAURI__` não faz falta
+    // e sai da página. Limite dito: o `@tauri-apps/api` chama `window.__TAURI_INTERNALS__`, que o
+    // Tauri injeta sempre; o controle real do que a página alcança é o ACL (`tests/acl.rs`).
+    let conf = conf();
+    let value = &conf["app"]["withGlobalTauri"];
+    assert!(
+        value.is_null() || *value == Value::Bool(false),
+        "`app.withGlobalTauri` = {value}"
+    );
 }
 
 #[test]
-fn the_forbidden_api_check_does_match_a_sample_that_uses_them() {
-    // Controle positivo: sem ele, o teste da página real passaria com um padrão que nunca casa.
-    assert_eq!(forbidden_apis("el.innerHTML = texto;"), ["innerHTML"]);
-    assert_eq!(
-        forbidden_apis("fetch('https://x'); window.__TAURI__.dialog.open()"),
-        ["https://", "__TAURI__.dialog"]
+fn the_page_comes_from_the_local_build_or_the_loopback_dev_server_only() {
+    // O Tauri trata como "local" (com o IPC liberado pela capability) a origem do `devUrl` e um
+    // `frontendDist` em forma de URL: um host remoto em qualquer dos dois daria o IPC a uma página
+    // remota. Os dois ficam presos: pasta relativa e servidor de dev no loopback.
+    let conf = conf();
+    let dist = conf["build"]["frontendDist"]
+        .as_str()
+        .expect("frontendDist");
+    assert!(
+        dist.starts_with("../") && !dist.contains("://"),
+        "`build.frontendDist` precisa ser uma pasta, não uma URL: {dist}"
     );
-    assert!(forbidden_apis("pre.textContent = reply.text;").is_empty());
-    assert_eq!(
-        forbidden_apis("new DOMParser(); x.srcdoc = y; javascript:void(0)"),
-        ["DOMParser", "srcdoc", "javascript:"]
+    let dev = conf["build"]["devUrl"].as_str().expect("devUrl");
+    let port = dev
+        .strip_prefix("http://localhost:")
+        .unwrap_or_else(|| panic!("`build.devUrl` precisa ser http://localhost:<porta>: {dev}"));
+    assert!(
+        !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()),
+        "porta do `build.devUrl`: {dev}"
     );
+    // A mesma porta que o Vite escuta, lida DENTRO do bloco `server: { ... }` (um `port:` de `hmr` ou
+    // de `preview` não conta), com `strictPort` (ocupada, ele não sobe em outra).
+    let vite = read("../app/vite.config.ts");
+    let server = vite
+        .split("server: {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("bloco `server: { ... }` em vite.config.ts");
+    assert!(
+        server.contains(&format!("port: {port},")) && server.contains("strictPort: true"),
+        "o `devUrl` ({dev}) e o `server.port` do vite.config.ts precisam ser a mesma porta: {server}"
+    );
+    // Porta própria: 1420 e 1421 são do nodus e do warden, 1425 e 1426 do truthid, 1430 do anchor.
+    assert!(
+        !["1420", "1421", "1425", "1426", "1430"].contains(&port),
+        "porta já usada por outro projeto do workspace: {port}"
+    );
+}
+
+#[test]
+fn the_real_page_has_no_inline_script() {
+    // Script inline pediria `unsafe-inline` na CSP. As APIs proibidas do código do front são
+    // conferidas por `app/src/sources.test.ts`, que lê os arquivos reais do front.
+    assert_eq!(inline_scripts(&read("../app/index.html")), 0);
 }
 
 #[test]

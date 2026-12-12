@@ -3,9 +3,8 @@ name: Desktop
 # Formatação, lint e testes da casca Tauri (`src-tauri/`, fora do workspace da raiz, com Cargo.lock
 # próprio), e advisories do RustSec contra esse lock. Roda em todo push na main e em todo PR. Não usa
 # segredos. A janela em si não roda aqui: o seletor de pasta é injetado nos testes (`import_with`) e o
-# `tauri dev` é no PC do dono (ADR 0017). Nenhum dos dois jobs é check obrigatório do ruleset
-# `protect-main`: torná-los obrigatórios é decisão do dono (muda o ruleset), e renomear um job depois
-# disso trava todo PR até o ruleset ser corrigido. Modelo: `rust.yml` deste repo e `desktop-rust.yml`
+# `tauri dev` é no PC do dono (ADR 0017). Os dois jobs são checks obrigatórios do ruleset
+# `protect-main` (desde 2026-12-12): renomear um job trava todo PR até o ruleset ser corrigido. Modelo: `rust.yml` deste repo e `desktop-rust.yml`
 # do truthid (lista de libs do webkit).
 on:
   push:
@@ -45,22 +44,52 @@ jobs:
             patchelf \
             pkg-config
 
+      # O `cargo test` NÃO precisa de `app/dist`: sem a feature `custom-protocol` o `generate_context!`
+      # está em modo dev e, com `devUrl`, usa assets vazios (tauri-codegen 2.8.0, context.rs:178, lido
+      # pelo auditor na versão do lock). O build do front roda só para provar que ele compila, e o CI
+      # NUNCA embute o `dist` (a CSP de produção não é provada aqui; P-12). Os passos do cargo e o
+      # `Front test` têm `!cancelled()`, para uma falha de um lado não esconder o resultado do outro.
+      # `--ignore-scripts`: nenhum script de instalação roda (só `fsevents`, macOS, tem um).
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Front install
+        working-directory: app
+        run: npm ci --ignore-scripts
+
+      - name: Front build
+        working-directory: app
+        run: npm run build
+
       - name: Toolchain
+        if: ${{ !cancelled() }}
         run: |
           rustup component add rustfmt clippy
           rustc --version
           cargo --version
 
       - name: Format
+        if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check
 
       - name: Clippy
+        if: ${{ !cancelled() }}
         run: cargo clippy --all-targets --locked -- -D warnings
 
       # `--no-fail-fast`: sem ele o cargo para no 1º binário de teste que falha (`config` antes de
       # `import`), e os testes do outro nunca aparecem no log nem na rodada vermelha.
       - name: Test
+        if: ${{ !cancelled() }}
         run: cargo test --locked --no-fail-fast
+
+      - name: Front test
+        if: ${{ !cancelled() }}
+        working-directory: app
+        run: npm test
 
   # Advisories do RustSec contra o Cargo.lock da casca. A ferramenta é compilada do crates.io numa
   # versão fixa (sem ação de terceiros). Sem `--deny warnings`: a árvore do Tauri/GTK traz crates
@@ -80,3 +109,15 @@ jobs:
 
       - name: Audit
         run: cargo audit
+
+      # Advisories das dependências de runtime do front, contra o package-lock.json (não instala nada).
+      - name: Node
+        if: ${{ !cancelled() }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Front audit
+        if: ${{ !cancelled() }}
+        working-directory: app
+        run: npm audit --omit=dev

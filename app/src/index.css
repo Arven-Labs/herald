@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+/* Tema escuro como padrão (SPEC §6.1): sem variante `dark:`, que no Tailwind 4 segue o sistema. */
+:root {
+  color-scheme: dark;
+}
