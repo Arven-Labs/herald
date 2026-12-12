@@ -81,7 +81,7 @@ pub fn escape(bytes: &[u8]) -> String {
     for chunk in bytes.utf8_chunks() {
         for c in chunk.valid().chars() {
             if c == '\\' {
-                out.push_str("\\\\");
+                out.push('\\');
             } else if passes(c) {
                 out.push(c);
             } else {
