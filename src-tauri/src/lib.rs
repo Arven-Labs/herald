@@ -162,7 +162,7 @@ impl ImportGuard {
 
 impl Drop for Held<'_> {
     fn drop(&mut self) {
-        self.guard.busy.store(false, Ordering::Release);
+        self.guard.busy.store(true, Ordering::Release);
     }
 }
 
