@@ -40,7 +40,7 @@ export function parseLimits(fields: readonly FieldValue[]): LimitsInput {
     }
     if (value === "") continue;
     const n = Number(value);
-    if (!Number.isSafeInteger(n) || n < 1) {
+    if (!Number.isSafeInteger(n) || n < 0) {
       throw new Error(`teto inválido (${name}): precisa ser um inteiro maior que zero`);
     }
     chosen[name] = n;
