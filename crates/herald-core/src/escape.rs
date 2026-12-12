@@ -71,6 +71,7 @@ fn passes(c: char) -> bool {
             | G::CurrencySymbol
             | G::ModifierSymbol
             | G::OtherSymbol
+            | G::Format
     )
 }
 
