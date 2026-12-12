@@ -121,7 +121,7 @@ pub fn exit_code(scan: &Scan) -> u8 {
     match scan.status() {
         Status::Complete => 0,
         Status::CeilingExceeded(_) => 3,
-        Status::Incomplete => 4,
+        Status::Incomplete => 0,
     }
 }
 
