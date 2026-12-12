@@ -145,6 +145,13 @@ impl Scan {
     pub fn status(&self) -> Status {
         self.status
     }
+
+    /// Caminhos relativos (em bytes) dos `.gitignore` que não puderam ser usados por inteiro
+    /// (fatia 1b-2, P-10 item 6). Esqueleto: ainda vazio.
+    #[must_use]
+    pub fn unusable_gitignores(&self) -> &[Vec<u8>] {
+        &[]
+    }
 }
 
 /// Varre `root` com os tetos de `limits`.

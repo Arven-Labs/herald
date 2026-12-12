@@ -11,8 +11,10 @@ compile_error!(
 );
 
 pub mod allow;
+pub mod escape;
 mod gitignore;
 pub mod limits;
+pub mod render;
 pub mod scan;
 pub mod secrets;
 
