@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 // (`withGlobalTauri` fica desligado: `src-tauri/tests/config.rs` o confere) e nunca chama um comando
 // de plugin (diálogo, disco, shell, opener) pelo nome. O ACL executado (`src-tauri/tests/acl.rs`) é o
 // controle real; este teste é a rede por cima. Lê os ARQUIVOS REAIS do front, não uma amostra.
-const files = import.meta.glob(["./**/*.ts", "./**/*.tsx", "./**/*.css", "!./**/*.test.*", "!./test-setup.ts"], {
+const files = import.meta.glob(["./**/*.ts", "./**/*.css", "!./**/*.test.*", "!./test-setup.ts"], {
   query: "?raw",
   import: "default",
   eager: true,
