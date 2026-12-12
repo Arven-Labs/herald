@@ -17,6 +17,10 @@ workspace = true
 # 2026-12-09 (project/SESSIONS.md, Sessão 5); custo medido na Sessão 7.
 ignore = "=0.4.35"
 
+# Categoria Unicode de cada caractere, para o escape da saída (escape.rs). Apache-2.0, Unicode
+# 16.0.0, sem dependências. Aprovada pelo dono em 2026-12-09 (project/SESSIONS.md, Sessão 5).
+unicode-general-category = "=1.1.0"
+
 # Abertura sem seguir link (`openat` com `O_NOFOLLOW`) e leitura de pasta, sem `unsafe` nosso. Mesma
 # versão e features do arca (`dirfd.rs`); aprovada pelo dono em 2026-12-09 (project/SESSIONS.md, Sessão 5).
 # Só Unix: o herald-core recusa compilar fora dele (lib.rs).

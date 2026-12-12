@@ -1,8 +1,8 @@
 //! A varredura (ADR 0006, fatia 1a): percorre uma pasta **sem seguir link, sem executar nada e sem
 //! rodar `git`**, e devolve, para cada arquivo, se ele é `Allowed` (pode ir ao prompt) ou
-//! `Ignored(motivo)`. O texto mostrado ao usuário e o escape são da fatia 1b.
+//! `Ignored(motivo)`. O texto mostrado ao usuário e o escape moram em `render` e `escape`.
 //!
-//! Contrato de saída (a CLI da 1b o traduz em código de saída):
+//! Contrato de saída (`render::exit_code` o traduz em código de saída; 2 é da CLI):
 //! - `Err(InvalidRoot)`: a raiz não existe ou não é pasta (código 2);
 //! - `Status::CeilingExceeded`: um teto de aborto foi passado e **não há lista parcial** (código 3);
 //! - `Status::Incomplete`: algo não pôde ser lido ou passou do teto do caminho; a lista sai, e o
@@ -124,6 +124,7 @@ impl Entry {
 pub struct Scan {
     entries: Vec<Entry>,
     status: Status,
+    unusable_gitignores: Vec<Vec<u8>>,
 }
 
 impl Scan {
@@ -144,6 +145,14 @@ impl Scan {
     #[must_use]
     pub fn status(&self) -> Status {
         self.status
+    }
+
+    /// Caminhos relativos (em bytes) dos `.gitignore` que não puderam ser usados por inteiro
+    /// (fatia 1b-2, P-10 item 6), em ordem de bytes. Um `.gitignore` que levou a varredura ao teto
+    /// (código 3) não aparece: nesse caso não há lista nenhuma.
+    #[must_use]
+    pub fn unusable_gitignores(&self) -> &[Vec<u8>] {
+        &self.unusable_gitignores
     }
 }
 
@@ -176,6 +185,7 @@ pub(crate) fn scan_with_hook(
         permitted: 0,
         total_bytes: 0,
         incomplete: false,
+        unusable_gitignores: Vec::new(),
         root_dev: dev_of(&root_stat),
         gitignores: Vec::new(),
         gitignore_bytes: 0,
@@ -186,9 +196,11 @@ pub(crate) fn scan_with_hook(
         return Ok(Scan {
             entries: Vec::new(),
             status: Status::CeilingExceeded(ceiling),
+            unusable_gitignores: Vec::new(),
         });
     }
     ctx.entries.sort_by(|a, b| Ord::cmp(&a.path, &b.path));
+    ctx.unusable_gitignores.sort();
     let status = if ctx.incomplete {
         Status::Incomplete
     } else {
@@ -197,6 +209,7 @@ pub(crate) fn scan_with_hook(
     Ok(Scan {
         entries: ctx.entries,
         status,
+        unusable_gitignores: ctx.unusable_gitignores,
     })
 }
 
@@ -235,6 +248,8 @@ struct Ctx<'a> {
     permitted: usize,
     total_bytes: u64,
     incomplete: bool,
+    /// Caminhos relativos dos `.gitignore` que não puderam ser usados por inteiro.
+    unusable_gitignores: Vec<Vec<u8>>,
     root_dev: u64,
     /// Os `.gitignore` das pastas do caminho até a pasta atual, da raiz para baixo.
     gitignores: Vec<Gitignore>,
@@ -391,6 +406,14 @@ fn is_pruned(name: &[u8]) -> bool {
 fn walk(ctx: &mut Ctx<'_>, dir: &OwnedFd, rel: &[u8], depth: usize) -> Result<(), Ceiling> {
     let loaded = gitignore::read(dir, rel, ctx.limits, ctx.gitignore_bytes)?;
     ctx.incomplete |= loaded.incomplete;
+    if loaded.incomplete {
+        let mut path = rel.to_vec();
+        if !path.is_empty() {
+            path.push(b'/');
+        }
+        path.extend_from_slice(b".gitignore");
+        ctx.unusable_gitignores.push(path);
+    }
     ctx.gitignore_bytes = ctx.gitignore_bytes.saturating_add(loaded.bytes);
     let globs = loaded
         .layer

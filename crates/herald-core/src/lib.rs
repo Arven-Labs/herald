@@ -1,9 +1,10 @@
-//! Núcleo do herald (ADR 0006, fatia 1a: o que entra na listagem).
+//! Núcleo do herald (ADR 0006, fatia 1: o que entra na listagem e como ela é escrita).
 //!
 //! É biblioteca e não conhece a CLI nem o Tauri: os dois são clientes dela (ADR 0004). Aqui mora a
 //! fronteira de confiança nº 1 da ADR 0005: uma pasta de terceiros é lida **sem seguir link, sem
 //! executar nada e sem confiar no nome**, e só o que a lista de permissão deixa passar chega à
-//! listagem do prompt. O que aparece **para o usuário** e como é escrito (escape) é a fatia 1b.
+//! listagem do prompt. O que aparece **para o usuário** (`render`) e como é escrito (`escape`)
+//! também mora aqui, para os testes não dependerem de um processo.
 
 #[cfg(not(unix))]
 compile_error!(
@@ -11,8 +12,10 @@ compile_error!(
 );
 
 pub mod allow;
+pub mod escape;
 mod gitignore;
 pub mod limits;
+pub mod render;
 pub mod scan;
 pub mod secrets;
 
