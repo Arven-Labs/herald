@@ -49,6 +49,7 @@ pub struct LimitsInput {
     pub max_gitignore_total_bytes: Option<u64>,
     pub max_gitignore_globs: Option<u64>,
     pub max_gitignore_work: Option<u64>,
+    pub max_extra: Option<u64>,
 }
 
 /// Um valor que não cabe em `usize` (só em 32 bits) vira `usize::MAX`, que `Limits::new` recusa como

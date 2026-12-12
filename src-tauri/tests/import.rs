@@ -449,6 +449,7 @@ fn each_limit_field_replaces_only_its_own_field_of_the_core() {
         max_gitignore_total_bytes: _,
         max_gitignore_globs: _,
         max_gitignore_work: _,
+        max_extra: _,
     } = LimitsInput::default();
     let mut wrong = Vec::new();
     for field in 0..12_u64 {
