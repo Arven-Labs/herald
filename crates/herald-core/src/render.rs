@@ -16,3 +16,271 @@ pub fn render(_root: &[u8], _scan: &Scan) -> String {
 pub fn exit_code(_scan: &Scan) -> u8 {
     255
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::limits::{Limits, LimitsSpec};
+    use crate::scan::scan;
+    use crate::testutil::Tree;
+
+    const SAFE_NOTE: &str = "completa (não quer dizer seguro para enviar)";
+    const INCOMPLETE_NOTE: &str =
+        "incompleta (algo não pôde ser lido por inteiro; corrija o que está listado e rode de novo)";
+
+    fn run(tree: &Tree) -> Scan {
+        scan(tree.root(), &Limits::default()).expect("a raiz é válida")
+    }
+
+    fn limits(f: impl FnOnce(&mut LimitsSpec)) -> Limits {
+        let mut spec = LimitsSpec::default();
+        f(&mut spec);
+        Limits::new(spec).expect("tetos válidos no teste")
+    }
+
+    fn section<'a>(text: &'a str, title: &str) -> Vec<&'a str> {
+        let mut lines = text.lines().skip_while(|l| *l != title).skip(1);
+        let mut out = Vec::new();
+        for l in lines.by_ref() {
+            if l.starts_with("== ") {
+                break;
+            }
+            out.push(l);
+        }
+        out
+    }
+
+    #[test]
+    fn a_normal_tree_prints_header_user_list_prompt_list_and_summary() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/guide.md", b"abc");
+        t.write("docs/credentials.txt", b"k=v");
+        t.write("src/main.rs", b"fn main(){}");
+        let text = render(b"/home/u/proj", &run(&t));
+        let want = "raiz: /home/u/proj\n\
+== usuário ==\n\
+README.md\tpermitido\t5\n\
+docs/credentials.txt\tignorado: nome parece segredo\t3\n\
+docs/guide.md\tpermitido\t3\n\
+src/main.rs\tignorado: fora da lista\t11\n\
+== prompt ==\n\
+README.md\t5\n\
+docs/guide.md\t3\n\
+== resumo ==\n\
+permitido\t2\n\
+ignorado: fora da lista\t1\n\
+ignorado: nome parece segredo\t1\n";
+        assert_eq!(text, format!("{want}varredura\t{SAFE_NOTE}\n"));
+    }
+
+    #[test]
+    fn an_empty_tree_still_prints_every_section_and_the_summary() {
+        let t = Tree::new();
+        let text = render(b"/r", &run(&t));
+        assert_eq!(
+            text,
+            format!(
+                "raiz: /r\n== usuário ==\n== prompt ==\n== resumo ==\npermitido\t0\nvarredura\t{SAFE_NOTE}\n"
+            )
+        );
+    }
+
+    #[test]
+    fn every_reason_has_its_own_text_in_the_user_list_and_the_summary() {
+        let t = Tree::new();
+        t.write("README.md", b"x");
+        t.write("docs/credentials.txt", b"x");
+        t.write("docs/nul.md", b"a\0b");
+        t.write("docs/big.md", &vec![b'a'; 70_000]);
+        t.write("node_modules/x.md", b"x");
+        t.write("docs/skip/a.md", b"x");
+        t.write(".gitignore", b"docs/skip/\n");
+        t.symlink(std::path::Path::new("README.md"), "docs/link.md");
+        t.fifo("docs/pipe.md");
+        t.write("docs/other.rs", b"x");
+        let text = render(b"/r", &run(&t));
+        let user = section(&text, "== usuário ==");
+        let find = |path: &str| -> String {
+            user.iter()
+                .find(|l| l.starts_with(&format!("{path}\t")))
+                .map_or_else(|| format!("<ausente: {path}>"), |l| (*l).to_string())
+        };
+        let wrong: Vec<String> = [
+            (
+                "docs/credentials.txt",
+                "docs/credentials.txt\tignorado: nome parece segredo\t1",
+            ),
+            ("docs/nul.md", "docs/nul.md\tignorado: não é texto\t3"),
+            ("docs/big.md", "docs/big.md\tignorado: acima do teto\t70000"),
+            ("node_modules", "node_modules\tignorado: podada\t0"),
+            ("docs/skip", "docs/skip\tignorado: gitignore\t0"),
+            ("docs/link.md", "docs/link.md\tignorado: symlink\t0"),
+            (
+                "docs/pipe.md",
+                "docs/pipe.md\tignorado: arquivo especial\t0",
+            ),
+            ("docs/other.rs", "docs/other.rs\tignorado: fora da lista\t1"),
+        ]
+        .iter()
+        .filter(|(path, want)| find(path) != *want)
+        .map(|(path, want)| format!("{path}: saiu {:?}, esperado {want:?}", find(path)))
+        .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}\n{text}");
+        let summary = section(&text, "== resumo ==");
+        for line in [
+            "ignorado: nome parece segredo\t1",
+            "ignorado: não é texto\t1",
+            "ignorado: acima do teto\t1",
+            "ignorado: podada\t1",
+            "ignorado: gitignore\t1",
+            "ignorado: symlink\t1",
+            "ignorado: arquivo especial\t1",
+            // `docs/other.rs` e o próprio `.gitignore`, que está fora da lista de permissão.
+            "ignorado: fora da lista\t2",
+        ] {
+            assert!(summary.contains(&line), "resumo sem {line:?}: {summary:?}");
+        }
+    }
+
+    #[test]
+    fn hostile_names_never_add_lines_or_fields() {
+        let t = Tree::new();
+        t.write("README.md", b"x");
+        t.write("docs/a\x1b[2J.md", b"x");
+        t.write("docs/a\nb.md", b"x");
+        t.write("docs/a\t5\tpermitido.md", b"x");
+        t.write("docs/a.md 5 ignorado.md", b"x");
+        let text = render(b"/r", &run(&t));
+        let user = section(&text, "== usuário ==");
+        let prompt = section(&text, "== prompt ==");
+        assert_eq!(user.len(), 5, "{text}");
+        assert_eq!(prompt.len(), 5, "{text}");
+        for l in &user {
+            assert_eq!(l.split('\t').count(), 3, "campos em {l:?}");
+        }
+        for l in &prompt {
+            assert_eq!(l.split('\t').count(), 2, "campos em {l:?}");
+        }
+        assert!(
+            user.contains(&"docs/a\\u{1b}[2J.md\tpermitido\t1"),
+            "{user:?}"
+        );
+        assert!(user.contains(&"docs/a\\u{a}b.md\tpermitido\t1"), "{user:?}");
+        assert!(
+            user.contains(&"docs/a\\u{9}5\\u{9}permitido.md\tpermitido\t1"),
+            "{user:?}"
+        );
+        assert!(
+            !text
+                .chars()
+                .any(|c| c != '\n' && c != '\t' && c.is_control()),
+            "controle cru na saída: {text:?}"
+        );
+    }
+
+    #[test]
+    fn the_header_shows_the_resolved_root_escaped() {
+        let t = Tree::new();
+        let text = render(b"/tmp/\x1b[31mx\xff", &run(&t));
+        assert_eq!(text.lines().next(), Some("raiz: /tmp/\\u{1b}[31mx\\xff"));
+    }
+
+    #[test]
+    fn an_unusable_gitignore_is_named_by_its_escaped_path_and_the_scan_is_incomplete() {
+        let t = Tree::new();
+        t.write("README.md", b"x");
+        t.symlink(std::path::Path::new("README.md"), ".gitignore");
+        t.write("sub\x1b/docs/a.md", b"x");
+        t.symlink(
+            std::path::Path::new("../../README.md"),
+            "sub\x1b/.gitignore",
+        );
+        let text = render(b"/r", &run(&t));
+        let summary = section(&text, "== resumo ==");
+        assert!(
+            summary.contains(&".gitignore inutilizável\t.gitignore"),
+            "{summary:?}"
+        );
+        assert!(
+            summary.contains(&".gitignore inutilizável\tsub\\u{1b}/.gitignore"),
+            "{summary:?}"
+        );
+        assert_eq!(
+            summary.last(),
+            Some(&format!("varredura\t{INCOMPLETE_NOTE}").as_str())
+        );
+    }
+
+    #[test]
+    fn a_usable_gitignore_is_not_reported() {
+        let t = Tree::new();
+        t.write("README.md", b"x");
+        t.write(".gitignore", b"*.log\n");
+        let text = render(b"/r", &run(&t));
+        assert!(!text.contains("inutilizável"), "{text}");
+        assert!(
+            text.ends_with(&format!("varredura\t{SAFE_NOTE}\n")),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_ceiling_prints_the_header_and_the_ceiling_but_no_list() {
+        let t = Tree::new();
+        t.write("README.md", b"x");
+        t.write("docs/a.md", b"x");
+        let s = scan(t.root(), &limits(|l| l.max_entries = 1)).expect("raiz");
+        let text = render(b"/r", &s);
+        assert_eq!(
+            text,
+            "raiz: /r\n== resumo ==\nvarredura\tteto excedido: entradas\n"
+        );
+    }
+
+    #[test]
+    fn each_ceiling_has_its_own_name() {
+        let cases: [(&str, fn(&mut LimitsSpec)); 4] = [
+            ("arquivos permitidos", |l| l.max_permitted_files = 1),
+            ("bytes permitidos", |l| l.max_total_bytes = 1),
+            ("itens podados", |l| l.max_pruned_entries = 1),
+            ("bytes de .gitignore", |l| l.max_gitignore_total_bytes = 1),
+        ];
+        let mut wrong = Vec::new();
+        for (name, tweak) in cases {
+            let t = Tree::new();
+            t.write("README.md", b"xx");
+            t.write("docs/a.md", b"xx");
+            t.write("node_modules/x.md", b"x");
+            t.write("target/x.md", b"x");
+            t.write(".gitignore", b"*.log\n");
+            let s = scan(t.root(), &limits(tweak)).expect("raiz");
+            let text = render(b"/r", &s);
+            if !text.ends_with(&format!("varredura\tteto excedido: {name}\n")) {
+                wrong.push(format!("{name}: saiu {text:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn exit_code_is_0_for_complete_4_for_incomplete_and_3_for_a_ceiling() {
+        let complete = Tree::new();
+        complete.write("README.md", b"x");
+        let incomplete = Tree::new();
+        incomplete.write("README.md", b"x");
+        incomplete.symlink(std::path::Path::new("README.md"), ".gitignore");
+        let capped = Tree::new();
+        capped.write("README.md", b"x");
+        capped.write("docs/a.md", b"x");
+        let capped_scan = scan(capped.root(), &limits(|l| l.max_entries = 1)).expect("raiz");
+        assert_eq!(
+            [
+                exit_code(&run(&complete)),
+                exit_code(&run(&incomplete)),
+                exit_code(&capped_scan)
+            ],
+            [0, 4, 3]
+        );
+    }
+}

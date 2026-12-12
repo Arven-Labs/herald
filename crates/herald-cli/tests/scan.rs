@@ -1,0 +1,213 @@
+//! `herald scan` por processo filho (ADR 0006, "Comando" e "Códigos de saída"): o código de saída,
+//! o que vai para stdout e o que vai para stderr são o contrato. Sem crate de fixture (a
+//! `tempfile` não foi aprovada): pasta temporária própria, apagada no fim.
+
+use std::ffi::OsStr;
+use std::fs;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Self {
+        loop {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos());
+            let p = std::env::temp_dir().join(format!(
+                "herald-cli-test-{}-{n}-{nanos:x}",
+                std::process::id()
+            ));
+            match fs::create_dir(&p) {
+                Ok(()) => return Self(p),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("criar a pasta do teste {}: {e}", p.display()),
+            }
+        }
+    }
+
+    fn write(&self, rel: &str, bytes: &[u8]) {
+        let p = self.0.join(rel);
+        fs::create_dir_all(p.parent().expect("pai")).expect("criar a pasta pai");
+        fs::write(p, bytes).expect("gravar");
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn herald(args: &[&OsStr]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_herald"))
+        .args(args)
+        .output()
+        .expect("rodar o herald")
+}
+
+fn scan(path: &Path) -> Output {
+    herald(&[OsStr::new("scan"), path.as_os_str()])
+}
+
+fn code(o: &Output) -> Option<i32> {
+    o.status.code()
+}
+
+fn stdout(o: &Output) -> String {
+    String::from_utf8(o.stdout.clone()).expect("stdout é UTF-8")
+}
+
+fn stderr(o: &Output) -> String {
+    String::from_utf8(o.stderr.clone()).expect("stderr é UTF-8")
+}
+
+#[test]
+fn a_complete_scan_exits_0_and_prints_the_resolved_root_and_the_lists() {
+    let d = Dir::new();
+    d.write("README.md", b"hello");
+    d.write("src/main.rs", b"fn main(){}");
+    let o = scan(&d.0);
+    let root = fs::canonicalize(&d.0).expect("canonicalizar");
+    assert_eq!(code(&o), Some(0), "stderr: {}", stderr(&o));
+    let out = stdout(&o);
+    assert_eq!(
+        out.lines().next(),
+        Some(format!("raiz: {}", root.display()).as_str())
+    );
+    assert!(out.contains("\nREADME.md\tpermitido\t5\n"), "{out}");
+    assert!(
+        out.contains("\nsrc/main.rs\tignorado: fora da lista\t11\n"),
+        "{out}"
+    );
+    assert!(out.contains("\n== prompt ==\nREADME.md\t5\n"), "{out}");
+    assert!(
+        out.ends_with("varredura\tcompleta (não quer dizer seguro para enviar)\n"),
+        "{out}"
+    );
+    assert_eq!(stderr(&o), "");
+}
+
+#[test]
+fn a_missing_root_and_a_file_as_root_exit_2_with_nothing_on_stdout() {
+    let d = Dir::new();
+    d.write("arquivo.md", b"x");
+    let missing = scan(&d.0.join("nao-existe"));
+    let file = scan(&d.0.join("arquivo.md"));
+    assert_eq!([code(&missing), code(&file)], [Some(2), Some(2)]);
+    assert_eq!(stdout(&missing), "");
+    assert_eq!(stdout(&file), "");
+    assert!(
+        stderr(&missing).contains("nao-existe"),
+        "{}",
+        stderr(&missing)
+    );
+    assert!(stderr(&file).contains("arquivo.md"), "{}", stderr(&file));
+}
+
+#[test]
+fn a_hostile_root_name_is_escaped_on_stderr_and_on_stdout() {
+    let bad = scan(Path::new(OsStr::from_bytes(b"/nao/existe/\x1b[31m\xff")));
+    assert_eq!(code(&bad), Some(2));
+    let err = stderr(&bad);
+    assert!(err.contains("/nao/existe/\\u{1b}[31m\\xff"), "{err:?}");
+    assert!(!err.contains('\u{1b}'), "ESC cru no stderr: {err:?}");
+
+    let d = Dir::new();
+    d.write("x\u{1b}[2J/README.md", b"x");
+    let o = scan(&d.0.join("x\u{1b}[2J"));
+    assert_eq!(code(&o), Some(0), "stderr: {}", stderr(&o));
+    let first = stdout(&o).lines().next().expect("cabeçalho").to_string();
+    assert!(first.ends_with("/x\\u{1b}[2J"), "{first:?}");
+    assert!(!stdout(&o).contains('\u{1b}'), "ESC cru no stdout");
+}
+
+#[test]
+fn a_symlink_root_with_or_without_a_trailing_slash_is_scanned_and_the_target_is_shown() {
+    let d = Dir::new();
+    d.write("real/README.md", b"x");
+    symlink(d.0.join("real"), d.0.join("link")).expect("symlink");
+    let target = fs::canonicalize(d.0.join("real")).expect("canonicalizar");
+    let want = format!("raiz: {}", target.display());
+    let plain = scan(&d.0.join("link"));
+    let slash = herald(&[
+        OsStr::new("scan"),
+        OsStr::new(&format!("{}/", d.0.join("link").display())),
+    ]);
+    assert_eq!([code(&plain), code(&slash)], [Some(0), Some(0)]);
+    assert_eq!(stdout(&plain).lines().next(), Some(want.as_str()));
+    assert_eq!(stdout(&slash).lines().next(), Some(want.as_str()));
+}
+
+#[test]
+fn an_unusable_gitignore_exits_4_and_is_named() {
+    let d = Dir::new();
+    d.write("README.md", b"x");
+    d.write("elsewhere", b"x\n");
+    d.write("sub/README.md", b"x");
+    symlink(d.0.join("elsewhere"), d.0.join("sub/.gitignore")).expect("symlink");
+    let o = scan(&d.0);
+    assert_eq!(code(&o), Some(4), "stderr: {}", stderr(&o));
+    let out = stdout(&o);
+    assert!(
+        out.contains("\n.gitignore inutilizável\tsub/.gitignore\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\nREADME.md\tpermitido\t1\n"),
+        "listagem presente: {out}"
+    );
+    assert!(
+        out.ends_with("corrija o que está listado e rode de novo)\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_ceiling_exits_3_with_no_list() {
+    let d = Dir::new();
+    d.write("README.md", b"x");
+    // 17 `.gitignore` de 65 KiB: cada um passa do teto por arquivo (64 KiB), e a soma passa de 1 MiB.
+    for i in 0..17 {
+        d.write(&format!("d{i}/.gitignore"), &vec![b'#'; 65 * 1024]);
+    }
+    let o = scan(&d.0);
+    assert_eq!(code(&o), Some(3), "stderr: {}", stderr(&o));
+    let out = stdout(&o);
+    assert!(
+        out.ends_with("== resumo ==\nvarredura\tteto excedido: bytes de .gitignore\n"),
+        "{out}"
+    );
+    assert!(!out.contains("== usuário =="), "lista parcial: {out}");
+    assert!(!out.contains("README.md"), "lista parcial: {out}");
+}
+
+#[test]
+fn wrong_usage_exits_64_with_the_usage_on_stderr_and_nothing_on_stdout() {
+    let d = Dir::new();
+    let cases: [&[&str]; 4] = [&[], &["scan"], &["scan", "a", "b"], &["analisar", "x"]];
+    let mut wrong = Vec::new();
+    for args in cases {
+        let os: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+        let o = herald(&os);
+        let ok = code(&o) == Some(64)
+            && stdout(&o).is_empty()
+            && stderr(&o).contains("uso: herald scan <pasta>");
+        if !ok {
+            wrong.push(format!(
+                "{args:?}: código {:?}, stderr {:?}",
+                code(&o),
+                stderr(&o)
+            ));
+        }
+    }
+    drop(d);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

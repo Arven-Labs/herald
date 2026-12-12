@@ -481,6 +481,50 @@ mod tests {
         assert_eq!(s.status(), Status::Incomplete);
     }
 
+    // ---- quais `.gitignore` ficaram inutilizáveis (fatia 1b-2, P-10 item 6)
+
+    #[test]
+    fn each_unusable_gitignore_is_named_by_its_path_in_byte_order() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("elsewhere/rules", b"x\n");
+        t.symlink(&t.path("elsewhere/rules"), ".gitignore");
+        t.fifo("sub/.gitignore");
+        t.write("a/b/.gitignore", b"0123456789\n");
+        t.write("c/.gitignore", b"\xff\n");
+        t.write("d/.gitignore", b"{a,b\n");
+        t.write("e/.gitignore", b"*.log\n");
+        t.write("f/x.md", b"x");
+        let s = run_with(t.root(), &limits(|l| l.max_gitignore_bytes = 10));
+        assert_readme_allowed(&s);
+        let names: Vec<String> = s
+            .unusable_gitignores()
+            .iter()
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ".gitignore",
+                "a/b/.gitignore",
+                "c/.gitignore",
+                "d/.gitignore",
+                "sub/.gitignore"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_usable_gitignore_is_not_listed_as_unusable() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write(".gitignore", b"*.log\n");
+        t.write("sub/.gitignore", b"# so um comentario\n");
+        let s = run(t.root());
+        assert_eq!(s.status(), Status::Complete, "premissa");
+        assert!(s.unusable_gitignores().is_empty());
+    }
+
     #[test]
     fn an_unreadable_gitignore_is_treated_as_absent_and_the_scan_is_incomplete() {
         let t = Tree::new();
