@@ -2,3 +2,6 @@
 /src-tauri/target
 # Esquemas e ACL que o `tauri-build` gera a cada compilação.
 /src-tauri/gen
+# Front: dependências e saída do `vite build` (o `desktop.yml` e o `tauri dev` a regeneram).
+/app/node_modules
+/app/dist

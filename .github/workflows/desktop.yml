@@ -3,9 +3,8 @@ name: Desktop
 # Formatação, lint e testes da casca Tauri (`src-tauri/`, fora do workspace da raiz, com Cargo.lock
 # próprio), e advisories do RustSec contra esse lock. Roda em todo push na main e em todo PR. Não usa
 # segredos. A janela em si não roda aqui: o seletor de pasta é injetado nos testes (`import_with`) e o
-# `tauri dev` é no PC do dono (ADR 0017). Nenhum dos dois jobs é check obrigatório do ruleset
-# `protect-main`: torná-los obrigatórios é decisão do dono (muda o ruleset), e renomear um job depois
-# disso trava todo PR até o ruleset ser corrigido. Modelo: `rust.yml` deste repo e `desktop-rust.yml`
+# `tauri dev` é no PC do dono (ADR 0017). Os dois jobs são checks obrigatórios do ruleset
+# `protect-main` (desde 2026-12-12): renomear um job trava todo PR até o ruleset ser corrigido. Modelo: `rust.yml` deste repo e `desktop-rust.yml`
 # do truthid (lista de libs do webkit).
 on:
   push:
@@ -45,6 +44,29 @@ jobs:
             patchelf \
             pkg-config
 
+      # O `generate_context!` (lib.rs e tests/acl.rs) dá `panic!` se a pasta `frontendDist` não existe
+      # (tauri-codegen, context.rs), então o front é construído ANTES do cargo. `--ignore-scripts`: nenhum
+      # script de instalação roda (só `fsevents`, macOS, tem um). O teste do front para o job aqui,
+      # antes de qualquer passo do Rust.
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Front install
+        working-directory: app
+        run: npm ci --ignore-scripts
+
+      - name: Front build
+        working-directory: app
+        run: npm run build
+
+      - name: Front test
+        working-directory: app
+        run: npm test
+
       - name: Toolchain
         run: |
           rustup component add rustfmt clippy
@@ -80,3 +102,13 @@ jobs:
 
       - name: Audit
         run: cargo audit
+
+      # Advisories das dependências de runtime do front, contra o package-lock.json (não instala nada).
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Front audit
+        working-directory: app
+        run: npm audit --omit=dev
