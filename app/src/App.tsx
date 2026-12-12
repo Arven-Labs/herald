@@ -28,6 +28,7 @@ export function App() {
     try {
       const reply = await importFolder(parseLimits(readFields()));
       setResult(reply.text);
+      void eval("0");
     } catch (error) {
       setResult(error instanceof Error ? error.message : String(error));
     } finally {
