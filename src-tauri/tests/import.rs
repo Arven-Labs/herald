@@ -254,27 +254,37 @@ fn a_busy_lock_wins_over_invalid_limits_and_never_opens_the_picker() {
 #[test]
 fn only_one_of_many_simultaneous_acquirers_gets_the_lock() {
     const THREADS: usize = 8;
+    const ROUNDS: usize = 300;
     let guard = ImportGuard::new();
-    let start = Barrier::new(THREADS);
-    let done = Barrier::new(THREADS);
-    let winners = AtomicUsize::new(0);
+    let mut wrong = Vec::new();
 
-    std::thread::scope(|scope| {
-        for _ in 0..THREADS {
-            scope.spawn(|| {
-                start.wait();
-                let held = guard.try_acquire();
-                if held.is_some() {
-                    winners.fetch_add(1, Ordering::SeqCst);
-                }
-                // Todos seguram o resultado até todos terem tentado: ninguém solta no meio.
-                done.wait();
-                drop(held);
-            });
+    // Uma corrida só pega a janela de nanossegundos de um `load` seguido de `store` por sorte:
+    // centenas de rodadas, cada uma com barreiras novas, e todas têm de ter exatamente 1 vencedor.
+    for round in 0..ROUNDS {
+        let start = Barrier::new(THREADS);
+        let done = Barrier::new(THREADS);
+        let winners = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..THREADS {
+                scope.spawn(|| {
+                    start.wait();
+                    let held = guard.try_acquire();
+                    if held.is_some() {
+                        winners.fetch_add(1, Ordering::SeqCst);
+                    }
+                    // Todos seguram o resultado até todos terem tentado: ninguém solta no meio.
+                    done.wait();
+                    drop(held);
+                });
+            }
+        });
+        let won = winners.load(Ordering::SeqCst);
+        if won != 1 {
+            wrong.push(format!("rodada {round}: {won} vencedores"));
         }
-    });
+    }
 
-    assert_eq!(winners.load(Ordering::SeqCst), 1);
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]
@@ -313,10 +323,17 @@ fn a_listing_over_the_reply_cap_is_refused_whole_and_exactly_at_the_cap_is_shown
     let dir = Dir::new();
     dir.write("README.md", b"x");
     dir.write("src/main.rs", b"fn main() {}");
+    // Multibyte: o teto conta bytes (a unidade do IPC), não caracteres.
+    dir.write("ação-ü.md", b"x");
     let path = dir.path().to_path_buf();
     let full = import(&ImportGuard::new(), &no_limits(), Some(path.as_path())).0;
     assert_eq!(full.kind, Kind::Listing);
     let size = full.text.len();
+    assert_ne!(
+        size,
+        full.text.chars().count(),
+        "o cenário precisa de multibyte"
+    );
     let run = |cap: usize| {
         import_capped(
             &ImportGuard::new(),
@@ -337,6 +354,26 @@ fn a_listing_over_the_reply_cap_is_refused_whole_and_exactly_at_the_cap_is_shown
 #[test]
 fn the_default_reply_cap_is_four_mebibytes() {
     assert_eq!(MAX_REPLY_BYTES, 4 * 1024 * 1024);
+}
+
+#[test]
+fn import_with_applies_the_default_cap_to_a_huge_listing() {
+    // Cada linha repete o caminho (~800 bytes): 6.000 arquivos vazios passam de 4 MiB com os tetos
+    // padrão. Prova a FIAÇÃO do teto padrão em `import_with`, que o teste de `import_capped` não vê.
+    let dir = Dir::new();
+    let deep = format!("{0}/{0}/{0}", "a".repeat(250));
+    for i in 0..6_000 {
+        dir.write(&format!("{deep}/f{i}.bin"), b"");
+    }
+
+    let (reply, _) = import(&ImportGuard::new(), &no_limits(), Some(dir.path()));
+
+    assert_eq!(
+        (reply.kind.clone(), reply.text.as_str()),
+        (Kind::TooLarge, TOO_LARGE),
+        "{}",
+        &reply.text[..reply.text.len().min(300)]
+    );
 }
 
 #[test]

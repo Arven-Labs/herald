@@ -25,9 +25,12 @@ pub const CANCELLED: &str = "nenhuma pasta escolhida";
 pub const BUSY: &str = "já há uma importação em andamento";
 
 /// Texto fixo quando a listagem não cabe na tela.
-pub const TOO_LARGE: &str = "a listagem é grande demais para a tela: reduza os tetos (por exemplo max_entries) ou use `herald scan` na CLI";
-/// Maior texto que vai por IPC para a webview (4 MiB). HIPÓTESE: o valor não foi medido; o auditor
-/// calculou por leitura que o pior caso passa de 100 MB (P-11 item 1).
+pub const TOO_LARGE: &str =
+    "a listagem é grande demais para a tela: escolha uma pasta menor ou use `herald scan` na CLI";
+/// Maior texto (em bytes) que a casca entrega à webview: 4 MiB. HIPÓTESE: o valor não foi medido; o
+/// auditor estimou por leitura que o pior caso passa de 100 MB de texto (aritmética, não medida), e
+/// o JSON do IPC ainda dobra `\n`, `\t` e `\`. Limita só o que vai à webview: `scan` e `render` já
+/// rodaram inteiros (a memória do P-11 item 1 não muda).
 pub const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
 
 /// Tetos que a janela pode mudar; o que faltar fica no padrão do núcleo. Valida em `Limits::new`.
@@ -148,6 +151,7 @@ impl ImportGuard {
     }
 
     /// `None` se já há uma importação em andamento.
+    #[must_use = "descartar o resultado solta a trava na hora: guarde-o numa variável nomeada"]
     pub fn try_acquire(&self) -> Option<Held<'_>> {
         self.busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)

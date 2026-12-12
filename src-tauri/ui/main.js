@@ -25,10 +25,14 @@ for (const name of FIELDS) {
 function limits() {
   const chosen = {};
   for (const input of form.querySelectorAll("input")) {
+    // Texto que o campo numérico não aceita também chega como "" e valeria o padrão sem aviso.
+    if (input.validity.badInput) {
+      throw new Error("teto inválido (" + input.name + "): digite só um número inteiro");
+    }
     if (input.value === "") continue;
     const n = Number(input.value);
     if (!Number.isSafeInteger(n) || n < 1) {
-      throw new Error("teto inválido (" + input.name + "): use um inteiro maior que zero");
+      throw new Error("teto inválido (" + input.name + "): precisa ser um inteiro maior que zero");
     }
     chosen[input.name] = n;
   }
