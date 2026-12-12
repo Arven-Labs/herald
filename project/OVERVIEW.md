@@ -10,7 +10,7 @@ Simplicidade, funcional antes de ambicioso, aprovação humana, independência d
 Tauri 2 com backend em Rust, React + TypeScript + Tailwind e SQLite (ADR 0004). Sem Python no app; a captura de tela fala com um Chromium por CDP, com `chromiumoxide` (adoção ainda provisória, depende do spike). A lógica de negócio fica num crate separado do `src-tauri`. De onde vem o Chromium é a P-07.
 
 ## Status
-Fase 0, só documentos (ADR 0003). Sem código, sem CI de testes. Só o job `guard` (arquivos privados rastreados).
+Fase 0 acabou: a **fatia 1 está completa** (ADR 0006): o núcleo `herald-core` (varredura sem seguir link, lista de permissão, `.gitignore`, escape da saída, texto das listagens) e a CLI `herald scan <pasta>`, com CI Rust (`rust`: fmt, clippy, testes; `audit`) e o `guard`. Falta a fatia 2 (Tauri e a tela de importar). Sem LLM, banco, rede nem `git` ainda. Só `guard` é check obrigatório do ruleset; `rust` e `audit` não (decisão do dono, §4).
 
 ## Estrutura do repo
 ```
