@@ -29,7 +29,7 @@ export function App() {
       const reply = await importFolder(parseLimits(readFields()));
       setResult(reply.text);
     } catch (error) {
-      setResult(error instanceof Error ? error.message : String(error));
+      setResult(String(error));
     } finally {
       setBusy(false);
     }
