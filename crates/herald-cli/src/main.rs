@@ -62,7 +62,7 @@ fn run_scan(dir: &Path) -> ExitCode {
     {
         Ok(()) => {}
         // Leitor que saiu (`| head`) não é erro da varredura: o código continua sendo o dela.
-        Err(e) if e.kind() == ErrorKind::BrokenPipe => {}
+        Err(e) if e.kind() == ErrorKind::Other => {}
         // Qualquer outro erro (disco cheio, E/S) deixa a listagem truncada: 0 diria "completa".
         Err(_) => {
             warn("herald: não foi possível escrever a listagem; a saída pode estar truncada");
