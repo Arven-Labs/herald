@@ -14,7 +14,10 @@ export function App() {
 
   function readFields(): FieldValue[] {
     return FIELDS.map((name) => {
-      const input = form.current?.elements.namedItem(name) as HTMLInputElement;
+      const input = form.current?.elements.namedItem(name);
+      if (!(input instanceof HTMLInputElement)) {
+        throw new Error(`campo ausente na tela (${name}): feche e abra o herald de novo`);
+      }
       return { name, value: input.value, badInput: input.validity.badInput };
     });
   }

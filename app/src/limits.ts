@@ -8,8 +8,9 @@ export interface FieldValue {
   badInput: boolean;
 }
 
-// Os 12 campos de `LimitsInput` em `src-tauri/src/lib.rs`, na mesma ordem. O teste `config.rs` lê esta
-// lista e a struct e exige o mesmo conjunto nos dois sentidos; só nomes entre aspas aqui dentro.
+// Os 12 campos de `LimitsInput` em `src-tauri/src/lib.rs`. O teste `config.rs` lê esta lista e a
+// struct (pelo erro do serde) e exige o mesmo CONJUNTO nos dois sentidos; a ordem aqui é a da tela e
+// decide qual campo o erro cita primeiro. Só nomes entre aspas aqui dentro.
 export const FIELDS = [
   "max_file_bytes",
   "max_total_bytes",
@@ -27,8 +28,8 @@ export const FIELDS = [
 
 /**
  * Só inteiros seguros e maiores que zero seguem para o Rust. Qualquer outro valor (1.5, -5, 1e21)
- * pararia na leitura do JSON pelo Tauri, com um texto de erro em inglês que repete o valor; aqui o
- * texto é nosso e nunca repete o que foi digitado.
+ * pararia na leitura do JSON pelo Tauri; por leitura do serde (não medido, P-12 item 12) o erro dele
+ * viria em inglês e repetiria o valor. Aqui o texto é nosso e nunca repete o que foi digitado.
  */
 export function parseLimits(fields: readonly FieldValue[]): LimitsInput {
   const chosen: LimitsInput = {};

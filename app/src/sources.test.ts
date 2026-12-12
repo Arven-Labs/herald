@@ -19,9 +19,13 @@ const FORBIDDEN: [string, RegExp][] = [
   ["insertAdjacentHTML", /insertAdjacentHTML/],
   ["createContextualFragment", /createContextualFragment/],
   ["DOMParser", /\bDOMParser\b/],
-  ["srcdoc", /\bsrcdoc\b/],
-  ["javascript:", /javascript:/],
-  ["plugin:", /plugin:(dialog|fs|shell|opener)/],
+  ["srcdoc", /srcdoc/i],
+  ["javascript:", /javascript:/i],
+  ["plugin:", /plugin:/],
+  ["@tauri-apps fora de api/core", /@tauri-apps\/(?!api\/core["'])/],
+  ["__TAURI_INTERNALS__", /__TAURI_INTERNALS__/],
+  ["EventSource", /\bEventSource\b/],
+  ["URL sem esquema", /["'`]\/\/[a-z0-9.-]+/i],
   ["document.write", /document\s*\.\s*write/],
   ["eval", /\beval\s*\(/],
   ["new Function", /new\s+Function\s*\(/],
@@ -30,7 +34,7 @@ const FORBIDDEN: [string, RegExp][] = [
   ["WebSocket", /\bWebSocket\b/],
   ["window.open", /window\s*\.\s*open\s*\(/],
   ["URL remota", /https?:\/\//],
-  ["__TAURI__", /__TAURI__/],
+  ["__TAURI__", /__TAURI__\b/],
 ];
 
 export function forbiddenApis(source: string): string[] {
@@ -47,7 +51,29 @@ describe("o código do front não usa API de HTML cru, de rede nem o objeto glob
     expect(
       forbiddenApis("invoke('plugin:dialog|open'); new DOMParser(); x.srcdoc = y; href='javascript:void(0)'"),
     ).toEqual(["DOMParser", "srcdoc", "javascript:", "plugin:"]);
+    // Um controle por padrão que ainda não tinha: cada um tem de casar numa amostra que o usa.
+    const samples: [string, string][] = [
+      ["outerHTML", "el.outerHTML = x"],
+      ["insertAdjacentHTML", "el.insertAdjacentHTML('beforeend', x)"],
+      ["createContextualFragment", "range.createContextualFragment(x)"],
+      ["document.write", "document.write(x)"],
+      ["new Function", "new Function('return 1')"],
+      ["XMLHttpRequest", "new XMLHttpRequest()"],
+      ["WebSocket", "new WebSocket(u)"],
+      ["window.open", "window.open(u)"],
+      ["srcdoc", "<iframe srcDoc={x} />"],
+      ["plugin:", "invoke('plugin:http|request')"],
+      ["@tauri-apps fora de api/core", "import { open } from '@tauri-apps/plugin-dialog'"],
+      ["@tauri-apps fora de api/core", "import { x } from '@tauri-apps/api/webview'"],
+      ["__TAURI_INTERNALS__", "window.__TAURI_INTERNALS__.invoke(c)"],
+      ["EventSource", "new EventSource(u)"],
+      ["URL sem esquema", "const u = '//evil.example/x'"],
+    ];
+    const missed = samples.filter(([name, sample]) => !forbiddenApis(sample).includes(name));
+    expect(missed).toEqual([]);
     expect(forbiddenApis("pre.textContent = reply.text; invoke('import_folder', { limits })")).toEqual([]);
+    // O único import do Tauri que o front pode ter.
+    expect(forbiddenApis('import { invoke } from "@tauri-apps/api/core";')).toEqual([]);
   });
 
   it("o glob achou os arquivos reais do front (senão o teste abaixo olharia o nada)", () => {
@@ -57,6 +83,11 @@ describe("o código do front não usa API de HTML cru, de rede nem o objeto glob
       expect(names).toContain(expected);
     }
     expect(names.filter((name) => /\.test\.|test-setup/.test(name))).toEqual([]);
+    // O conteúdo, não só o nome: se `?raw` deixasse de devolver texto, o teste abaixo passaria no vazio.
+    expect(Object.values(files).filter((source) => typeof source !== "string")).toEqual([]);
+    expect(files["./api.ts"]).toContain('"import_folder"');
+    expect(files["./limits.ts"]).toContain("max_file_bytes");
+    expect(html).toContain('<div id="root">');
   });
 
   it("nenhum arquivo do front (nem o index.html) usa uma API proibida", () => {

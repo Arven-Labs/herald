@@ -2,8 +2,9 @@
 //! página. Todos leem os ARQUIVOS REAIS (`tauri.conf.json`, `capabilities/`, `src/lib.rs`, e do front
 //! `../app/index.html` e `../app/src/limits.ts`): um teste que só casasse numa fixture passaria sobre
 //! qualquer configuração. As APIs proibidas no código do front ficam em `app/src/sources.test.ts`. Os
-//! valores da CSP vêm da regra de T8 e do `tauri.conf.json` do truthid; **só a janela real no PC do
-//! dono prova que o IPC funciona com eles** (o CI não abre a janela).
+//! valores da CSP vêm da regra de T8 e do `tauri.conf.json` do truthid. **Em `cargo tauri dev` a CSP
+//! NÃO vale** (a janela abre o servidor do Vite, e o cabeçalho só sai do protocolo `tauri://`), e o CI
+//! nunca embute o `dist`: a CSP de produção só se prova num build com `custom-protocol` (P-12).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -181,20 +182,20 @@ fn the_tauri_config_has_no_other_way_to_loosen_the_security_section() {
     );
 }
 
-/// Os campos de `pub struct LimitsInput` em `src/lib.rs`, na ordem em que estão escritos.
+/// Os campos que `LimitsInput` aceita, lidos do PRÓPRIO serde: com `deny_unknown_fields`, um campo
+/// desconhecido devolve "unknown field `x`, expected one of `a`, `b`, ...". Isso cobre `rename`,
+/// visibilidade e atributos, que um recorte de texto do `lib.rs` não veria.
 fn limits_input_fields() -> Vec<String> {
-    let lib = read("src/lib.rs");
-    let start = lib
-        .find("pub struct LimitsInput")
-        .expect("`LimitsInput` em src/lib.rs");
-    let body = &lib[start..];
-    let body = &body[..body.find("\n}").expect("fim da struct")];
-    // A 1ª linha é o próprio `pub struct LimitsInput {`: os campos vêm depois dela.
-    body.lines()
+    let err = serde_json::from_value::<LimitsInput>(serde_json::json!({ "__unknown": 1 }))
+        .expect_err("`deny_unknown_fields` precisa recusar um campo desconhecido")
+        .to_string();
+    let list = err
+        .split("expected one of")
+        .nth(1)
+        .unwrap_or_else(|| panic!("o erro do serde mudou de formato: {err}"));
+    list.split('`')
         .skip(1)
-        .map(str::trim)
-        .filter_map(|line| line.strip_prefix("pub "))
-        .filter_map(|rest| rest.split(':').next())
+        .step_by(2)
         .map(str::to_string)
         .collect()
 }
@@ -247,13 +248,37 @@ fn the_screen_offers_exactly_the_limits_the_command_accepts() {
 
 #[test]
 fn the_global_tauri_object_is_not_exposed_to_the_page() {
-    // O front importa `@tauri-apps/api/core`: o objeto global `window.__TAURI__` não serve para nada
-    // e só ficaria ao alcance de qualquer script que rodasse na página.
+    // O front importa `@tauri-apps/api/core`, então o objeto global `window.__TAURI__` não faz falta
+    // e sai da página. Limite dito: o `@tauri-apps/api` chama `window.__TAURI_INTERNALS__`, que o
+    // Tauri injeta sempre; o controle real do que a página alcança é o ACL (`tests/acl.rs`).
     let conf = conf();
     let value = &conf["app"]["withGlobalTauri"];
     assert!(
         value.is_null() || *value == Value::Bool(false),
         "`app.withGlobalTauri` = {value}"
+    );
+}
+
+#[test]
+fn the_page_comes_from_the_local_build_or_the_loopback_dev_server_only() {
+    // O Tauri trata como "local" (com o IPC liberado pela capability) a origem do `devUrl` e um
+    // `frontendDist` em forma de URL: um host remoto em qualquer dos dois daria o IPC a uma página
+    // remota. Os dois ficam presos: pasta relativa e servidor de dev no loopback.
+    let conf = conf();
+    let dist = conf["build"]["frontendDist"]
+        .as_str()
+        .expect("frontendDist");
+    assert!(
+        dist.starts_with("../") && !dist.contains("://"),
+        "`build.frontendDist` precisa ser uma pasta, não uma URL: {dist}"
+    );
+    let dev = conf["build"]["devUrl"].as_str().expect("devUrl");
+    let port = dev
+        .strip_prefix("http://localhost:")
+        .unwrap_or_else(|| panic!("`build.devUrl` precisa ser http://localhost:<porta>: {dev}"));
+    assert!(
+        !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()),
+        "porta do `build.devUrl`: {dev}"
     );
 }
 

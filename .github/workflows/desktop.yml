@@ -44,12 +44,12 @@ jobs:
             patchelf \
             pkg-config
 
-      # O front é construído ANTES do cargo: o `generate_context!` dá `panic!` se a pasta `frontendDist`
-      # não existe (tauri-codegen 2.7.6, context.rs). Com `devUrl` e sem a feature `custom-protocol` esse
-      # ramo talvez nem seja alcançado (o ramo de dev usa assets vazios); não confirmado na 2.8.0 do lock,
-      # e o passo fica por segurança. `--ignore-scripts`: nenhum script de instalação roda (só `fsevents`,
-      # macOS, tem um). O `Front test` roda DEPOIS do cargo e com `!cancelled()`, para uma falha do front
-      # não esconder o resultado do Rust (e vice-versa): os dois aparecem no mesmo run.
+      # O `cargo test` NÃO precisa de `app/dist`: sem a feature `custom-protocol` o `generate_context!`
+      # está em modo dev e, com `devUrl`, usa assets vazios (tauri-codegen 2.8.0, context.rs:178, lido
+      # pelo auditor na versão do lock). O build do front roda só para provar que ele compila, e o CI
+      # NUNCA embute o `dist` (a CSP de produção não é provada aqui; P-12). Os passos do cargo e o
+      # `Front test` têm `!cancelled()`, para uma falha de um lado não esconder o resultado do outro.
+      # `--ignore-scripts`: nenhum script de instalação roda (só `fsevents`, macOS, tem um).
       - name: Node
         uses: actions/setup-node@v4
         with:
@@ -66,20 +66,24 @@ jobs:
         run: npm run build
 
       - name: Toolchain
+        if: ${{ !cancelled() }}
         run: |
           rustup component add rustfmt clippy
           rustc --version
           cargo --version
 
       - name: Format
+        if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check
 
       - name: Clippy
+        if: ${{ !cancelled() }}
         run: cargo clippy --all-targets --locked -- -D warnings
 
       # `--no-fail-fast`: sem ele o cargo para no 1º binário de teste que falha (`config` antes de
       # `import`), e os testes do outro nunca aparecem no log nem na rodada vermelha.
       - name: Test
+        if: ${{ !cancelled() }}
         run: cargo test --locked --no-fail-fast
 
       - name: Front test
@@ -113,5 +117,6 @@ jobs:
           node-version: 22
 
       - name: Front audit
+        if: ${{ !cancelled() }}
         working-directory: app
         run: npm audit --omit=dev
