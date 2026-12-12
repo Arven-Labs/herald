@@ -1,1 +1,4 @@
 /target
+/src-tauri/target
+# Esquemas e ACL que o `tauri-build` gera a cada compilação.
+/src-tauri/gen

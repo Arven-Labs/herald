@@ -10,7 +10,7 @@ Simplicidade, funcional antes de ambicioso, aprovação humana, independência d
 Tauri 2 com backend em Rust, React + TypeScript + Tailwind e SQLite (ADR 0004). Sem Python no app; a captura de tela fala com um Chromium por CDP, com `chromiumoxide` (adoção ainda provisória, depende do spike). A lógica de negócio fica num crate separado do `src-tauri`. De onde vem o Chromium é a P-07.
 
 ## Status
-Fase 0 acabou: a **fatia 1 está completa** (ADR 0006): o núcleo `herald-core` (varredura sem seguir link, lista de permissão, `.gitignore`, escape da saída, texto das listagens) e a CLI `herald scan <pasta>`, com CI Rust (`rust`: fmt, clippy, testes; `audit`) e o `guard`. Falta a fatia 2 (Tauri e a tela de importar). Sem LLM, banco, rede nem `git` ainda. O ruleset `protect-main` exige `guard`, `rust` e `audit` (desde 2026-12-12, decisão do dono).
+Fase 0 acabou: a **fatia 1 está completa** (ADR 0006): o núcleo `herald-core` (varredura sem seguir link, lista de permissão, `.gitignore`, escape da saída, texto das listagens) e a CLI `herald scan <pasta>`, com CI Rust (`rust`: fmt, clippy, testes; `audit`) e o `guard`. A **fatia 2a** (Sessão 9) trouxe a casca Tauri em `src-tauri/` (fora do workspace, workflow `desktop`, CSP e capabilities, tela mínima sem npm); falta a 2b (React, TS, Tailwind). Sem LLM, banco, rede nem `git` ainda. O ruleset `protect-main` exige `guard`, `rust`, `audit`, `desktop` e `desktop-audit` (`rust` e `audit` desde 2026-12-12; `desktop` e `desktop-audit` também em 2026-12-12, depois do merge do #64; decisão do dono, §4).
 
 ## Estrutura do repo
 ```

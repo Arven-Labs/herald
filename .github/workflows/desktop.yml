@@ -1,0 +1,82 @@
+name: Desktop
+
+# Formatação, lint e testes da casca Tauri (`src-tauri/`, fora do workspace da raiz, com Cargo.lock
+# próprio), e advisories do RustSec contra esse lock. Roda em todo push na main e em todo PR. Não usa
+# segredos. A janela em si não roda aqui: o seletor de pasta é injetado nos testes (`import_with`) e o
+# `tauri dev` é no PC do dono (ADR 0017). Nenhum dos dois jobs é check obrigatório do ruleset
+# `protect-main`: torná-los obrigatórios é decisão do dono (muda o ruleset), e renomear um job depois
+# disso trava todo PR até o ruleset ser corrigido. Modelo: `rust.yml` deste repo e `desktop-rust.yml`
+# do truthid (lista de libs do webkit).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Semanal, só na main: pega advisories publicados depois do último PR.
+  schedule:
+    - cron: "41 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Lista do job de testes do truthid sem as libs do keyring (dbus, secret, udev), que aqui não
+      # entram. Hipótese: o resto basta para compilar o `tauri` e o `wry`; o log da 1ª rodada confirma.
+      - name: Linux deps
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            patchelf \
+            pkg-config
+
+      - name: Toolchain
+        run: |
+          rustup component add rustfmt clippy
+          rustc --version
+          cargo --version
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      # `--no-fail-fast`: sem ele o cargo para no 1º binário de teste que falha (`config` antes de
+      # `import`), e os testes do outro nunca aparecem no log nem na rodada vermelha.
+      - name: Test
+        run: cargo test --locked --no-fail-fast
+
+  # Advisories do RustSec contra o Cargo.lock da casca. A ferramenta é compilada do crates.io numa
+  # versão fixa (sem ação de terceiros). Sem `--deny warnings`: a árvore do Tauri/GTK traz crates
+  # "unmaintained" que não são nossos; o job falha só por vulnerabilidade, e os avisos ficam no log.
+  desktop-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.22.2 --locked
+
+      - name: Audit
+        run: cargo audit
