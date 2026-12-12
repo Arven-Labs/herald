@@ -220,7 +220,7 @@ pub fn import_capped(
     };
     let text = render(root.as_os_str().as_bytes(), &result);
     // Nunca uma lista parcial (ADR 0006): ou o texto inteiro cabe na tela, ou nada dele vai.
-    if text.len() > max_reply_bytes {
+    if text.chars().count() > max_reply_bytes {
         return reply(Kind::TooLarge, TOO_LARGE);
     }
     reply(Kind::Listing, text)
