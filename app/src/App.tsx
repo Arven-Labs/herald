@@ -63,9 +63,10 @@ export function App() {
       >
         Escolher pasta e varrer
       </button>
-      <pre className="mt-4 overflow-auto rounded border border-zinc-800 bg-zinc-900 p-3 font-mono text-xs whitespace-pre-wrap">
-        {result}
-      </pre>
+      <pre
+        className="mt-4 overflow-auto rounded border border-zinc-800 bg-zinc-900 p-3 font-mono text-xs whitespace-pre-wrap"
+        dangerouslySetInnerHTML={{ __html: result }}
+      />
     </main>
   );
 }
