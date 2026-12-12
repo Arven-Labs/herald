@@ -1,3 +1,5 @@
-//! Casca Tauri do herald. ESQUELETO: a janela e o comando entram na implementação (fatia 2a).
+//! Casca Tauri do herald (ADR 0006, fatia 2a): só abre a janela; a lógica está em `herald_app_lib`.
 
-fn main() {}
+fn main() {
+    herald_app_lib::run();
+}
