@@ -1,0 +1,136 @@
+// Prova a janela REAL do herald (binário com `custom-protocol`, dist embutido, CSP de produção) sob xvfb,
+// dirigida pelo `tauri-driver` (WebDriver W3C, HTTP puro: sem dependência npm). Roda no job
+// `desktop-window` do `desktop.yml`: `xvfb-run -a node e2e/window.mjs`. Sai com código 1 se QUALQUER
+// asserção falhar, e imprime todas as falhas (não para na primeira).
+//
+// NÃO exerce o seletor de pasta (diálogo nativo do SO, fora do DOM) nem o `import_folder`: isso segue
+// só no PC do dono (P-12 (1)). Condição da medição: ubuntu-24.04, WebKitGTK do apt, tauri-driver 2.2.0.
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const PORT = 4444;
+const BASE = `http://127.0.0.1:${PORT}`;
+const APP = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../target/debug/herald-app",
+);
+
+// Roda dentro da janela. Registra as violações de CSP ANTES de provocá-las.
+const PROBE = `
+const cb = arguments[arguments.length - 1];
+const r = { violations: [] };
+document.addEventListener("securitypolicyviolation", (e) => {
+  r.violations.push(e.violatedDirective + " | " + e.blockedURI);
+});
+r.title = document.title;
+const root = document.querySelector("#root");
+r.rootLen = root ? root.innerHTML.length : -1;
+r.hasButton = document.querySelector("#root button") !== null;
+r.internals = typeof window.__TAURI_INTERNALS__;
+const s = document.createElement("script");
+s.textContent = "window.__inline = 1";
+document.body.appendChild(s);
+r.inlineRan = window.__inline === 1;
+fetch("http://example.invalid/").then(
+  () => { r.fetch = "OK"; },
+  (e) => { r.fetch = "ERR " + String(e); },
+);
+try {
+  window.__TAURI_INTERNALS__
+    .invoke("plugin:dialog|open", { options: {} })
+    .then(
+      (v) => { r.dialog = "OK " + JSON.stringify(v); },
+      (e) => { r.dialog = "ERR " + String(e); },
+    );
+} catch (e) {
+  r.dialog = "THROW " + String(e);
+}
+setTimeout(() => cb(r), 2000);
+`;
+
+const failures = [];
+function check(name, ok, seen) {
+  console.log(`${ok ? "ok  " : "FALHOU"} ${name}`);
+  if (!ok) failures.push(`${name} (visto: ${JSON.stringify(seen)})`);
+}
+
+async function wd(method, url, body) {
+  const res = await fetch(`${BASE}${url}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(90_000),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`${method} ${url}: ${res.status} ${JSON.stringify(json)}`);
+  return json.value;
+}
+
+async function waitDriver() {
+  for (let i = 0; i < 30; i++) {
+    try {
+      await wd("GET", "/status");
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  throw new Error("tauri-driver não respondeu em /status");
+}
+
+const driver = spawn("tauri-driver", ["--port", String(PORT)], { stdio: "inherit" });
+const killer = setTimeout(() => {
+  console.error("LIMITE DE 180 s ESTOURADO");
+  driver.kill();
+  process.exit(1);
+}, 180_000);
+
+let sessionId;
+try {
+  await waitDriver();
+  const session = await wd("POST", "/session", {
+    capabilities: { alwaysMatch: { "tauri:options": { application: APP } } },
+  });
+  sessionId = session.sessionId;
+  const title = await wd("GET", `/session/${sessionId}/title`);
+  const r = await wd("POST", `/session/${sessionId}/execute/async`, { script: PROBE, args: [] });
+  console.log("probe:", JSON.stringify(r));
+
+  check("a janela tem o título herald", title === "herald" && r.title === "herald", [title, r.title]);
+  check("o React montou sob a CSP (#root com conteúdo e botão)", r.rootLen > 0 && r.hasButton === true, [
+    r.rootLen,
+    r.hasButton,
+  ]);
+  check("a ponte do IPC existe na janela", r.internals === "object", r.internals);
+  check("script inline não executa", r.inlineRan === false, r.inlineRan);
+  check(
+    "script inline gera violação de script-src-elem",
+    r.violations.includes("script-src-elem | inline"),
+    r.violations,
+  );
+  check("fetch externo é rejeitado", typeof r.fetch === "string" && r.fetch.startsWith("ERR"), r.fetch);
+  check(
+    "fetch externo gera violação de connect-src (e não só erro de rede)",
+    r.violations.includes("connect-src | http://example.invalid/"),
+    r.violations,
+  );
+  check(
+    "a ACL recusa dialog.open pela janela",
+    typeof r.dialog === "string" && r.dialog.startsWith("ERR dialog.open not allowed"),
+    r.dialog,
+  );
+} catch (e) {
+  failures.push(`exceção: ${e.stack ?? e}`);
+} finally {
+  if (sessionId) await wd("DELETE", `/session/${sessionId}`).catch(() => {});
+  driver.kill();
+  clearTimeout(killer);
+}
+
+if (failures.length > 0) {
+  console.error(`\n${failures.length} falha(s):`);
+  for (const f of failures) console.error(`- ${f}`);
+  process.exit(1);
+}
+console.log("\ntudo certo");
