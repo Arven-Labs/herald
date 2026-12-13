@@ -12,6 +12,29 @@ import { FIELDS } from "./limits";
 
 const BUTTON = "Escolher pasta e varrer";
 const invalid = (name: string) => `teto inválido (${name}): precisa ser um inteiro maior que zero`;
+const EMPTY_LIST = { projects: [], notice: null };
+
+type Handler = (args: unknown) => unknown;
+
+/** Responde por comando. `list_projects` sem manipulador devolve a lista vazia; comando sem manipulador falha. */
+function route(handlers: Record<string, Handler>) {
+  invoke.mockImplementation((cmd: string, args: unknown) => {
+    const handler = handlers[cmd];
+    if (handler) return handler(args);
+    if (cmd === "list_projects") return Promise.resolve(EMPTY_LIST);
+    return Promise.reject(new Error(`comando inesperado: ${cmd}`));
+  });
+}
+
+/** Uma resposta do Rust à importação ou à abertura. */
+function reply(text: string, kind = "listing", notice: string | null = null) {
+  return { kind, text, notice };
+}
+
+/** Só as chamadas de um comando, em ordem. */
+function calls(cmd: string): unknown[][] {
+  return invoke.mock.calls.filter((call) => call[0] === cmd);
+}
 
 function result(container: HTMLElement): string {
   return container.querySelector("pre")?.textContent ?? "";
@@ -30,6 +53,7 @@ function pending() {
 
 beforeEach(() => {
   invoke.mockReset();
+  route({});
 });
 
 describe("a tela de importar", () => {
@@ -44,27 +68,27 @@ describe("a tela de importar", () => {
 
   it("todos em branco: chama import_folder com limites vazios e mostra o texto devolvido", async () => {
     const text = "raiz: /home/ana/loja\n== usuário ==\nREADME.md\tpermitido\t120";
-    invoke.mockResolvedValue({ kind: "listing", text });
+    route({ import_folder: () => Promise.resolve(reply(text)) });
     const { container } = render(<App />);
     await userEvent.click(screen.getByRole("button", { name: BUTTON }));
     await waitFor(() => expect(result(container)).toBe(text));
-    expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith("import_folder", { limits: {} });
+    expect(calls("import_folder")).toEqual([["import_folder", { limits: {} }]]);
   });
 
   it("um teto digitado (5000 em max_entries) segue sozinho para o Rust", async () => {
-    invoke.mockResolvedValue({ kind: "listing", text: "ok" });
+    route({ import_folder: () => Promise.resolve(reply("ok")) });
     render(<App />);
     await userEvent.type(screen.getByLabelText("max_entries"), "5000");
     await userEvent.click(screen.getByRole("button", { name: BUTTON }));
-    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
-    expect(invoke).toHaveBeenCalledWith("import_folder", { limits: { max_entries: 5000 } });
+    await waitFor(() => expect(calls("import_folder")).toHaveLength(1));
+    expect(calls("import_folder")[0]).toEqual(["import_folder", { limits: { max_entries: 5000 } }]);
   });
 
   it("1.5, -1, 0 e 1e21 são recusados antes do invoke, com o texto de sempre e sem o valor digitado", async () => {
     const wrong: string[] = [];
     for (const typed of ["1.5", "-1", "0", "1e21"]) {
       invoke.mockReset();
+      route({});
       const { container, unmount } = render(<App />);
       const input = screen.getByLabelText("max_entries");
       await userEvent.clear(input);
@@ -72,7 +96,7 @@ describe("a tela de importar", () => {
       await userEvent.click(screen.getByRole("button", { name: BUTTON }));
       const shown = result(container);
       if (shown !== invalid("max_entries")) wrong.push(`${typed}: tela mostrou ${JSON.stringify(shown)}`);
-      if (invoke.mock.calls.length !== 0) wrong.push(`${typed}: chamou o Rust`);
+      if (calls("import_folder").length !== 0) wrong.push(`${typed}: chamou o Rust`);
       if (screen.getByRole("button", { name: BUTTON }).hasAttribute("disabled")) {
         wrong.push(`${typed}: o botão ficou preso`);
       }
@@ -83,23 +107,24 @@ describe("a tela de importar", () => {
 
   it("texto que o campo numérico não aceita (badInput) é recusado, sem chamar o Rust", async () => {
     // O jsdom não implementa `validity.badInput`: o teste força a propriedade no campo.
+    route({});
     const { container } = render(<App />);
     const input = screen.getByLabelText("max_depth");
     Object.defineProperty(input, "validity", { value: { badInput: true }, configurable: true });
     await userEvent.click(screen.getByRole("button", { name: BUTTON }));
     expect(result(container)).toBe("teto inválido (max_depth): digite só um número inteiro");
-    expect(invoke).not.toHaveBeenCalled();
+    expect(calls("import_folder")).toEqual([]);
   });
 
   it("enquanto a importação roda: botão desabilitado e aviso de espera; ao fim, o texto e o botão voltam", async () => {
     const call = pending();
-    invoke.mockReturnValue(call.promise);
+    route({ import_folder: () => call.promise });
     const { container } = render(<App />);
     await userEvent.click(screen.getByRole("button", { name: BUTTON }));
     expect(screen.getByRole("button", { name: BUTTON })).toBeDisabled();
     expect(result(container)).toBe("aguardando a escolha da pasta...");
     await act(async () => {
-      call.resolve({ kind: "listing", text: "pronto" });
+      call.resolve(reply("pronto"));
     });
     expect(result(container)).toBe("pronto");
     expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled();
@@ -112,7 +137,7 @@ describe("a tela de importar", () => {
       ["a importação falhou (texto)", "a importação falhou (texto)"],
     ] as const) {
       invoke.mockReset();
-      invoke.mockRejectedValue(reason);
+      route({ import_folder: () => Promise.reject(reason) });
       const { container, unmount } = render(<App />);
       await userEvent.click(screen.getByRole("button", { name: BUTTON }));
       await waitFor(() => expect(result(container)).not.toBe("aguardando a escolha da pasta..."));
@@ -124,7 +149,7 @@ describe("a tela de importar", () => {
   });
 
   it("cancelar o seletor mostra o texto devolvido e libera o botão", async () => {
-    invoke.mockResolvedValue({ kind: "cancelled", text: "nenhuma pasta escolhida" });
+    route({ import_folder: () => Promise.resolve(reply("nenhuma pasta escolhida", "cancelled")) });
     const { container } = render(<App />);
     await userEvent.click(screen.getByRole("button", { name: BUTTON }));
     await waitFor(() => expect(result(container)).toBe("nenhuma pasta escolhida"));
@@ -133,11 +158,180 @@ describe("a tela de importar", () => {
 
   it("um nome de arquivo hostil na resposta aparece como texto, nunca como elemento", async () => {
     const text = '<img src=x onerror="alert(1)"> e <script>alert(2)</script>‮';
-    invoke.mockResolvedValue({ kind: "listing", text });
+    route({ import_folder: () => Promise.resolve(reply(text)) });
     const { container } = render(<App />);
     fireEvent.click(screen.getByRole("button", { name: BUTTON }));
     await waitFor(() => expect(result(container)).toBe(text));
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("script")).toBeNull();
+  });
+});
+
+const LOJA = { id: 1, name: "loja", root: "/home/ana/loja" };
+const SITE = { id: 2, name: "site", root: "/home/ana/site" };
+const listOf = (...projects: (typeof LOJA)[]) => ({ projects, notice: null });
+const open = (name: string) => screen.getByRole("button", { name: `Abrir ${name}` });
+const remove = (name: string) => screen.getByRole("button", { name: `Remover ${name}` });
+
+describe("a lista de projetos registrados", () => {
+  it("carrega a lista na montagem e mostra nome e raiz de cada projeto", async () => {
+    route({ list_projects: () => Promise.resolve(listOf(LOJA, SITE)) });
+    render(<App />);
+    const list = await screen.findByRole("list", { name: "Projetos registrados" });
+    expect(list).toHaveTextContent("loja");
+    expect(list).toHaveTextContent("/home/ana/loja");
+    expect(list).toHaveTextContent("site");
+    expect(list).toHaveTextContent("/home/ana/site");
+    expect(calls("list_projects")).toEqual([["list_projects"]]);
+  });
+
+  it("sem projetos, diz que não há nenhum registrado", async () => {
+    render(<App />);
+    expect(await screen.findByText("Nenhum projeto registrado ainda.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Projetos registrados" })).toBeNull();
+  });
+
+  it("Abrir envia só o id e os tetos digitados, e mostra a listagem devolvida", async () => {
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA, SITE)),
+      open_project: () => Promise.resolve(reply("raiz: /home/ana/site\nREADME.md")),
+    });
+    const { container } = render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.type(screen.getByLabelText("max_entries"), "5000");
+    await userEvent.click(open("site"));
+    await waitFor(() => expect(result(container)).toBe("raiz: /home/ana/site\nREADME.md"));
+    expect(calls("open_project")).toEqual([["open_project", { id: 2, limits: { max_entries: 5000 } }]]);
+    expect(calls("import_folder")).toEqual([]);
+  });
+
+  it("Abrir com teto inválido é recusado antes do invoke, com o texto de sempre", async () => {
+    route({ list_projects: () => Promise.resolve(listOf(LOJA)) });
+    const { container } = render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.type(screen.getByLabelText("max_depth"), "0");
+    await userEvent.click(open("loja"));
+    expect(result(container)).toBe(invalid("max_depth"));
+    expect(calls("open_project")).toEqual([]);
+  });
+
+  it("uma pasta que sumiu mostra o texto do Rust e o projeto continua na lista", async () => {
+    const text = "a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem acesso): /home/ana/loja";
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA)),
+      open_project: () => Promise.resolve(reply(text, "root_unreadable")),
+    });
+    const { container } = render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(open("loja"));
+    await waitFor(() => expect(result(container)).toBe(text));
+    expect(screen.getByRole("list", { name: "Projetos registrados" })).toHaveTextContent("loja");
+    expect(open("loja")).toBeEnabled();
+  });
+
+  it("Remover envia só o id e troca a lista pela que o Rust devolveu", async () => {
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA, SITE)),
+      remove_project: () => Promise.resolve(listOf(SITE)),
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull());
+    expect(open("site")).toBeInTheDocument();
+    expect(calls("remove_project")).toEqual([["remove_project", { id: 1 }]]);
+    expect(calls("list_projects")).toHaveLength(1);
+  });
+
+  it("depois de importar, a lista é relida e mostra o projeto novo", async () => {
+    let registered = false;
+    route({
+      list_projects: () => Promise.resolve(registered ? listOf(LOJA) : EMPTY_LIST),
+      import_folder: () => {
+        registered = true;
+        return Promise.resolve(reply("raiz: /home/ana/loja"));
+      },
+    });
+    render(<App />);
+    await screen.findByText("Nenhum projeto registrado ainda.");
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    expect(await screen.findByRole("button", { name: "Abrir loja" })).toBeInTheDocument();
+    expect(calls("list_projects")).toHaveLength(2);
+  });
+
+  it("o aviso fixo da lista e o da importação aparecem na tela", async () => {
+    const listNotice = "o arquivo projects.db, na pasta de dados do app, não é um registro do herald: mova ou apague o arquivo";
+    const importNotice = "limite de 1.000 projetos: este não foi registrado; remova algum da lista e importe de novo";
+    route({
+      list_projects: () => Promise.resolve({ projects: [], notice: listNotice }),
+      import_folder: () => Promise.resolve(reply("listagem", "listing", importNotice)),
+    });
+    render(<App />);
+    expect(await screen.findByText(listNotice)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    expect(await screen.findByText(importNotice)).toBeInTheDocument();
+  });
+
+  it("se a leitura da lista falhar, a tela segue usável e diz que não leu", async () => {
+    route({
+      list_projects: () => Promise.reject(new Error("a leitura falhou")),
+      import_folder: () => Promise.resolve(reply("ok")),
+    });
+    const { container } = render(<App />);
+    expect(await screen.findByText("não foi possível ler a lista de projetos")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    await waitFor(() => expect(result(container)).toBe("ok"));
+  });
+
+  it("nome e raiz hostis aparecem como texto, nunca como elemento", async () => {
+    const hostile = {
+      id: 7,
+      name: '<img src=x onerror="alert(1)">',
+      root: "/tmp/<script>alert(2)</script>\\u{202e}",
+    };
+    route({ list_projects: () => Promise.resolve(listOf(hostile)) });
+    const { container } = render(<App />);
+    const list = await screen.findByRole("list", { name: "Projetos registrados" });
+    expect(list).toHaveTextContent(hostile.name);
+    expect(list).toHaveTextContent(hostile.root);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("script")).toBeNull();
+  });
+
+  it("enquanto uma abertura roda, Abrir e o botão de importar ficam desabilitados e Remover não", async () => {
+    const call = pending();
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA, SITE)),
+      open_project: () => call.promise,
+    });
+    const { container } = render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(open("loja"));
+    expect(open("loja")).toBeDisabled();
+    expect(open("site")).toBeDisabled();
+    expect(screen.getByRole("button", { name: BUTTON })).toBeDisabled();
+    expect(remove("loja")).toBeEnabled();
+    await act(async () => {
+      call.resolve(reply("pronto"));
+    });
+    expect(result(container)).toBe("pronto");
+    expect(open("loja")).toBeEnabled();
+    expect(screen.getByRole("button", { name: BUTTON })).toBeEnabled();
+  });
+
+  it("enquanto uma importação roda, Abrir fica desabilitado", async () => {
+    const call = pending();
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA)),
+      import_folder: () => call.promise,
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    expect(open("loja")).toBeDisabled();
+    await act(async () => {
+      call.resolve(reply("pronto"));
+    });
+    expect(open("loja")).toBeEnabled();
   });
 });

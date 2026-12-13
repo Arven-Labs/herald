@@ -1,14 +1,18 @@
-//! Casca Tauri do herald (ADR 0006, fatia 2a). A lógica fica em `import_with`, sem janela: o seletor
-//! de pasta é injetado, para os testes rodarem no CI sem ambiente gráfico. `run` e o comando
-//! `import_folder` só ligam a janela a ela.
+//! Casca Tauri do herald (ADR 0006, fatias 2a e 3b). A lógica fica em `import_with`,
+//! `import_registering` e `open_with`, sem janela: o seletor de pasta e a pasta de dados são
+//! injetados, para os testes rodarem no CI sem ambiente gráfico. `run` e os quatro comandos
+//! (`import_folder`, `list_projects`, `open_project`, `remove_project`) só ligam a janela a elas.
 //!
-//! Fronteira de confiança (ADR 0005, T8): a webview exibe nomes de arquivo de um repositório não
-//! confiável. Ela **não escolhe caminho**: o seletor abre no Rust e o único dado que ela manda são
-//! tetos opcionais (`deny_unknown_fields` recusa qualquer outro campo, inclusive `path`). Todo
-//! caminho que volta a ela passa pelo `escape` do núcleo.
+//! Fronteira de confiança (ADR 0005, T8; ADR 0007): a webview exibe nomes de arquivo de um
+//! repositório não confiável. Ela **não escolhe caminho**: o seletor abre no Rust, um projeto
+//! registrado se abre pelo `id` (inteiro) e os demais dados são tetos opcionais
+//! (`deny_unknown_fields` recusa qualquer outro campo, inclusive `path`). Todo caminho que volta a
+//! ela passa pelo `escape` do núcleo.
+
+pub mod projects;
 
 use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -17,7 +21,12 @@ use herald_core::limits::{Limits, LimitsError, LimitsSpec};
 use herald_core::render::render;
 use herald_core::scan::scan;
 use serde::{Deserialize, Serialize};
+use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
+
+use herald_store::Error as StoreError;
+
+use crate::projects::{DataDir, ProjectList, RootError};
 
 /// Texto fixo quando o seletor foi cancelado ou não abriu (a API só devolve `None` nos dois casos).
 pub const CANCELLED: &str = "nenhuma pasta escolhida";
@@ -116,20 +125,39 @@ pub enum Kind {
     RootUnreadable,
     /// O texto passaria de `MAX_REPLY_BYTES`: a tela não o recebe.
     TooLarge,
+    /// O id pedido não está no registro.
+    ProjectNotFound,
+    /// O registro de projetos não pôde ser usado (o texto é um dos avisos fixos).
+    Unavailable,
 }
 
+/// `notice` é um aviso fixo sobre o registro (teto cheio, registro indisponível): a listagem saiu
+/// mesmo assim, mas o projeto não foi gravado.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ImportReply {
     pub kind: Kind,
     pub text: String,
+    pub notice: Option<&'static str>,
 }
 
 fn reply(kind: Kind, text: impl Into<String>) -> ImportReply {
     ImportReply {
         kind,
         text: text.into(),
+        notice: None,
     }
 }
+
+/// Texto fixo quando o id pedido não está no registro.
+pub const PROJECT_NOT_FOUND: &str = "esse projeto não está no registro";
+/// Texto fixo quando o caminho registrado resolve para outro lugar (um componente virou link). A
+/// raiz é gravada canônica pela importação, mas o store aceita qualquer caminho (P-13 11): uma linha
+/// editada à mão com caminho não canônico também cai aqui. Não manda reimportar às cegas: no caso
+/// do ataque, reimportar o mesmo caminho registraria o destino do link.
+pub const ROOT_CHANGED: &str = "o caminho registrado agora leva a outro lugar (um link foi criado depois do registro): o herald não o abre. Remova o projeto da lista e, se o destino for o esperado, importe-o de novo pelo seletor";
+/// Texto fixo quando a raiz que o registro guarda para o projeto não é um caminho absoluto.
+pub const ROOT_NOT_ABSOLUTE: &str =
+    "a raiz registrada para este projeto não é um caminho absoluto: remova o projeto da lista";
 
 /// Trava de "importação em andamento". Solta quando a guarda sai de escopo, em qualquer desfecho.
 #[derive(Debug, Default)]
@@ -191,16 +219,43 @@ pub fn import_capped(
     pick: impl FnOnce() -> Option<PathBuf>,
     max_reply_bytes: usize,
 ) -> ImportReply {
+    match import_core(guard, input, pick, max_reply_bytes) {
+        Ok((_, done)) | Err(done) => done,
+    }
+}
+
+/// A trava, os tetos, o seletor e o scan. `Ok` só quando o scan terminou (`Listing` ou `TooLarge`) e
+/// traz a raiz canônica que foi varrida: é o que o registro grava. Qualquer outro desfecho (ocupado,
+/// teto inválido, cancelado, raiz ilegível) é `Err`, então não há como registrá-lo por engano.
+fn import_core(
+    guard: &ImportGuard,
+    input: &LimitsInput,
+    pick: impl FnOnce() -> Option<PathBuf>,
+    max_reply_bytes: usize,
+) -> Result<(PathBuf, ImportReply), ImportReply> {
     let Some(_held) = guard.try_acquire() else {
-        return reply(Kind::Busy, BUSY);
+        return Err(reply(Kind::Busy, BUSY));
     };
     let limits = match input.to_limits() {
         Ok(limits) => limits,
-        Err(error) => return reply(Kind::InvalidLimits, invalid_limits_text(error)),
+        Err(error) => return Err(reply(Kind::InvalidLimits, invalid_limits_text(error))),
     };
     let Some(chosen) = pick() else {
-        return reply(Kind::Cancelled, CANCELLED);
+        return Err(reply(Kind::Cancelled, CANCELLED));
     };
+    scan_chosen(&chosen, &limits, max_reply_bytes, false)
+}
+
+/// Do caminho escolhido (ou registrado) ao texto: canonicaliza, varre e renderiza. Compartilhado
+/// pela importação e pela abertura de um projeto, então o texto da listagem é o mesmo. Com
+/// `must_resolve_to_itself` (a abertura), o ÚNICO `canonicalize` é o que decide: se o caminho
+/// resolve para outro, nada é varrido; se falha, sai o texto de raiz ilegível (falha fechada).
+fn scan_chosen(
+    chosen: &Path,
+    limits: &Limits,
+    max_reply_bytes: usize,
+    must_resolve_to_itself: bool,
+) -> Result<(PathBuf, ImportReply), ImportReply> {
     let unreadable = || {
         reply(
             Kind::RootUnreadable,
@@ -212,31 +267,107 @@ pub fn import_capped(
     };
     // A raiz pode ser symlink (escolha do usuário, ADR 0006); o texto mostra o destino resolvido e é
     // ele que se varre, como na CLI.
-    let Ok(root) = std::fs::canonicalize(&chosen) else {
-        return unreadable();
+    let Ok(root) = std::fs::canonicalize(chosen) else {
+        return Err(unreadable());
     };
-    let Ok(result) = scan(&root, &limits) else {
-        return unreadable();
+    if must_resolve_to_itself && root != chosen {
+        return Err(reply(Kind::RootUnreadable, ROOT_CHANGED));
+    }
+    let Ok(result) = scan(&root, limits) else {
+        return Err(unreadable());
     };
     let text = render(root.as_os_str().as_bytes(), &result);
     // Nunca uma lista parcial (ADR 0006): ou o texto inteiro cabe na tela, ou nada dele vai.
     if text.len() > max_reply_bytes {
-        return reply(Kind::TooLarge, TOO_LARGE);
+        return Ok((root, reply(Kind::TooLarge, TOO_LARGE)));
     }
-    reply(Kind::Listing, text)
+    Ok((root, reply(Kind::Listing, text)))
 }
 
-/// O único comando que a webview pode chamar (`build.rs` e `capabilities/default.json`). O seletor
+/// `import_with` mais o registro: se o scan terminou (`Listing` ou `TooLarge`), grava a raiz
+/// canônica em `dir`. Se não foi possível gravar, a listagem sai mesmo assim, com o `notice`.
+pub fn import_registering(
+    guard: &ImportGuard,
+    dir: &DataDir,
+    input: &LimitsInput,
+    pick: impl FnOnce() -> Option<PathBuf>,
+) -> ImportReply {
+    import_registering_capped(guard, dir, input, pick, MAX_REPLY_BYTES)
+}
+
+/// `import_registering` com o teto de tamanho do texto explícito (os testes usam um pequeno).
+pub fn import_registering_capped(
+    guard: &ImportGuard,
+    dir: &DataDir,
+    input: &LimitsInput,
+    pick: impl FnOnce() -> Option<PathBuf>,
+    max_reply_bytes: usize,
+) -> ImportReply {
+    match import_core(guard, input, pick, max_reply_bytes) {
+        Ok((root, mut done)) => {
+            done.notice = projects::register(dir, &root);
+            done
+        }
+        Err(done) => done,
+    }
+}
+
+/// Revarre a raiz registrada de um projeto e devolve a listagem, como a importação. A webview só
+/// manda o id (inteiro) e os tetos: o caminho vem do registro.
+pub fn open_with(guard: &ImportGuard, dir: &DataDir, id: i64, input: &LimitsInput) -> ImportReply {
+    let Some(_held) = guard.try_acquire() else {
+        return reply(Kind::Busy, BUSY);
+    };
+    let limits = match input.to_limits() {
+        Ok(limits) => limits,
+        Err(error) => return reply(Kind::InvalidLimits, invalid_limits_text(error)),
+    };
+    // O arquivo do registro é editável por fora: a raiz lida dele não é confiável, e uma raiz
+    // relativa seria varrida a partir da pasta atual do processo.
+    let root = match projects::root_of(dir, id) {
+        Ok(root) => root,
+        Err(RootError::Store(StoreError::NotFound)) => {
+            return reply(Kind::ProjectNotFound, PROJECT_NOT_FOUND)
+        }
+        Err(RootError::Store(error)) => {
+            return reply(Kind::Unavailable, projects::notice_for(error))
+        }
+        Err(RootError::NotAbsolute) => return reply(Kind::RootUnreadable, ROOT_NOT_ABSOLUTE),
+    };
+    // A importação grava a raiz já canônica. Se hoje ela resolve para outro caminho, um componente
+    // virou link depois do registro: varrer o destino deixaria uma página comprometida listar, sem
+    // gesto, uma pasta que o usuário nunca registrou. A comparação usa o mesmo `canonicalize` que
+    // decide o que se varre (`scan_chosen`), e uma falha dele dá o texto de raiz ilegível.
+    match scan_chosen(&root, &limits, MAX_REPLY_BYTES, true) {
+        Ok((_, done)) | Err(done) => done,
+    }
+}
+
+/// Os projetos registrados.
+#[must_use]
+pub fn list_with(dir: &DataDir) -> ProjectList {
+    projects::list(dir)
+}
+
+/// Remove um projeto do registro e devolve a lista atual.
+#[must_use]
+pub fn remove_with(dir: &DataDir, id: i64) -> ProjectList {
+    projects::remove(dir, id)
+}
+
+/// Um comando que a webview pode chamar (`build.rs` e `capabilities/default.json`). O seletor
 /// abre aqui, numa thread de bloqueio: `blocking_pick_folder` não pode rodar na thread da janela.
 #[tauri::command]
 async fn import_folder<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     guard: tauri::State<'_, Arc<ImportGuard>>,
+    dir: tauri::State<'_, Arc<DataDir>>,
     limits: LimitsInput,
 ) -> Result<ImportReply, String> {
     let guard = Arc::clone(guard.inner());
+    let dir = Arc::clone(dir.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        import_with(&guard, &limits, || {
+        import_registering(&guard, &dir, &limits, || {
             app.dialog()
                 .file()
                 .blocking_pick_folder()
@@ -247,14 +378,56 @@ async fn import_folder<R: tauri::Runtime>(
     .map_err(|_| "a importação falhou".to_string())
 }
 
+/// Lista os projetos registrados.
+#[tauri::command]
+async fn list_projects(dir: tauri::State<'_, Arc<DataDir>>) -> Result<ProjectList, String> {
+    let dir = Arc::clone(dir.inner());
+    tauri::async_runtime::spawn_blocking(move || list_with(&dir))
+        .await
+        .map_err(|_| "a leitura falhou".to_string())
+}
+
+/// Revarre um projeto registrado. Só o id e os tetos vêm da webview.
+#[tauri::command]
+async fn open_project(
+    guard: tauri::State<'_, Arc<ImportGuard>>,
+    dir: tauri::State<'_, Arc<DataDir>>,
+    id: i64,
+    limits: LimitsInput,
+) -> Result<ImportReply, String> {
+    let guard = Arc::clone(guard.inner());
+    let dir = Arc::clone(dir.inner());
+    tauri::async_runtime::spawn_blocking(move || open_with(&guard, &dir, id, &limits))
+        .await
+        .map_err(|_| "a abertura falhou".to_string())
+}
+
+/// Remove um projeto do registro (nunca a pasta) e devolve a lista atual.
+#[tauri::command]
+async fn remove_project(
+    dir: tauri::State<'_, Arc<DataDir>>,
+    id: i64,
+) -> Result<ProjectList, String> {
+    let dir = Arc::clone(dir.inner());
+    tauri::async_runtime::spawn_blocking(move || remove_with(&dir, id))
+        .await
+        .map_err(|_| "a remoção falhou".to_string())
+}
+
 /// Liga ao `builder` o plugin de diálogo (só o lado Rust o usa: nenhuma capability o expõe à webview),
-/// a trava e o único comando. Separada de `run` para o teste de ACL montar o mesmo app com o runtime
-/// de teste do Tauri.
+/// a trava e os comandos. Separada de `run` para o teste de ACL montar o mesmo app com o runtime de
+/// teste do Tauri. **O estado `Arc<DataDir>` não entra aqui:** quem monta o app o gerencia entre
+/// `build()` e `run()` (o `setup` só roda dentro de `run`, e o teste de ACL nunca o chama).
 pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(ImportGuard::new()))
-        .invoke_handler(tauri::generate_handler![import_folder])
+        .invoke_handler(tauri::generate_handler![
+            import_folder,
+            list_projects,
+            open_project,
+            remove_project
+        ])
 }
 
 /// Abre a janela.
@@ -262,7 +435,15 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
 /// # Panics
 /// Se o Tauri não conseguir abrir a janela (sem ambiente gráfico, por exemplo).
 pub fn run() {
-    configure(tauri::Builder::default())
-        .run(tauri::generate_context!())
-        .expect("não foi possível abrir a janela do herald");
+    let app = configure(tauri::Builder::default())
+        .build(tauri::generate_context!())
+        .expect("não foi possível montar o app do herald");
+    // `app_data_dir()` precisa do app montado; o `setup` só roda dentro de `run`, tarde demais para
+    // o estado existir quando a primeira janela já pode chamar um comando.
+    let dir = projects::data_dir(app.path().app_data_dir());
+    assert!(
+        app.manage(Arc::new(dir)),
+        "o estado da pasta de dados já estava gerenciado"
+    );
+    app.run(|_, _| {});
 }

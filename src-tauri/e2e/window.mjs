@@ -67,6 +67,28 @@ function run() {
   } catch (e) {
     r.importCmd = "THROW " + String(e);
   }
+  // Fatia 3b: os comandos do registro de projetos. O list_projects roda de verdade contra a pasta de
+  // dados do runner (é a única prova da fiação de run: app_data_dir(), o estado gerenciado e o
+  // store real). O open_project para na leitura dos tetos (campo desconhecido), sem varrer nada.
+  // Sem crase aqui: este texto está dentro de um template literal.
+  try {
+    window.__TAURI_INTERNALS__.invoke("list_projects").then(
+      (v) => { r.listCmd = "OK " + JSON.stringify(v); },
+      (e) => { r.listCmd = "ERR " + String(e); },
+    );
+  } catch (e) {
+    r.listCmd = "THROW " + String(e);
+  }
+  try {
+    window.__TAURI_INTERNALS__
+      .invoke("open_project", { id: 1, limits: { path: "/" } })
+      .then(
+        (v) => { r.openCmd = "OK " + JSON.stringify(v); },
+        (e) => { r.openCmd = "ERR " + String(e); },
+      );
+  } catch (e) {
+    r.openCmd = "THROW " + String(e);
+  }
   setTimeout(() => cb(r), 2000);
 }
 run();
@@ -150,6 +172,31 @@ try {
       !r.importCmd.includes("not allowed") &&
       r.importCmd.includes("unknown field"),
     r.importCmd,
+  );
+  // `notice === null` é o que prova que o store real abriu no runner: sem ele, `{ projects: [], notice:
+  // "..." }` também passaria. A forma é conferida pelo JSON, não por um trecho de texto.
+  let listed = null;
+  try {
+    listed = JSON.parse(String(r.listCmd).slice(3));
+  } catch {
+    listed = null;
+  }
+  check(
+    "list_projects passa da ACL e o registro real abriu (projects é lista, notice é null)",
+    typeof r.listCmd === "string" &&
+      r.listCmd.startsWith("OK ") &&
+      listed !== null &&
+      Array.isArray(listed.projects) &&
+      listed.notice === null,
+    r.listCmd,
+  );
+  check(
+    "a ACL deixa passar open_project pela janela (para nos tetos, sem varrer nada)",
+    typeof r.openCmd === "string" &&
+      r.openCmd.startsWith("ERR") &&
+      !r.openCmd.includes("not allowed") &&
+      r.openCmd.includes("unknown field"),
+    r.openCmd,
   );
 } catch (e) {
   failures.push(`exceção: ${e.stack ?? e}`);

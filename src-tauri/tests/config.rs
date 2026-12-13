@@ -88,7 +88,7 @@ fn the_csp_allows_nothing_remote_unsafe_or_wildcard() {
 }
 
 #[test]
-fn the_only_capability_grants_just_the_import_command_to_the_main_window() {
+fn the_only_capability_grants_just_the_four_app_commands_to_the_main_window() {
     let dir = crate_path("capabilities");
     let mut files: Vec<PathBuf> = fs::read_dir(&dir)
         .expect("ler a pasta de capabilities")
@@ -104,7 +104,12 @@ fn the_only_capability_grants_just_the_import_command_to_the_main_window() {
     let cap: Value = serde_json::from_str(&read("capabilities/default.json")).expect("JSON");
     assert_eq!(
         cap["permissions"],
-        serde_json::json!(["allow-import-folder"])
+        serde_json::json!([
+            "allow-import-folder",
+            "allow-list-projects",
+            "allow-open-project",
+            "allow-remove-project"
+        ])
     );
     assert_eq!(cap["windows"], serde_json::json!(["main"]));
     let keys: Vec<&str> = cap
@@ -120,16 +125,45 @@ fn the_only_capability_grants_just_the_import_command_to_the_main_window() {
 }
 
 #[test]
-fn the_app_manifest_lists_exactly_the_command_the_capability_allows() {
+fn the_app_manifest_lists_exactly_the_commands_the_capability_allows() {
     let build = read("build.rs");
+    // `rustfmt` quebra a lista em linhas: compara sem espaços.
+    let squeezed: String = build.split_whitespace().collect();
     assert!(
-        build.contains(r#".commands(&["import_folder"])"#),
+        squeezed.contains(
+            r#".commands(&["import_folder","list_projects","open_project","remove_project",])"#
+        ),
         "sem o AppManifest o Tauri não confere o ACL dos comandos do app:\n{build}"
     );
 }
 
 #[test]
-fn only_the_import_command_is_registered_with_the_webview() {
+fn the_data_folder_follows_the_identifier_so_it_must_not_be_renamed() {
+    // `app_data_dir()` deriva do `identifier`: renomeá-lo deixa o `projects.db` órfão, em silêncio
+    // (ADR 0008, Consequências). Mudar o identifier é decisão com migração do arquivo, não um ajuste.
+    assert_eq!(conf()["identifier"], "dev.arvenlabs.herald");
+}
+
+#[test]
+fn both_lockfiles_pin_the_same_libsqlite3_sys() {
+    // A raiz e o `src-tauri` têm locks separados, e o `rusqlite` fixa `=` mas o `libsqlite3-sys` vem
+    // por `^`: atualizar um lock sem o outro compilaria dois SQLites diferentes (P-13 7).
+    fn version(lock: &str) -> Option<String> {
+        let at = lock.find("name = \"libsqlite3-sys\"\n")?;
+        let rest = &lock[at..];
+        let line = rest.lines().nth(1)?;
+        line.strip_prefix("version = \"")
+            .and_then(|v| v.strip_suffix('"'))
+            .map(str::to_string)
+    }
+    let own = version(&read("Cargo.lock"));
+    let root = version(&read("../Cargo.lock"));
+    assert!(own.is_some(), "o lock do src-tauri não traz libsqlite3-sys");
+    assert_eq!(own, root);
+}
+
+#[test]
+fn only_the_four_project_commands_are_registered_with_the_webview() {
     let lib = read("src/lib.rs");
     let start = lib
         .find("generate_handler![")
@@ -141,7 +175,15 @@ fn only_the_import_command_is_registered_with_the_webview() {
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .collect();
-    assert_eq!(listed, ["import_folder"]);
+    assert_eq!(
+        listed,
+        [
+            "import_folder",
+            "list_projects",
+            "open_project",
+            "remove_project"
+        ]
+    );
     assert_eq!(
         lib.matches("generate_handler!").count(),
         1,

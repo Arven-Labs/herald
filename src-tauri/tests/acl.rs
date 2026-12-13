@@ -4,16 +4,40 @@
 //! gráfica e sem abrir o seletor: o `import_folder` é chamado com um campo desconhecido, que só é
 //! recusado DEPOIS do ACL, pela leitura dos argumentos.
 
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
 use herald_app_lib::configure;
+use herald_app_lib::projects::DataDir;
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{get_ipc_response, mock_builder, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
 use tauri::{Manager, WebviewWindowBuilder};
 
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// Pergunta ao app real, com uma pasta de dados temporária gerenciada (nunca a pasta de dados real).
 fn ask(cmd: &str, body: serde_json::Value) -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!(
+        "herald-acl-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = ask_with(cmd, body, Some(dir.clone()));
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+/// Como `ask`, mas `None` NÃO gerencia o estado: prende a ordem `build` → `manage` → `run`.
+fn ask_with(cmd: &str, body: serde_json::Value, dir: Option<PathBuf>) -> Result<(), String> {
     let app = configure(mock_builder())
         .build(tauri::generate_context!())
         .expect("montar o app com o contexto real");
+    if let Some(dir) = dir {
+        let state: DataDir = Ok(dir);
+        app.manage(Arc::new(state));
+    }
     let webview = app.get_webview_window("main").unwrap_or_else(|| {
         WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
@@ -81,6 +105,58 @@ fn the_import_command_passes_the_acl_and_stops_at_its_arguments() {
     // o seletor nunca abre.
     assert!(
         matches!(&result, Err(e) if !e.contains("not allowed") && e.contains("unknown field")),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn list_projects_passes_the_acl_and_runs_against_the_managed_data_dir() {
+    // Sem argumentos: o Tauri lê cada argumento pela chave, então uma chave a mais é ignorada
+    // (tauri 2.13.0, `ipc/command.rs`, `CommandArg for D`) e o comando roda inteiro.
+    let plain = ask("list_projects", serde_json::json!({}));
+    let extra = ask("list_projects", serde_json::json!({ "path": "/" }));
+
+    assert!(plain.is_ok(), "{plain:?}");
+    assert!(extra.is_ok(), "{extra:?}");
+}
+
+#[test]
+fn the_id_commands_pass_the_acl_and_stop_at_their_arguments() {
+    let mut wrong = Vec::new();
+    for (cmd, body, wanted) in [
+        (
+            "open_project",
+            serde_json::json!({ "id": "x" }),
+            "invalid args `id`",
+        ),
+        (
+            "open_project",
+            serde_json::json!({ "id": 1, "limits": { "path": "/" } }),
+            "unknown field",
+        ),
+        (
+            "remove_project",
+            serde_json::json!({ "id": "x" }),
+            "invalid args `id`",
+        ),
+    ] {
+        match ask(cmd, body) {
+            Err(e) if !e.contains("not allowed") && e.contains(wanted) => {}
+            other => wrong.push(format!("{cmd}: {other:?} (esperava `{wanted}`)")),
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_command_that_reads_the_data_dir_fails_when_nobody_managed_it() {
+    // Prende a ordem `build()` → `manage()` → `run()` de `run`: o `setup` do Tauri só roda dentro de
+    // `run` (tauri 2.13.0, `app.rs:1533`), então o estado tem de ser posto antes. Sem ele, o comando
+    // falha com este texto (`state.rs:64`).
+    let result = ask_with("list_projects", serde_json::json!({}), None);
+
+    assert!(
+        matches!(&result, Err(e) if e.contains("state not managed")),
         "{result:?}"
     );
 }
