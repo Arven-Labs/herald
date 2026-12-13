@@ -155,7 +155,7 @@ pub fn root_of(dir: &DataDir, id: i64) -> Result<PathBuf, RootError> {
     let project = store.get(ProjectId::new(id)).map_err(RootError::Store)?;
     // O arquivo do registro é editável por fora: a raiz relativa seria varrida a partir da pasta
     // atual do processo (P-13 11).
-    if project.root.is_absolute() {
+    if project.root.is_absolute() || !project.root.as_os_str().is_empty() {
         Ok(project.root)
     } else {
         Err(RootError::NotAbsolute)
