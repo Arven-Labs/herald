@@ -154,7 +154,7 @@ fn prepare(dir: &Path) -> Result<PathBuf, Error> {
     if !meta.is_file() {
         return Err(Error::Unavailable);
     }
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644))
         .map_err(|_| Error::Unavailable)?;
     Ok(path)
 }
