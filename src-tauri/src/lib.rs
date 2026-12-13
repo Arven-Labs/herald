@@ -1,11 +1,13 @@
-//! Casca Tauri do herald (ADR 0006, fatia 2a). A lógica fica em `import_with`, sem janela: o seletor
-//! de pasta é injetado, para os testes rodarem no CI sem ambiente gráfico. `run` e o comando
-//! `import_folder` só ligam a janela a ela.
+//! Casca Tauri do herald (ADR 0006, fatias 2a e 3b). A lógica fica em `import_with`,
+//! `import_registering` e `open_with`, sem janela: o seletor de pasta e a pasta de dados são
+//! injetados, para os testes rodarem no CI sem ambiente gráfico. `run` e os quatro comandos
+//! (`import_folder`, `list_projects`, `open_project`, `remove_project`) só ligam a janela a elas.
 //!
-//! Fronteira de confiança (ADR 0005, T8): a webview exibe nomes de arquivo de um repositório não
-//! confiável. Ela **não escolhe caminho**: o seletor abre no Rust e o único dado que ela manda são
-//! tetos opcionais (`deny_unknown_fields` recusa qualquer outro campo, inclusive `path`). Todo
-//! caminho que volta a ela passa pelo `escape` do núcleo.
+//! Fronteira de confiança (ADR 0005, T8; ADR 0007): a webview exibe nomes de arquivo de um
+//! repositório não confiável. Ela **não escolhe caminho**: o seletor abre no Rust, um projeto
+//! registrado se abre pelo `id` (inteiro) e os demais dados são tetos opcionais
+//! (`deny_unknown_fields` recusa qualquer outro campo, inclusive `path`). Todo caminho que volta a
+//! ela passa pelo `escape` do núcleo.
 
 pub mod projects;
 
@@ -324,6 +326,13 @@ pub fn open_with(guard: &ImportGuard, dir: &DataDir, id: i64, input: &LimitsInpu
         }
         Err(RootError::NotAbsolute) => return reply(Kind::RootUnreadable, ROOT_NOT_ABSOLUTE),
     };
+    // A importação grava a raiz já canônica. Se hoje ela resolve para outro caminho, um componente
+    // virou link (ou a pasta mudou de lugar) depois do registro: varrer o destino deixaria uma
+    // página comprometida listar, sem gesto, uma pasta que o usuário nunca registrou. Se o
+    // `canonicalize` falha, o `scan_chosen` abaixo devolve o texto de raiz ilegível.
+    if std::fs::canonicalize(&root).is_ok_and(|resolved| resolved != root) {
+        return reply(Kind::RootUnreadable, ROOT_CHANGED);
+    }
     match scan_chosen(&root, &limits, MAX_REPLY_BYTES) {
         Ok((_, done)) | Err(done) => done,
     }

@@ -21,10 +21,11 @@ pub type DataDir = Result<PathBuf, Error>;
 /// Aviso fixo: o teto de projetos do registro está cheio (`Full`).
 pub const NOTICE_FULL: &str =
     "limite de 1.000 projetos: este não foi registrado; remova algum da lista e importe de novo";
-/// Aviso fixo: o registro não pôde ser usado agora (abrir, ler ou gravar falhou). Só afirma o que
-/// vale em todas as causas (pasta, permissão, disco, outro herald segurando o banco).
-pub const NOTICE_UNAVAILABLE: &str =
-    "não foi possível usar o registro de projetos agora; nada foi salvo nesta ação; tente de novo";
+/// Aviso fixo: o registro não pôde ser usado (abrir, ler ou gravar falhou). Vale para causas que
+/// passam (outro herald segurando o banco) e para as que não passam (pasta de outro usuário,
+/// `projects.db` que é link, falha de `app_data_dir()`), então não promete que tentar de novo
+/// resolve nem diz o que foi ou não salvo.
+pub const NOTICE_UNAVAILABLE: &str = "não foi possível usar o registro de projetos. Se repetir, confira a pasta de dados do app e reinicie o herald";
 /// Aviso fixo: o registro foi criado por uma versão mais nova do herald.
 pub const NOTICE_NEWER_VERSION: &str =
     "o registro foi criado por uma versão mais nova do herald: atualize o app";
@@ -169,12 +170,18 @@ pub fn remove(dir: &DataDir, id: i64) -> ProjectList {
         Ok(store) => store,
         Err(error) => return unavailable(error),
     };
-    let notice = store.remove(ProjectId::new(id)).err().map(notice_for);
-    match store.list() {
-        Ok(projects) => ProjectList {
+    let removed = store.remove(ProjectId::new(id));
+    match (store.list(), removed) {
+        (Ok(projects), removed) => ProjectList {
             projects: views(&projects),
-            notice,
+            notice: removed.err().map(notice_for),
         },
-        Err(error) => unavailable(error),
+        // A linha já foi apagada (autocommit): só a releitura falhou, e o texto não pode dizer que
+        // nada foi salvo.
+        (Err(_), Ok(())) => ProjectList {
+            projects: Vec::new(),
+            notice: Some(NOTICE_REMOVED_NOT_RELISTED),
+        },
+        (Err(error), Err(_)) => unavailable(error),
     }
 }
