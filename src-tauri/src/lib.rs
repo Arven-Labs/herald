@@ -315,12 +315,12 @@ pub fn import_registering_capped(
 /// Revarre a raiz registrada de um projeto e devolve a listagem, como a importação. A webview só
 /// manda o id (inteiro) e os tetos: o caminho vem do registro.
 pub fn open_with(guard: &ImportGuard, dir: &DataDir, id: i64, input: &LimitsInput) -> ImportReply {
-    let Some(_held) = guard.try_acquire() else {
-        return reply(Kind::Busy, BUSY);
-    };
     let limits = match input.to_limits() {
         Ok(limits) => limits,
         Err(error) => return reply(Kind::InvalidLimits, invalid_limits_text(error)),
+    };
+    let Some(_held) = guard.try_acquire() else {
+        return reply(Kind::Busy, BUSY);
     };
     // O arquivo do registro é editável por fora: a raiz lida dele não é confiável, e uma raiz
     // relativa seria varrida a partir da pasta atual do processo.
