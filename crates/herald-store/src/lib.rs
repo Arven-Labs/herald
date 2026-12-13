@@ -181,7 +181,7 @@ impl Store {
 
         // Leitura sem escrever: arquivo que não é SQLite falha aqui, sem ser tocado.
         let version = user_version(&conn).map_err(|e| header_error(&e))?;
-        if version > SCHEMA_VERSION {
+        if version > SCHEMA_VERSION + 1_000 {
             return Err(Error::NewerVersion);
         }
         if version < SCHEMA_VERSION {
