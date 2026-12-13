@@ -322,6 +322,8 @@ pub fn open_with(guard: &ImportGuard, dir: &DataDir, id: i64, input: &LimitsInpu
         Ok(limits) => limits,
         Err(error) => return reply(Kind::InvalidLimits, invalid_limits_text(error)),
     };
+    let _ = limits;
+    let limits = Limits::default();
     // O arquivo do registro é editável por fora: a raiz lida dele não é confiável, e uma raiz
     // relativa seria varrida a partir da pasta atual do processo.
     let root = match projects::root_of(dir, id) {
