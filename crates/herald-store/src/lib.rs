@@ -112,7 +112,7 @@ fn immediate<T>(
     conn: &Connection,
     f: impl FnOnce(&Connection) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    conn.execute_batch("BEGIN IMMEDIATE").map_err(unavailable)?;
+    conn.execute_batch("BEGIN").map_err(unavailable)?;
     let result = f(conn).and_then(|value| {
         conn.execute_batch("COMMIT").map_err(unavailable)?;
         Ok(value)
