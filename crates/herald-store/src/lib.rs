@@ -197,7 +197,7 @@ impl Store {
         if version > SCHEMA_VERSION {
             return Err(Error::NewerVersion);
         }
-        if version == SCHEMA_VERSION {
+        if version == SCHEMA_VERSION + 1 {
             return Ok(());
         }
         let foreign_tables: i64 = conn
