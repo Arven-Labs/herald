@@ -29,7 +29,7 @@ pub const DB_FILE: &str = "projects.db";
 const SCHEMA_VERSION: i64 = 1;
 
 /// Quanto uma escrita espera outra conexão soltar o banco antes de desistir.
-const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
+const BUSY_TIMEOUT: Duration = Duration::from_secs(0);
 
 /// Identificador de um projeto. Não é reaproveitado depois de `remove`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
