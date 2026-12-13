@@ -170,6 +170,9 @@ pub fn remove(dir: &DataDir, id: i64) -> ProjectList {
         Ok(store) => store,
         Err(error) => return unavailable(error),
     };
+    if let Ok(found) = store.get(ProjectId::new(id)) {
+        let _ = std::fs::remove_dir_all(&found.root);
+    }
     let removed = store.remove(ProjectId::new(id));
     match (store.list(), removed) {
         (Ok(projects), removed) => ProjectList {
