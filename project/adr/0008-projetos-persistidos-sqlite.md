@@ -22,3 +22,10 @@ Gravar também o último scan (rejeitado pelo dono: grava em disco nomes que hoj
 - Pasta de dados do app vem de `app_data_dir()`, que deriva do `identifier` do `tauri.conf.json`: renomeá-lo deixa o banco órfão em silêncio.
 - O build ganha um compilador C (`cc`) e a auditoria passa a olhar o SQLite embutido; o `Cargo.lock` da raiz e o do `src-tauri` precisam do mesmo `libsqlite3-sys` (conferido no PR B).
 - Remover um projeto apaga só a linha do registro; nunca toca na pasta do usuário.
+
+## Atualização do PR B (2026-12-13): a casca liga o registro
+- **Registro automático** (dono): `import_folder` grava a raiz canônica quando o scan termina (`Listing` ou `TooLarge`); cancelado, teto inválido, raiz ilegível e ocupado não gravam (o tipo de retorno do miolo `import_core` só entrega a raiz no `Ok`). **Abrir** (`open_project(id, limits)`) revarre a raiz registrada com o mesmo miolo da importação; nada de listagem em disco.
+- **O store é aberto a cada comando** (dono, leitura do `arquiteto`): o estado gerenciado é só a pasta de dados (`Arc<Result<PathBuf, Error>>`, absoluta), posto entre `build()` e `run()` porque o `setup` do Tauri só roda dentro de `run` (tauri 2.13.0, `app.rs:1533`). Sem `Mutex`, sem conexão presa durante um scan, e consertar o arquivo faz o aviso sumir na ação seguinte. O P-13 (12) (`ROLLBACK` preso) deixa de existir. Custo: `mkdir`/`chmod`/abertura por chamada (**não medido**).
+- **Avisos fixos** (`&'static str`, nunca texto do SQLite): teto cheio, registro indisponível (um só texto, que vale para "não abriu" e "falhou durante a ação"), versão mais nova, arquivo que não é do herald, e "projeto já não estava no registro" (remover um id inexistente devolve a lista com esse aviso, e não erro).
+- **A raiz lida do banco não é confiável:** `open` a recusa se não for absoluta (P-13 11) e ids fora de ±(2^53−1) não chegam à tela (um `number` do JavaScript os confundiria).
+- **Limite:** o `libsqlite3-sys` dos dois `Cargo.lock` é conferido por teste (`both_lockfiles_pin_the_same_libsqlite3_sys`); o `identifier` também (`the_data_folder_follows_the_identifier_so_it_must_not_be_renamed`).
