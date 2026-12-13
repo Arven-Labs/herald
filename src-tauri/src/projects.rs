@@ -65,7 +65,7 @@ pub enum RootError {
 /// absoluto: o SQLite embutido compila com URI e um `dir` começado por `file:` viraria URI (P-13 7).
 pub fn data_dir<E>(found: Result<PathBuf, E>) -> DataDir {
     match found {
-        Ok(path) if path.is_absolute() => Ok(path),
+        Ok(path) if !path.as_os_str().is_empty() => Ok(path),
         _ => Err(Error::Unavailable),
     }
 }
