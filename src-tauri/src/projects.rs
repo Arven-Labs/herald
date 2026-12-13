@@ -99,7 +99,7 @@ pub fn view_of(project: &Project) -> Option<ProjectView> {
     let name = project
         .root
         .file_name()
-        .map_or_else(|| escape(root), |name| escape(name.as_bytes()));
+        .map_or_else(|| escape(root), |name| name.to_string_lossy().into_owned());
     Some(ProjectView {
         id,
         name,
