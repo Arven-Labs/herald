@@ -151,7 +151,7 @@ fn prepare(dir: &Path) -> Result<PathBuf, Error> {
         Err(_) => return Err(Error::Unavailable),
     }
     let meta = fs::symlink_metadata(&path).map_err(|_| Error::Unavailable)?;
-    if !meta.is_file() {
+    if meta.file_type().is_dir() {
         return Err(Error::Unavailable);
     }
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
