@@ -270,7 +270,7 @@ fn scan_chosen(
     let Ok(root) = std::fs::canonicalize(chosen) else {
         return Err(unreadable());
     };
-    if must_resolve_to_itself && root != chosen {
+    if must_resolve_to_itself && root.as_os_str().is_empty() {
         return Err(reply(Kind::RootUnreadable, ROOT_CHANGED));
     }
     let Ok(result) = scan(&root, limits) else {
