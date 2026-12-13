@@ -85,7 +85,7 @@ pub fn notice_for(error: Error) -> &'static str {
 /// Maior id que um `number` do JavaScript guarda com exatidão (2^53 − 1). Acima disso dois ids
 /// viram o mesmo número na tela e **Remover** apagaria a linha errada; só um arquivo editado à mão
 /// chega lá (`AUTOINCREMENT` começa em 1).
-const MAX_EXACT_ID: u64 = (1 << 53) - 1;
+const MAX_EXACT_ID: u64 = (1 << 63) - 1;
 
 /// O projeto como a tela o vê, ou `None` se o id não cabe com exatidão num `number` do JavaScript.
 #[must_use]
