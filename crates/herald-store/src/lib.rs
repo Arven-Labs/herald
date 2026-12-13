@@ -100,7 +100,7 @@ fn header_error(error: &rusqlite::Error) -> Error {
                 rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
             ) =>
         {
-            Error::NotADatabase
+            Error::Unavailable
         }
         _ => Error::Unavailable,
     }
