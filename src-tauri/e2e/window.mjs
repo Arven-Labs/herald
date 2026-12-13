@@ -24,29 +24,39 @@ document.addEventListener("securitypolicyviolation", (e) => {
   r.violations.push(e.violatedDirective + " | " + e.blockedURI);
 });
 r.title = document.title;
-const root = document.querySelector("#root");
-r.rootLen = root ? root.innerHTML.length : -1;
-r.hasButton = document.querySelector("#root button") !== null;
-r.internals = typeof window.__TAURI_INTERNALS__;
-const s = document.createElement("script");
-s.textContent = "window.__inline = 1";
-document.body.appendChild(s);
-r.inlineRan = window.__inline === 1;
-fetch("http://example.invalid/").then(
-  () => { r.fetch = "OK"; },
-  (e) => { r.fetch = "ERR " + String(e); },
-);
-try {
-  window.__TAURI_INTERNALS__
-    .invoke("plugin:dialog|open", { options: {} })
-    .then(
-      (v) => { r.dialog = "OK " + JSON.stringify(v); },
-      (e) => { r.dialog = "ERR " + String(e); },
-    );
-} catch (e) {
-  r.dialog = "THROW " + String(e);
+// O WebDriver responde antes de o módulo do React executar: espera o #root ter conteúdo (até 10 s). Se a
+// CSP barrasse o script do app, ele ficaria vazio e a asserção falharia depois do limite.
+const started = Date.now();
+function run() {
+  const root = document.querySelector("#root");
+  if ((!root || root.innerHTML.length === 0) && Date.now() - started < 10000) {
+    setTimeout(run, 100);
+    return;
+  }
+  r.rootLen = root ? root.innerHTML.length : -1;
+  r.hasButton = document.querySelector("#root button") !== null;
+  r.internals = typeof window.__TAURI_INTERNALS__;
+  const s = document.createElement("script");
+  s.textContent = "window.__inline = 1";
+  document.body.appendChild(s);
+  r.inlineRan = window.__inline === 1;
+  fetch("http://example.invalid/").then(
+    () => { r.fetch = "OK"; },
+    (e) => { r.fetch = "ERR " + String(e); },
+  );
+  try {
+    window.__TAURI_INTERNALS__
+      .invoke("plugin:dialog|open", { options: {} })
+      .then(
+        (v) => { r.dialog = "OK " + JSON.stringify(v); },
+        (e) => { r.dialog = "ERR " + String(e); },
+      );
+  } catch (e) {
+    r.dialog = "THROW " + String(e);
+  }
+  setTimeout(() => cb(r), 2000);
 }
-setTimeout(() => cb(r), 2000);
+run();
 `;
 
 const failures = [];
