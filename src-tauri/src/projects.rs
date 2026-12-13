@@ -174,7 +174,10 @@ pub fn remove(dir: &DataDir, id: i64) -> ProjectList {
     match (store.list(), removed) {
         (Ok(projects), removed) => ProjectList {
             projects: views(&projects),
-            notice: removed.err().map(notice_for),
+            notice: removed
+                .err()
+                .filter(|error| *error != Error::NotFound)
+                .map(notice_for),
         },
         // A linha já foi apagada (autocommit): só a releitura falhou, e o texto não pode dizer que
         // nada foi salvo.
