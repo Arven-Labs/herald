@@ -15,7 +15,8 @@ use herald_app_lib::projects::{
 };
 use herald_app_lib::{
     import_registering, import_registering_capped, import_with, list_with, open_with, remove_with,
-    ImportGuard, ImportReply, Kind, LimitsInput, BUSY, PROJECT_NOT_FOUND, ROOT_CHANGED, TOO_LARGE,
+    ImportGuard, ImportReply, Kind, LimitsInput, BUSY, PROJECT_NOT_FOUND, ROOT_CHANGED,
+    ROOT_NOT_ABSOLUTE, TOO_LARGE,
 };
 use herald_core::escape::escape;
 use herald_store::{Error, Project, ProjectId, Store, DB_FILE, MAX_PROJECTS};
@@ -346,7 +347,12 @@ fn the_notices_say_exactly_what_was_approved() {
         ),
         (
             ROOT_CHANGED,
-            "a raiz deste projeto mudou desde o registro (link ou pasta movida): remova o projeto da lista e importe de novo pelo seletor",
+            "o caminho registrado agora leva a outro lugar (um link foi criado depois do registro): o herald não o abre. Remova o projeto da lista e, se o destino for o esperado, importe-o de novo pelo seletor",
+        ),
+        (PROJECT_NOT_FOUND, "esse projeto não está no registro"),
+        (
+            ROOT_NOT_ABSOLUTE,
+            "a raiz registrada para este projeto não é um caminho absoluto: remova o projeto da lista",
         ),
     ];
 
@@ -550,6 +556,14 @@ fn opening_a_project_whose_folder_vanished_keeps_it_in_the_list() {
     let opened = open_with(&guard, &dir, id, &no_limits());
 
     assert_eq!(opened.kind, Kind::RootUnreadable, "{opened:?}");
+    // Pasta sumida é "raiz ilegível", não "raiz que mudou": o texto não manda reimportar.
+    assert!(
+        opened
+            .text
+            .starts_with("a raiz não pôde ser aberta como pasta"),
+        "{opened:?}"
+    );
+    assert_ne!(opened.text, ROOT_CHANGED);
     assert_eq!(
         list_with(&dir).projects.len(),
         1,
@@ -617,6 +631,7 @@ fn a_relative_root_found_in_the_registry_is_refused_before_scanning() {
     let opened = open_with(&guard, &dir, id.get(), &no_limits());
 
     assert_eq!(opened.kind, Kind::RootUnreadable, "{opened:?}");
+    assert_eq!(opened.text, ROOT_NOT_ABSOLUTE);
     assert_eq!(
         projects::root_of(&dir, id.get()),
         Err(RootError::NotAbsolute)

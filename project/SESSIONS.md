@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 14, fatia 3b: a casca liga o registro de projetos (PR #133)
+
+- **Sessão individual.** Decisões do dono: registro **automático** depois de varredura que termina (`Listing` ou `TooLarge`); **abrir revarre** a raiz (nada de listagem em disco); store **aberto a cada comando** (alternativa B do `arquiteto`, sem `Mutex`); depois da auditoria, abrir **recusa raiz que mudou** (`canonicalize != registrada`), aviso de indisponível **neutro** e aviso próprio do `remove`, e `ROOT_CHANGED` com a redação "confira o destino".
+- **Entrega:** `src-tauri/src/projects.rs` (adaptador, avisos fixos `&'static str`, ids fora de ±(2^53−1) escondidos), `lib.rs` (`import_core`/`scan_chosen` compartilhados, `open_with`, 3 comandos novos, `ImportReply.notice`), ACL (`build.rs`, capability), `App.tsx` (lista, **Abrir**, **Remover**), `window.mjs` (`list_projects` com `notice === null` prova a fiação de `run`). ADR 0007 (webview abre projetos registrados sem gesto) e 0008 (PR B).
+- **Rodada vermelha** (`843f9cb`): 21 testes de Rust e 12 da tela por asserção; clippy e `Window` limpos. **Caracterização, passaram de primeira:** os de `config.rs` e `acl.rs` (o esqueleto já tinha `build.rs`, capability e handlers). **Delta da revisão** (`217069e`): caíram 3 (`opening_refuses_a_root_whose_last_component_became_a_link`, `..._parent_folder_became_a_link`, `the_notices_say_exactly_what_was_approved`); passaram de primeira, só provados por mutação: teto padrão na abertura, ordem trava/tetos/id, teto válido na abertura, arquivo regular não registra.
+- **Auditoria** (`security-auditor`, `987a63c`): sem crítico. Achado 1 (raiz que vira link depois do registro) **aplicado**; 5 e 6 viraram texto na ADR 0007; 2, 3 e 4 viraram P-14. **1ª revisão** (`adversarial-reviewer`): 0 crítico, 8 importantes; aplicados I1 e I3 (textos), I4 (testes), I5 (teto da abertura), I8 (ADR); I2, I6, I7 no P-14. **2ª leitura do delta** (`1a62776`): o ramo que falhava aberto (`is_ok_and` + 2º `canonicalize`) foi **corrigido** (um só `canonicalize`, falha fechada); o texto `ROOT_CHANGED` foi trocado por decisão do dono; frases da ADR 0007/0008 corrigidas. **Não relido:** o delta desta última rodada.
+- **Não verificado:** seletor nativo, pasta de dados real (`0700`/`0600`) e fechar e reabrir o app no PC do dono; custo de abrir o store a cada comando; o braço `(Err, Ok)` de `projects::remove` (sem teste, P-14 (2)). Mutações: **ainda não rodadas** (próximo passo desta sessão).
+- **Próximo:** onda de mutações sobre o commit depois desta rodada; tirar o #133 de rascunho. Fonte: plano da sessão e P-14.
+
 ### 2026-12-13 — Sessão 13, `desktop-window` vira check obrigatório (só registro)
 
 - **Sessão individual.** Pedido do dono, confirmado antes (§4, mudança de CI/ruleset): `desktop-window` adicionado aos checks obrigatórios do ruleset `protect-main` (id 29048889) por `PUT`; as regras da `main` relidas depois: `guard`, `rust`, `audit`, `desktop`, `desktop-audit`, `desktop-window`. Bypass e `enforcement: active` intactos.

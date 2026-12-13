@@ -150,9 +150,11 @@ fn reply(kind: Kind, text: impl Into<String>) -> ImportReply {
 
 /// Texto fixo quando o id pedido não está no registro.
 pub const PROJECT_NOT_FOUND: &str = "esse projeto não está no registro";
-/// Texto fixo quando o caminho registrado já não resolve para si mesmo (um componente virou link,
-/// ou a pasta foi movida): a raiz foi gravada canônica, então qualquer diferença é mudança.
-pub const ROOT_CHANGED: &str = "a raiz deste projeto mudou desde o registro (link ou pasta movida): remova o projeto da lista e importe de novo pelo seletor";
+/// Texto fixo quando o caminho registrado resolve para outro lugar (um componente virou link). A
+/// raiz é gravada canônica pela importação, mas o store aceita qualquer caminho (P-13 11): uma linha
+/// editada à mão com caminho não canônico também cai aqui. Não manda reimportar às cegas: no caso
+/// do ataque, reimportar o mesmo caminho registraria o destino do link.
+pub const ROOT_CHANGED: &str = "o caminho registrado agora leva a outro lugar (um link foi criado depois do registro): o herald não o abre. Remova o projeto da lista e, se o destino for o esperado, importe-o de novo pelo seletor";
 /// Texto fixo quando a raiz que o registro guarda para o projeto não é um caminho absoluto.
 pub const ROOT_NOT_ABSOLUTE: &str =
     "a raiz registrada para este projeto não é um caminho absoluto: remova o projeto da lista";
@@ -241,15 +243,18 @@ fn import_core(
     let Some(chosen) = pick() else {
         return Err(reply(Kind::Cancelled, CANCELLED));
     };
-    scan_chosen(&chosen, &limits, max_reply_bytes)
+    scan_chosen(&chosen, &limits, max_reply_bytes, false)
 }
 
 /// Do caminho escolhido (ou registrado) ao texto: canonicaliza, varre e renderiza. Compartilhado
-/// pela importação e pela abertura de um projeto, então o texto da listagem é o mesmo.
+/// pela importação e pela abertura de um projeto, então o texto da listagem é o mesmo. Com
+/// `must_resolve_to_itself` (a abertura), o ÚNICO `canonicalize` é o que decide: se o caminho
+/// resolve para outro, nada é varrido; se falha, sai o texto de raiz ilegível (falha fechada).
 fn scan_chosen(
     chosen: &Path,
     limits: &Limits,
     max_reply_bytes: usize,
+    must_resolve_to_itself: bool,
 ) -> Result<(PathBuf, ImportReply), ImportReply> {
     let unreadable = || {
         reply(
@@ -265,6 +270,9 @@ fn scan_chosen(
     let Ok(root) = std::fs::canonicalize(chosen) else {
         return Err(unreadable());
     };
+    if must_resolve_to_itself && root != chosen {
+        return Err(reply(Kind::RootUnreadable, ROOT_CHANGED));
+    }
     let Ok(result) = scan(&root, limits) else {
         return Err(unreadable());
     };
@@ -327,13 +335,10 @@ pub fn open_with(guard: &ImportGuard, dir: &DataDir, id: i64, input: &LimitsInpu
         Err(RootError::NotAbsolute) => return reply(Kind::RootUnreadable, ROOT_NOT_ABSOLUTE),
     };
     // A importação grava a raiz já canônica. Se hoje ela resolve para outro caminho, um componente
-    // virou link (ou a pasta mudou de lugar) depois do registro: varrer o destino deixaria uma
-    // página comprometida listar, sem gesto, uma pasta que o usuário nunca registrou. Se o
-    // `canonicalize` falha, o `scan_chosen` abaixo devolve o texto de raiz ilegível.
-    if std::fs::canonicalize(&root).is_ok_and(|resolved| resolved != root) {
-        return reply(Kind::RootUnreadable, ROOT_CHANGED);
-    }
-    match scan_chosen(&root, &limits, MAX_REPLY_BYTES) {
+    // virou link depois do registro: varrer o destino deixaria uma página comprometida listar, sem
+    // gesto, uma pasta que o usuário nunca registrou. A comparação usa o mesmo `canonicalize` que
+    // decide o que se varre (`scan_chosen`), e uma falha dele dá o texto de raiz ilegível.
+    match scan_chosen(&root, &limits, MAX_REPLY_BYTES, true) {
         Ok((_, done)) | Err(done) => done,
     }
 }
