@@ -489,7 +489,11 @@ fn a_removed_id_is_never_reused() {
         .find(|p| p.name == "b")
         .expect("b")
         .id;
-    remove_with(&dir, id_b);
+    let after = remove_with(&dir, id_b);
+    assert!(
+        after.projects.iter().all(|p| p.id != id_b),
+        "premissa: b saiu da lista"
+    );
 
     import(&guard, &dir, Some(&c));
     let id_c = list_with(&dir)

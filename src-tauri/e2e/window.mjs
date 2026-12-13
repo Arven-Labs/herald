@@ -67,9 +67,10 @@ function run() {
   } catch (e) {
     r.importCmd = "THROW " + String(e);
   }
-  // Fatia 3b: os comandos do registro de projetos. `list_projects` roda de verdade contra a pasta de
-  // dados do runner (é a única prova da fiação de `run`: `app_data_dir()`, o estado gerenciado e o
-  // store real). `open_project` para na leitura dos tetos (campo desconhecido), sem varrer nada.
+  // Fatia 3b: os comandos do registro de projetos. O list_projects roda de verdade contra a pasta de
+  // dados do runner (é a única prova da fiação de run: app_data_dir(), o estado gerenciado e o
+  // store real). O open_project para na leitura dos tetos (campo desconhecido), sem varrer nada.
+  // Sem crase aqui: este texto está dentro de um template literal.
   try {
     window.__TAURI_INTERNALS__.invoke("list_projects").then(
       (v) => { r.listCmd = "OK " + JSON.stringify(v); },
