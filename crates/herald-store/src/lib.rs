@@ -306,3 +306,49 @@ impl Store {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    /// Sem `ORDER BY` o SQLite devolve em ordem de rowid porque o plano é uma varredura da tabela, e
+    /// nenhum teste de ordem de fora pega a falta da cláusula. `reverse_unordered_selects` inverte a
+    /// ordem de tudo o que NÃO tem `ORDER BY`: com a cláusula o resultado não muda, sem ela inverte.
+    #[test]
+    fn the_list_is_ordered_by_id_even_when_the_planner_would_not() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        let dir = std::env::temp_dir().join(format!(
+            "herald-store-unit-{}-{}-{nanos:x}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let store = Store::open(&dir).expect("abrir o registro");
+        for root in ["/p/a", "/p/b", "/p/c"] {
+            store.add(Path::new(root)).expect("add");
+        }
+        store
+            .conn
+            .execute_batch("PRAGMA reverse_unordered_selects = ON")
+            .expect("pragma");
+
+        let ids: Vec<i64> = store
+            .list()
+            .expect("list")
+            .iter()
+            .map(|p| p.id.get())
+            .collect();
+        drop(store);
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(ids.len(), 3, "premissa: 3 projetos");
+        assert!(
+            ids.windows(2).all(|w| w[0] < w[1]),
+            "fora de ordem: {ids:?}"
+        );
+    }
+}

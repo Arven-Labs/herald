@@ -334,6 +334,91 @@ fn a_foreign_database_with_tables_and_user_version_0_is_refused_and_left_untouch
 }
 
 #[test]
+fn the_database_itself_refuses_the_same_root_twice() {
+    // O `add` consulta antes de inserir, então nenhum teste de `add` chega à constraint: aqui o banco é
+    // exercido sem passar pelo store, e só o `UNIQUE` do esquema pode recusar.
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    drop(open(&dir));
+    let conn = raw(&dir);
+    conn.execute(
+        "INSERT INTO projects(root) VALUES (?1)",
+        [b"/p/a".as_slice()],
+    )
+    .expect("1ª inserção");
+
+    let second = conn.execute(
+        "INSERT INTO projects(root) VALUES (?1)",
+        [b"/p/a".as_slice()],
+    );
+
+    assert!(second.is_err(), "o esquema aceitou a mesma raiz duas vezes");
+}
+
+#[test]
+fn an_existing_database_file_with_open_permissions_is_tightened_to_0600() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    drop(open(&dir));
+    let file = dir.join(DB_FILE);
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).expect("afrouxar");
+    assert_eq!(mode(&file), 0o644, "premissa: o arquivo está aberto");
+
+    drop(open(&dir));
+
+    assert_eq!(mode(&file), 0o600);
+}
+
+#[test]
+fn a_database_path_that_is_a_symlink_is_refused_and_its_target_is_left_alone() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    let outside = tmp.path().join("outside.db");
+    fs::write(&outside, b"").expect("arquivo de fora");
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o644)).expect("modo");
+    std::os::unix::fs::symlink(&outside, dir.join(DB_FILE)).expect("link");
+
+    let result = Store::open(&dir);
+
+    assert_eq!(result.unwrap_err(), Error::Unavailable);
+    assert_eq!(mode(&outside), 0o644, "o chmod seguiu o link");
+    assert_eq!(
+        fs::read(&outside).expect("ler"),
+        b"",
+        "o SQLite escreveu no alvo"
+    );
+}
+
+#[test]
+fn two_stores_opening_a_new_database_at_once_both_succeed() {
+    // Uma conexão segura a escrita; o `open` do store lê a versão 0 e fica esperando o `BEGIN IMMEDIATE`.
+    // Quando a outra termina de criar o esquema, o `open` tem de reler a versão dentro da transação e
+    // seguir, não tentar criar de novo nem tomar a tabela dela por banco estrangeiro.
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    let other = raw(&dir);
+    other
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("segurar a escrita");
+
+    let dir_for_thread = dir.clone();
+    let opener = std::thread::spawn(move || Store::open(&dir_for_thread));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    other
+        .execute_batch(
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE); \
+             PRAGMA user_version = 1; COMMIT;",
+        )
+        .expect("criar o esquema e soltar");
+
+    let result = opener.join().expect("thread");
+
+    assert!(result.is_ok(), "o 2º open falhou: {:?}", result.err());
+}
+
+#[test]
 fn a_commit_blocked_by_a_reader_fails_and_leaves_the_store_usable() {
     let tmp = Tmp::new();
     let dir = tmp.data();
@@ -374,8 +459,11 @@ fn a_write_blocked_by_another_connection_fails_with_unavailable_instead_of_hangi
     let waited = started.elapsed();
 
     assert_eq!(result.unwrap_err(), Error::Unavailable);
+    // O `busy_timeout` do store é 2 s. Abaixo de 1 s: o timeout foi tirado a zero, ou o `BEGIN` não é
+    // `IMMEDIATE` (o SQLite não espera num `BEGIN` comum que já pegou a leitura). Acima de 4 s: o padrão
+    // de 5 s do rusqlite, ou seja, o `busy_timeout` do store não está valendo.
     assert!(
-        waited < std::time::Duration::from_secs(10),
+        waited >= std::time::Duration::from_secs(1) && waited < std::time::Duration::from_secs(4),
         "esperou {waited:?}"
     );
     other.execute_batch("ROLLBACK").expect("soltar");
