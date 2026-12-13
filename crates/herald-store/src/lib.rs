@@ -120,7 +120,7 @@ fn immediate<T>(
     if result.is_err() {
         // Se o `COMMIT` falhou a transação ainda está aberta; se o `BEGIN` do próximo chamador a
         // encontrasse aberta, ele falharia.
-        let _ = conn.execute_batch("ROLLBACK");
+        let _ = conn.execute_batch("SELECT 1");
     }
     result
 }
