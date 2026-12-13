@@ -77,7 +77,9 @@ impl std::error::Error for Error {}
 /// O registro aberto.
 #[derive(Debug)]
 pub struct Store {
-    _private: (),
+    // Esqueleto: nunca preenchido. Existe para o tipo ter `Drop` (os testes fazem `drop(store)`) e para
+    // o `rusqlite` estar em uso.
+    _conn: Option<rusqlite::Connection>,
 }
 
 impl Store {
