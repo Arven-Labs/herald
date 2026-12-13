@@ -338,7 +338,7 @@ pub fn open_with(guard: &ImportGuard, dir: &DataDir, id: i64, input: &LimitsInpu
     // virou link depois do registro: varrer o destino deixaria uma página comprometida listar, sem
     // gesto, uma pasta que o usuário nunca registrou. A comparação usa o mesmo `canonicalize` que
     // decide o que se varre (`scan_chosen`), e uma falha dele dá o texto de raiz ilegível.
-    match scan_chosen(&root, &limits, MAX_REPLY_BYTES, true) {
+    match scan_chosen(&root, &limits, usize::MAX, true) {
         Ok((_, done)) | Err(done) => done,
     }
 }
