@@ -10,7 +10,7 @@
 pub mod projects;
 
 use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -22,7 +22,9 @@ use serde::{Deserialize, Serialize};
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
-use crate::projects::{DataDir, ProjectList};
+use herald_store::Error as StoreError;
+
+use crate::projects::{DataDir, ProjectList, RootError};
 
 /// Texto fixo quando o seletor foi cancelado ou não abriu (a API só devolve `None` nos dois casos).
 pub const CANCELLED: &str = "nenhuma pasta escolhida";
@@ -146,6 +148,9 @@ fn reply(kind: Kind, text: impl Into<String>) -> ImportReply {
 
 /// Texto fixo quando o id pedido não está no registro.
 pub const PROJECT_NOT_FOUND: &str = "esse projeto não está no registro";
+/// Texto fixo quando a raiz que o registro guarda para o projeto não é um caminho absoluto.
+pub const ROOT_NOT_ABSOLUTE: &str =
+    "a raiz registrada para este projeto não é um caminho absoluto: remova o projeto da lista";
 
 /// Trava de "importação em andamento". Solta quando a guarda sai de escopo, em qualquer desfecho.
 #[derive(Debug, Default)]
@@ -207,16 +212,40 @@ pub fn import_capped(
     pick: impl FnOnce() -> Option<PathBuf>,
     max_reply_bytes: usize,
 ) -> ImportReply {
+    match import_core(guard, input, pick, max_reply_bytes) {
+        Ok((_, done)) | Err(done) => done,
+    }
+}
+
+/// A trava, os tetos, o seletor e o scan. `Ok` só quando o scan terminou (`Listing` ou `TooLarge`) e
+/// traz a raiz canônica que foi varrida: é o que o registro grava. Qualquer outro desfecho (ocupado,
+/// teto inválido, cancelado, raiz ilegível) é `Err`, então não há como registrá-lo por engano.
+fn import_core(
+    guard: &ImportGuard,
+    input: &LimitsInput,
+    pick: impl FnOnce() -> Option<PathBuf>,
+    max_reply_bytes: usize,
+) -> Result<(PathBuf, ImportReply), ImportReply> {
     let Some(_held) = guard.try_acquire() else {
-        return reply(Kind::Busy, BUSY);
+        return Err(reply(Kind::Busy, BUSY));
     };
     let limits = match input.to_limits() {
         Ok(limits) => limits,
-        Err(error) => return reply(Kind::InvalidLimits, invalid_limits_text(error)),
+        Err(error) => return Err(reply(Kind::InvalidLimits, invalid_limits_text(error))),
     };
     let Some(chosen) = pick() else {
-        return reply(Kind::Cancelled, CANCELLED);
+        return Err(reply(Kind::Cancelled, CANCELLED));
     };
+    scan_chosen(&chosen, &limits, max_reply_bytes)
+}
+
+/// Do caminho escolhido (ou registrado) ao texto: canonicaliza, varre e renderiza. Compartilhado
+/// pela importação e pela abertura de um projeto, então o texto da listagem é o mesmo.
+fn scan_chosen(
+    chosen: &Path,
+    limits: &Limits,
+    max_reply_bytes: usize,
+) -> Result<(PathBuf, ImportReply), ImportReply> {
     let unreadable = || {
         reply(
             Kind::RootUnreadable,
@@ -228,18 +257,18 @@ pub fn import_capped(
     };
     // A raiz pode ser symlink (escolha do usuário, ADR 0006); o texto mostra o destino resolvido e é
     // ele que se varre, como na CLI.
-    let Ok(root) = std::fs::canonicalize(&chosen) else {
-        return unreadable();
+    let Ok(root) = std::fs::canonicalize(chosen) else {
+        return Err(unreadable());
     };
-    let Ok(result) = scan(&root, &limits) else {
-        return unreadable();
+    let Ok(result) = scan(&root, limits) else {
+        return Err(unreadable());
     };
     let text = render(root.as_os_str().as_bytes(), &result);
     // Nunca uma lista parcial (ADR 0006): ou o texto inteiro cabe na tela, ou nada dele vai.
     if text.len() > max_reply_bytes {
-        return reply(Kind::TooLarge, TOO_LARGE);
+        return Ok((root, reply(Kind::TooLarge, TOO_LARGE)));
     }
-    reply(Kind::Listing, text)
+    Ok((root, reply(Kind::Listing, text)))
 }
 
 /// `import_with` mais o registro: se o scan terminou (`Listing` ou `TooLarge`), grava a raiz
@@ -261,15 +290,40 @@ pub fn import_registering_capped(
     pick: impl FnOnce() -> Option<PathBuf>,
     max_reply_bytes: usize,
 ) -> ImportReply {
-    let _ = dir;
-    import_capped(guard, input, pick, max_reply_bytes)
+    match import_core(guard, input, pick, max_reply_bytes) {
+        Ok((root, mut done)) => {
+            done.notice = projects::register(dir, &root);
+            done
+        }
+        Err(done) => done,
+    }
 }
 
 /// Revarre a raiz registrada de um projeto e devolve a listagem, como a importação. A webview só
 /// manda o id (inteiro) e os tetos: o caminho vem do registro.
 pub fn open_with(guard: &ImportGuard, dir: &DataDir, id: i64, input: &LimitsInput) -> ImportReply {
-    let _ = (guard, dir, id, input);
-    reply(Kind::Unavailable, "")
+    let Some(_held) = guard.try_acquire() else {
+        return reply(Kind::Busy, BUSY);
+    };
+    let limits = match input.to_limits() {
+        Ok(limits) => limits,
+        Err(error) => return reply(Kind::InvalidLimits, invalid_limits_text(error)),
+    };
+    // O arquivo do registro é editável por fora: a raiz lida dele não é confiável, e uma raiz
+    // relativa seria varrida a partir da pasta atual do processo.
+    let root = match projects::root_of(dir, id) {
+        Ok(root) => root,
+        Err(RootError::Store(StoreError::NotFound)) => {
+            return reply(Kind::ProjectNotFound, PROJECT_NOT_FOUND)
+        }
+        Err(RootError::Store(error)) => {
+            return reply(Kind::Unavailable, projects::notice_for(error))
+        }
+        Err(RootError::NotAbsolute) => return reply(Kind::RootUnreadable, ROOT_NOT_ABSOLUTE),
+    };
+    match scan_chosen(&root, &limits, MAX_REPLY_BYTES) {
+        Ok((_, done)) | Err(done) => done,
+    }
 }
 
 /// Os projetos registrados.

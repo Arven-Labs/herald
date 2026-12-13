@@ -1,16 +1,53 @@
-import { useRef, useState } from "react";
-import { importFolder } from "./api";
-import { FIELDS, parseLimits, type FieldValue } from "./limits";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  importFolder,
+  listProjects,
+  openProject,
+  removeProject,
+  type ImportReply,
+  type ProjectList,
+  type ProjectView,
+} from "./api";
+import { FIELDS, parseLimits, type FieldValue, type LimitsInput } from "./limits";
 
 const WAITING = "aguardando a escolha da pasta...";
+const OPENING = "varrendo o projeto...";
+const EMPTY_LIST = "Nenhum projeto registrado ainda.";
+const LIST_READ_FAILED = "não foi possível ler a lista de projetos";
+const LIST_UPDATE_FAILED = "não foi possível atualizar a lista de projetos";
 
-// Tela da importação. Tudo que vem do Rust entra por JSX (`{result}` num <pre>), nunca como HTML:
-// nome de arquivo de repositório não confiável é só texto aqui (ADR 0005, T3 e T8). A janela não
-// manda caminho: o seletor de pasta abre no Rust.
+// Tela da importação e da lista de projetos registrados. Tudo que vem do Rust entra por JSX
+// (`{result}` num <pre>, nome e raiz na lista), nunca como HTML: nome de arquivo de repositório não
+// confiável é só texto aqui (ADR 0005, T3 e T8). A janela não manda caminho: o seletor de pasta abre
+// no Rust, e um projeto registrado se abre pelo id.
 export function App() {
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
+  const [projects, setProjects] = useState<ProjectView[]>([]);
+  // Aviso fixo que vem da lista (registro recusado) e o que vem da importação ou da abertura (teto
+  // cheio, registro indisponível): são independentes, e os dois aparecem.
+  const [listNotice, setListNotice] = useState<string | null>(null);
+  const [replyNotice, setReplyNotice] = useState<string | null>(null);
+  const [listProblem, setListProblem] = useState<string | null>(null);
+
+  const showList = useCallback((list: ProjectList) => {
+    setProjects(list.projects);
+    setListNotice(list.notice);
+    setListProblem(null);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      showList(await listProjects());
+    } catch {
+      setListProblem(LIST_READ_FAILED);
+    }
+  }, [showList]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   function readFields(): FieldValue[] {
     return FIELDS.map((name) => {
@@ -22,12 +59,21 @@ export function App() {
     });
   }
 
-  async function run() {
+  // Importar e abrir dividem tudo: tetos, espera, texto devolvido e aviso. `reread` diz se a lista
+  // precisa ser relida depois (importar registra; abrir só muda a lista se o projeto sumiu).
+  async function perform(
+    waiting: string,
+    action: (limits: LimitsInput) => Promise<ImportReply>,
+    reread: (reply: ImportReply) => boolean,
+  ) {
     setBusy(true);
-    setResult(WAITING);
+    setResult(waiting);
+    setReplyNotice(null);
     try {
-      const reply = await importFolder(parseLimits(readFields()));
+      const reply = await action(parseLimits(readFields()));
       setResult(reply.text);
+      setReplyNotice(reply.notice);
+      if (reread(reply)) await refresh();
     } catch (error) {
       setResult(error instanceof Error ? error.message : String(error));
     } finally {
@@ -35,12 +81,66 @@ export function App() {
     }
   }
 
+  const run = () => perform(WAITING, importFolder, () => true);
+  const open = (id: number) =>
+    perform(OPENING, (limits) => openProject(id, limits), (reply) => reply.kind === "project_not_found");
+
+  async function remove(id: number) {
+    try {
+      showList(await removeProject(id));
+    } catch {
+      setListProblem(LIST_UPDATE_FAILED);
+    }
+  }
+
+  const showEmpty = projects.length === 0 && listNotice === null && listProblem === null;
+
   return (
     <main className="min-h-screen bg-zinc-950 p-6 text-zinc-100">
       <h1 className="text-xl font-semibold">herald</h1>
       <p className="mt-2 text-sm text-zinc-400">
         Escolha uma pasta para ver o que o herald leria dela. Tetos em branco usam o padrão do núcleo.
       </p>
+      <section className="mt-4">
+        <h2 className="text-sm font-semibold text-zinc-300">Projetos registrados</h2>
+        {listNotice !== null && <p role="status" className="mt-1 text-sm text-amber-400">{listNotice}</p>}
+        {listProblem !== null && <p role="status" className="mt-1 text-sm text-amber-400">{listProblem}</p>}
+        {showEmpty && <p className="mt-1 text-sm text-zinc-500">{EMPTY_LIST}</p>}
+        {projects.length > 0 && (
+          <ul aria-label="Projetos registrados" className="mt-2 space-y-2">
+            {projects.map((project) => (
+              <li
+                key={project.id}
+                className="flex items-center justify-between gap-3 rounded border border-zinc-800 bg-zinc-900 px-3 py-2"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium">{project.name}</span>
+                  <span className="block truncate font-mono text-xs text-zinc-400">{project.root}</span>
+                </span>
+                <span className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    aria-label={`Abrir ${project.name}`}
+                    disabled={busy}
+                    onClick={() => void open(project.id)}
+                    className="rounded bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                  >
+                    Abrir
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remover ${project.name}`}
+                    onClick={() => void remove(project.id)}
+                    className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+                  >
+                    Remover
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <form ref={form} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {FIELDS.map((name) => (
           <label key={name} className="flex items-center justify-between gap-3 text-sm">
@@ -58,11 +158,12 @@ export function App() {
       <button
         type="button"
         disabled={busy}
-        onClick={run}
+        onClick={() => void run()}
         className="mt-4 rounded bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
       >
         Escolher pasta e varrer
       </button>
+      {replyNotice !== null && <p role="status" className="mt-3 text-sm text-amber-400">{replyNotice}</p>}
       <pre className="mt-4 overflow-auto rounded border border-zinc-800 bg-zinc-900 p-3 font-mono text-xs whitespace-pre-wrap">
         {result}
       </pre>

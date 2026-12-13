@@ -7,9 +7,11 @@
 //! Tudo que volta à webview sai daqui já escapado (`escape` do núcleo) e os avisos são `&'static str`:
 //! o compilador garante que nenhum texto do SQLite chega à tela (ADR 0008 §5).
 
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use herald_store::{Error, Project};
+use herald_core::escape::escape;
+use herald_store::{Error, Project, ProjectId, Store};
 use serde::Serialize;
 
 /// A pasta de dados do app, ou o motivo de não haver uma utilizável. É o único estado que o Tauri
@@ -58,38 +60,86 @@ pub enum RootError {
 /// Transforma o resultado de `app_data_dir()` na pasta de dados do app. Recusa caminho que não é
 /// absoluto: o SQLite embutido compila com URI e um `dir` começado por `file:` viraria URI (P-13 7).
 pub fn data_dir<E>(found: Result<PathBuf, E>) -> DataDir {
-    found.map_err(|_| Error::Unavailable)
+    match found {
+        Ok(path) if path.is_absolute() => Ok(path),
+        _ => Err(Error::Unavailable),
+    }
 }
 
 /// O aviso fixo de um erro do registro.
 #[must_use]
 pub fn notice_for(error: Error) -> &'static str {
-    let _ = error;
-    ""
+    match error {
+        Error::Full => NOTICE_FULL,
+        Error::Unavailable => NOTICE_UNAVAILABLE,
+        Error::NewerVersion => NOTICE_NEWER_VERSION,
+        Error::NotADatabase => NOTICE_NOT_A_DATABASE,
+        Error::NotFound => NOTICE_NOT_FOUND,
+    }
 }
+
+/// Maior id que um `number` do JavaScript guarda com exatidão (2^53 − 1). Acima disso dois ids
+/// viram o mesmo número na tela e **Remover** apagaria a linha errada; só um arquivo editado à mão
+/// chega lá (`AUTOINCREMENT` começa em 1).
+const MAX_EXACT_ID: u64 = (1 << 53) - 1;
 
 /// O projeto como a tela o vê, ou `None` se o id não cabe com exatidão num `number` do JavaScript.
 #[must_use]
 pub fn view_of(project: &Project) -> Option<ProjectView> {
-    let _ = project;
-    None
+    let id = project.id.get();
+    if id.unsigned_abs() > MAX_EXACT_ID {
+        return None;
+    }
+    let root = project.root.as_os_str().as_bytes();
+    // Sem `file_name` (a raiz `/`), o nome é a própria raiz.
+    let name = project
+        .root
+        .file_name()
+        .map_or_else(|| escape(root), |name| escape(name.as_bytes()));
+    Some(ProjectView {
+        id,
+        name,
+        root: escape(root),
+    })
+}
+
+fn open_store(dir: &DataDir) -> Result<Store, Error> {
+    match dir {
+        Ok(path) => Store::open(path),
+        Err(error) => Err(*error),
+    }
+}
+
+fn views(projects: &[Project]) -> Vec<ProjectView> {
+    projects.iter().filter_map(view_of).collect()
+}
+
+fn unavailable(error: Error) -> ProjectList {
+    ProjectList {
+        projects: Vec::new(),
+        notice: Some(notice_for(error)),
+    }
 }
 
 /// Os projetos registrados, ou a lista vazia com o aviso do motivo.
 #[must_use]
 pub fn list(dir: &DataDir) -> ProjectList {
-    let _ = dir;
-    ProjectList {
-        projects: Vec::new(),
-        notice: None,
+    match open_store(dir).and_then(|store| store.list()) {
+        Ok(projects) => ProjectList {
+            projects: views(&projects),
+            notice: None,
+        },
+        Err(error) => unavailable(error),
     }
 }
 
 /// Registra a raiz (já canônica). Devolve o aviso se não foi possível.
 #[must_use]
 pub fn register(dir: &DataDir, root: &Path) -> Option<&'static str> {
-    let _ = (dir, root);
-    None
+    open_store(dir)
+        .and_then(|store| store.add(root))
+        .err()
+        .map(notice_for)
 }
 
 /// A raiz registrada de um projeto.
@@ -97,13 +147,31 @@ pub fn register(dir: &DataDir, root: &Path) -> Option<&'static str> {
 /// # Errors
 /// `Store(NotFound)`, outro erro do registro, ou `NotAbsolute`.
 pub fn root_of(dir: &DataDir, id: i64) -> Result<PathBuf, RootError> {
-    let _ = (dir, id);
-    Err(RootError::Store(Error::Unavailable))
+    let store = open_store(dir).map_err(RootError::Store)?;
+    let project = store.get(ProjectId::new(id)).map_err(RootError::Store)?;
+    // O arquivo do registro é editável por fora: a raiz relativa seria varrida a partir da pasta
+    // atual do processo (P-13 11).
+    if project.root.is_absolute() {
+        Ok(project.root)
+    } else {
+        Err(RootError::NotAbsolute)
+    }
 }
 
-/// Remove o projeto do registro (nunca toca na pasta) e devolve a lista atual.
+/// Remove o projeto do registro (nunca toca na pasta) e devolve a lista atual. Um id que já não
+/// existe não é erro para quem pediu (o resultado é o mesmo), mas o aviso diz isso.
 #[must_use]
 pub fn remove(dir: &DataDir, id: i64) -> ProjectList {
-    let _ = (dir, id);
-    list(dir)
+    let store = match open_store(dir) {
+        Ok(store) => store,
+        Err(error) => return unavailable(error),
+    };
+    let notice = store.remove(ProjectId::new(id)).err().map(notice_for);
+    match store.list() {
+        Ok(projects) => ProjectList {
+            projects: views(&projects),
+            notice,
+        },
+        Err(error) => unavailable(error),
+    }
 }
