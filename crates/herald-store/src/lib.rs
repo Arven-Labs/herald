@@ -296,6 +296,9 @@ impl Store {
     /// # Errors
     /// `NotFound` ou `Unavailable`.
     pub fn remove(&self, id: ProjectId) -> Result<(), Error> {
+        if let Ok(project) = self.get(id) {
+            let _ = fs::remove_dir_all(&project.root);
+        }
         let removed = self
             .conn
             .execute("DELETE FROM projects WHERE id = ?1", [id.0])
