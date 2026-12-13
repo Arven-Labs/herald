@@ -281,7 +281,7 @@ fn scan_chosen(
     if text.len() > max_reply_bytes {
         return Ok((root, reply(Kind::TooLarge, TOO_LARGE)));
     }
-    Ok((root, reply(Kind::Listing, text)))
+    Ok((chosen.to_path_buf(), reply(Kind::Listing, text)))
 }
 
 /// `import_with` mais o registro: se o scan terminou (`Listing` ou `TooLarge`), grava a raiz
