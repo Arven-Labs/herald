@@ -167,7 +167,7 @@ jobs:
 
       - name: Build custom-protocol
         working-directory: src-tauri
-        run: cargo build --locked --features tauri/custom-protocol
+        run: cargo build --locked
 
       - name: Install tauri-driver
         run: cargo install tauri-driver --locked --version 2.2.0
