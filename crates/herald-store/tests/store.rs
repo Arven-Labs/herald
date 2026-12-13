@@ -318,6 +318,48 @@ fn a_file_that_is_not_a_database_is_refused_and_left_untouched() {
 }
 
 #[test]
+fn a_foreign_database_with_tables_and_user_version_0_is_refused_and_left_untouched() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    // Tabela que NÃO se chama `projects`: senão o `CREATE TABLE` do store falharia sozinho.
+    raw(&dir)
+        .execute_batch("CREATE TABLE outra(x); INSERT INTO outra VALUES (1);")
+        .expect("banco de outro programa");
+    let before = fs::read(dir.join(DB_FILE)).expect("ler antes");
+
+    assert_eq!(Store::open(&dir).unwrap_err(), Error::NotADatabase);
+
+    assert_eq!(fs::read(dir.join(DB_FILE)).expect("ler depois"), before);
+}
+
+#[test]
+fn a_commit_blocked_by_a_reader_fails_and_leaves_the_store_usable() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    let store = open(&dir);
+    let reader = raw(&dir);
+    // Uma leitura aberta segura a trava compartilhada: o `BEGIN IMMEDIATE` e o `INSERT` do store passam,
+    // e só o `COMMIT` (que precisa da trava exclusiva) fica sem poder.
+    reader
+        .execute_batch("BEGIN; SELECT * FROM projects;")
+        .expect("segurar a leitura");
+
+    let result = store.add(Path::new("/p/a"));
+
+    assert_eq!(result.unwrap_err(), Error::Unavailable);
+    reader.execute_batch("COMMIT").expect("soltar a leitura");
+    assert!(
+        store.list().expect("list").is_empty(),
+        "o add que falhou não pode ter gravado"
+    );
+    store
+        .add(Path::new("/p/a"))
+        .expect("sem o ROLLBACK a transação ficaria aberta e este add falharia");
+    assert_eq!(store.list().expect("list").len(), 1);
+}
+
+#[test]
 fn a_write_blocked_by_another_connection_fails_with_unavailable_instead_of_hanging() {
     let tmp = Tmp::new();
     let dir = tmp.data();

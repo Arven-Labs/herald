@@ -203,7 +203,7 @@ impl Store {
         let foreign_tables: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_master \
-                 WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                 WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
                 [],
                 |row| row.get(0),
             )
