@@ -6,7 +6,6 @@
   "permissions": [
     "allow-import-folder",
     "allow-list-projects",
-    "allow-open-project",
-    "allow-remove-project"
+    "allow-open-project"
   ]
 }
