@@ -254,7 +254,7 @@ impl Store {
     /// # Errors
     /// `Unavailable`.
     pub fn list(&self) -> Result<Vec<Project>, Error> {
-        let limit = i64::try_from(MAX_PROJECTS).unwrap_or(i64::MAX);
+        let limit = i64::try_from(MAX_PROJECTS + 1).unwrap_or(i64::MAX);
         let mut statement = self
             .conn
             .prepare("SELECT id, root FROM projects ORDER BY id LIMIT ?1")
