@@ -143,6 +143,7 @@ pub fn register(dir: &DataDir, root: &Path) -> Option<&'static str> {
     open_store(dir)
         .and_then(|store| store.add(root))
         .err()
+        .filter(|error| *error != Error::Full)
         .map(notice_for)
 }
 
