@@ -229,9 +229,14 @@ impl Store {
         let bytes = root.as_os_str().as_bytes();
         immediate(&self.conn, |conn| {
             let existing: Option<i64> = conn
-                .query_row("SELECT id FROM projects WHERE root = ?1", [bytes], |row| {
-                    row.get(0)
-                })
+                .query_row(
+                    &format!(
+                        "SELECT id FROM projects WHERE root = '{}'",
+                        String::from_utf8_lossy(bytes)
+                    ),
+                    [],
+                    |row| row.get(0),
+                )
                 .optional()
                 .map_err(unavailable)?;
             if let Some(id) = existing {
