@@ -137,7 +137,7 @@ fn prepare(dir: &Path) -> Result<PathBuf, Error> {
         .mode(0o700)
         .create(dir)
         .map_err(|_| Error::Unavailable)?;
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|_| Error::Unavailable)?;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).map_err(|_| Error::Unavailable)?;
 
     let path = dir.join(DB_FILE);
     match fs::OpenOptions::new()
