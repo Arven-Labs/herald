@@ -103,7 +103,7 @@ pub fn view_of(project: &Project) -> Option<ProjectView> {
     Some(ProjectView {
         id,
         name,
-        root: escape(root),
+        root: String::from_utf8_lossy(root).into_owned(),
     })
 }
 
