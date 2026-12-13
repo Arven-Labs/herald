@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 11, janela real no CI (job `desktop-window`, PR #104)
+
+- **Sessão individual, plan mode.** O dono pediu a prova da janela e da CSP **no CI**, não no PC; escolheu "janela real via tauri-driver". Mudança de CI aprovada no plano (§4); o job novo **não** entra no ruleset (decisão do dono, depois).
+- **Medição (etapa 0, PR #103, fechado):** no ubuntu-24.04 o `webkit2gtk-driver` existe (2.52.6), o `tauri-driver` 2.2.0 (estável; a 3.0.0-alpha.2 foi descartada) abriu o binário `custom-protocol` sob xvfb em ~3 min, e o probe mostrou `script-src-elem | inline`, `connect-src | http://example.invalid/` e `dialog.open not allowed`.
+- **O que entrou:** `src-tauri/e2e/window.mjs` (Node sem dependência npm, WebDriver por HTTP; 9 asserções, todas listadas antes de sair) e o job `desktop-window` em `desktop.yml`; `desktop` e `desktop-audit` intactos. P-12 (1) e (14) e o ADR 0007 atualizados.
+- **Teste de caracterização, sem rodada vermelha por asserção** (a prova é a tabela de mutações). O 1º CI (`8d38c0e`) falhou numa asserção: corrida do meu script (`#root` ainda vazio quando o probe rodou); corrigida esperando o `#root` (`09c664e`).
+- **Auditoria** (`security-auditor`, `09c664e`): sem crítico; I1 aplicado (caso positivo: `import_folder` passa da ACL e para em `unknown field`; sem ele a mutação `windows: ["outra"]` sobreviveria); S1 (comentário do `desktop.yml`) aplicado. Registrados no P-12: lock do `tauri-driver` com `serde_json` 1.0.154 (3 RUSTSEC) e 4 crates yanked, token persistido no checkout, ações por tag, `img-src`/`frame-src`/`object-src`/`base-uri` não exercidos na janela.
+- **Mutações** (base `2818d78`, #105 a #111, fechados), lidas nos logs do job `desktop-window`: **M2** (`example.invalid` no `connect-src`) caiu só em "fetch externo gera violação de connect-src"; **M3** (`dialog:allow-open`) só em "a ACL recusa dialog.open"; **M4** (`windows: ["outra"]`) só em "a ACL deixa passar import_folder"; **M5** (sem `custom-protocol`) em 7 das 9 asserções (previ só "o React montou" e "talvez outras": a janela abre vazia); **M1c** (`unsafe-inline` + `dangerousDisableAssetCspModification`) nas 2 de script inline. **M1** (`'unsafe-inline'` no `default-src`) e **M1b** (sem `default-src`) **sobreviveram, confirmadas por `workflow_dispatch`** (runs 49099764677 e 49100491863): o Tauri mantém o inline barrado; a causa (nonce) é hipótese, não li o `tauri-utils`. As `desktop` falharam nas mutações de config por causa do `config.rs`, e não foram lidas.
+- **Não verificado:** seletor de pasta, WebKitGTK do PC do dono, perfil `release`, Windows e macOS.
+- **Próximo:** o dono decide se `desktop-window` vira check obrigatório; depois a fatia 3 (SQLite; ADR 0006, **não relida** nesta sessão).
+
 ### 2026-12-12 — Sessão 10, fatia 2b (tela em React, TypeScript e Tailwind, com vitest, PR #77)
 
 - **Sessão individual, plan mode.** Decisões do dono: **só migrar a tela atual** (mesmo DTO de texto, nenhuma mudança no núcleo nem no comando Rust) e **Tailwind 4 com tema escuro**; conjunto npm aprovado (TypeScript 5.9.3, não o 7.0.2) e mudança de CI aprovada ("sem renomear jobs"); **porta própria do dev server** (a decisão 1 das 3 propostas depois da auditoria). O `arquiteto` leu o layout antes de implementar (`app/` na raiz serve) e a regra nova do `AGENTS.md` (#377 do workspace) que o manda ler escolhas estruturais foi mesclada na mesma sessão.
