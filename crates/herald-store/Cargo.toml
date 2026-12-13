@@ -1,0 +1,20 @@
+[package]
+name = "herald-store"
+version = "0.0.0"
+description = "Registro de projetos do herald em SQLite (fatia 3, ADR 0008)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+# O workspace declara 1.88; o rusqlite 0.44.0 declara `rust-version = "1.89.0"` no próprio Cargo.toml
+# (lido no crate baixado em 2026-12-13). Só este crate sobe.
+rust-version = "1.89"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# SQLite embutido (`bundled`, 3.55.0 em libsqlite3-sys 0.41.0), sem outras features. Aprovada pelo dono em
+# 2026-12-13 (project/SESSIONS.md, Sessão 11; ADR 0008 decisão 2): MIT, 13 transitivas, sem aviso no OSV.
+# Só Unix: as permissões 0700/0600 usam `std::os::unix`.
+rusqlite = { version = "=0.44.0", features = ["bundled"] }
