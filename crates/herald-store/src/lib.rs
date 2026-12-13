@@ -214,7 +214,7 @@ impl Store {
         conn.execute_batch(&format!(
             "CREATE TABLE projects(\
                  id INTEGER PRIMARY KEY AUTOINCREMENT, \
-                 root BLOB NOT NULL UNIQUE\
+                 root BLOB NOT NULL\
              ); \
              PRAGMA user_version = {SCHEMA_VERSION};"
         ))
