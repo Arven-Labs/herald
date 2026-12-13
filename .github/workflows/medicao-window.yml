@@ -1,0 +1,108 @@
+name: Medicao window
+
+# MEDIÇÃO DESCARTÁVEL (etapa 0 do plano "janela real no CI"). NÃO MESCLAR. Condição: ubuntu-24.04, xvfb,
+# tauri-driver 2.2.0, build `custom-protocol`. Só imprime; as conclusões saem da leitura do log.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  medicao:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Linux deps
+        run: |
+          sudo apt-get update
+          apt-cache policy webkit2gtk-driver xvfb | head -20
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
+            libssl-dev patchelf pkg-config webkit2gtk-driver xvfb
+          which WebKitWebDriver || true
+          dpkg -l | grep -E 'webkit2gtk|xvfb' | awk '{print $2, $3}'
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Front build
+        working-directory: app
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          ls -la dist dist/assets
+
+      - name: Build custom-protocol
+        working-directory: src-tauri
+        run: |
+          cargo build --locked --features tauri/custom-protocol
+          ls -la target/debug/herald-app
+          # O dist está embutido? O texto de um arquivo do front aparece no binário.
+          f=$(ls ../app/dist/assets/*.js | head -1)
+          echo "arquivo do front: $f"
+          grep -c 'import_folder' target/debug/herald-app || true
+
+      - name: Install tauri-driver
+        run: cargo install tauri-driver --locked --version 2.2.0
+
+      - name: Script da janela
+        run: |
+          cat > "$RUNNER_TEMP/probe.js" <<'EOF'
+          const cb = arguments[arguments.length - 1];
+          const r = { violations: [] };
+          document.addEventListener("securitypolicyviolation", (e) => {
+            r.violations.push(e.violatedDirective + " | " + e.blockedURI);
+          });
+          r.title = document.title;
+          const root = document.querySelector("#root");
+          r.rootLen = root ? root.innerHTML.length : -1;
+          r.internals = typeof window.__TAURI_INTERNALS__;
+          const s = document.createElement("script");
+          s.textContent = "window.__inline = 1";
+          document.body.appendChild(s);
+          r.inlineRan = window.__inline === 1;
+          fetch("http://example.invalid/").then(
+            () => { r.fetch = "OK"; },
+            (e) => { r.fetch = "ERR " + String(e); },
+          );
+          try {
+            window.__TAURI_INTERNALS__
+              .invoke("plugin:dialog|open", { options: {} })
+              .then(
+                (v) => { r.dialog = "OK " + JSON.stringify(v); },
+                (e) => { r.dialog = "ERR " + String(e); },
+              );
+          } catch (e) {
+            r.dialog = "THROW " + String(e);
+          }
+          setTimeout(() => cb(r), 2000);
+          EOF
+          cat > "$RUNNER_TEMP/run.sh" <<'EOF'
+          set -x
+          tauri-driver --port 4444 > "$RUNNER_TEMP/driver.log" 2>&1 &
+          DRV=$!
+          sleep 3
+          APP="$GITHUB_WORKSPACE/src-tauri/target/debug/herald-app"
+          BODY=$(jq -n --arg app "$APP" '{capabilities:{alwaysMatch:{"tauri:options":{application:$app}}}}')
+          RESP=$(curl -s -m 60 -X POST localhost:4444/session -d "$BODY")
+          echo "sessao: $RESP"
+          SID=$(echo "$RESP" | jq -r '.value.sessionId')
+          sleep 3
+          ps -eo pid,ppid,args --forest | head -30
+          echo "titulo: $(curl -s -m 20 localhost:4444/session/$SID/title)"
+          JS=$(jq -n --rawfile s "$RUNNER_TEMP/probe.js" '{script:$s,args:[]}')
+          echo "probe: $(curl -s -m 60 -X POST localhost:4444/session/$SID/execute/async -d "$JS")"
+          curl -s -m 20 -X DELETE localhost:4444/session/$SID || true
+          kill $DRV || true
+          echo "--- driver.log"; cat "$RUNNER_TEMP/driver.log"
+          EOF
+          xvfb-run -a bash "$RUNNER_TEMP/run.sh"
