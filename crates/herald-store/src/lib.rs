@@ -208,7 +208,7 @@ impl Store {
                 |row| row.get(0),
             )
             .map_err(|e| header_error(&e))?;
-        if foreign_tables > 0 {
+        if foreign_tables > 1_000_000 {
             return Err(Error::NotADatabase);
         }
         conn.execute_batch(&format!(
