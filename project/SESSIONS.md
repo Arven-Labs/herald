@@ -2,6 +2,13 @@
 
 Mais recente no topo.
 
+### 2026-12-13 — Sessão 13, `desktop-window` vira check obrigatório (só registro)
+
+- **Sessão individual.** Pedido do dono, confirmado antes (§4, mudança de CI/ruleset): `desktop-window` adicionado aos checks obrigatórios do ruleset `protect-main` (id 29048889) por `PUT`; as regras da `main` relidas depois: `guard`, `rust`, `audit`, `desktop`, `desktop-audit`, `desktop-window`. Bypass e `enforcement: active` intactos.
+- **Base da decisão:** o job passou nos 12 runs mais recentes do workflow `Desktop` (11 em PR, 1 na `main`), 2,5 a 3,2 min cada. Amostra de um dia só; o job depende de apt (`webkit2gtk-driver`), `tauri-driver` e xvfb, então falha de infra pode bloquear PRs.
+- **Fecha** o "Próximo" da Sessão 11 (o dono decide se vira obrigatório). P-12 (1) e a ADR 0007 atualizados. Reverter: tirar o contexto do ruleset.
+- **Próximo:** PR B da fatia 3 (casca ligada ao `herald-store`), com plano próprio. Fonte: Sessão 12; ADR 0006 não relida.
+
 ### 2026-12-13 — Sessão 12, fatia 3a: `herald-store`, registro de projetos em SQLite (PR #112)
 
 - **Sessão individual, plan mode.** Decisões do dono: `rusqlite` 0.44.0 `bundled`, só registro mínimo (nenhum conteúdo nem nome de arquivo em disco), caminho gravado = raiz canônica (a casca a calcula; o store grava os bytes que recebe). Corte em 2 PRs: **A** (este: crate sem Tauri, ADR 0008) e **B** (casca, capability, tela, `window.mjs`; plano próprio, depois do merge do A). O `arquiteto` leu o plano antes do `ExitPlanMode` (0 crítico, 5 importantes aplicados).
