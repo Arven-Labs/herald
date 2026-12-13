@@ -240,7 +240,7 @@ impl Store {
             let count: i64 = conn
                 .query_row("SELECT count(*) FROM projects", [], |row| row.get(0))
                 .map_err(unavailable)?;
-            if !usize::try_from(count).is_ok_and(|n| n < MAX_PROJECTS) {
+            if !usize::try_from(count).is_ok_and(|n| n <= MAX_PROJECTS) {
                 return Err(Error::Full);
             }
             conn.execute("INSERT INTO projects(root) VALUES (?1)", [bytes])
