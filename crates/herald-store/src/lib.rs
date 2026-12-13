@@ -2,22 +2,34 @@
 //!
 //! Guarda só o caminho da raiz de cada projeto (bytes), nada de conteúdo nem de nome de arquivo (ADR 0005,
 //! T13). Não conhece o Tauri nem o `herald-core`: a casca canonicaliza o caminho antes de chamar `add` e
-//! deriva e escapa o nome de exibição depois de `list`. Nenhum tipo do `rusqlite` aparece na API.
-//!
-//! ESQUELETO (rodada vermelha): toda função devolve o erro fixo ou o vazio, para os testes caírem por
-//! asserção. A implementação vem no commit seguinte.
+//! deriva e escapa o nome de exibição depois de `list`. Nenhum tipo do `rusqlite` aparece na API, e o texto
+//! de erro do SQLite nunca sai daqui.
 
 #[cfg(not(unix))]
 compile_error!("herald-store só suporta Unix (permissões 0700 e 0600; ADR 0006: Linux)");
 
+use std::ffi::OsString;
 use std::fmt;
+use std::fs;
+use std::io::ErrorKind;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 /// Quantos projetos o registro aceita.
 pub const MAX_PROJECTS: usize = 1_000;
 
 /// Nome do arquivo do banco dentro da pasta de dados.
 pub const DB_FILE: &str = "projects.db";
+
+/// Versão do esquema gravada em `PRAGMA user_version`.
+const SCHEMA_VERSION: i64 = 1;
+
+/// Quanto uma escrita espera outra conexão soltar o banco antes de desistir.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Identificador de um projeto. Não é reaproveitado depois de `remove`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -74,12 +86,83 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// Qualquer falha do SQLite depois de aberto vira `Unavailable`: o texto dele não sai deste crate.
+fn unavailable(_: rusqlite::Error) -> Error {
+    Error::Unavailable
+}
+
+/// Falha ao ler o cabeçalho do arquivo: lixo ou corrompido é `NotADatabase`, o resto é `Unavailable`.
+fn header_error(error: &rusqlite::Error) -> Error {
+    match error {
+        rusqlite::Error::SqliteFailure(failure, _)
+            if matches!(
+                failure.code,
+                rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
+            ) =>
+        {
+            Error::NotADatabase
+        }
+        _ => Error::Unavailable,
+    }
+}
+
+/// Roda `f` numa transação que já segura a escrita (`BEGIN IMMEDIATE`): dois processos não decidem
+/// sobre o mesmo estado ao mesmo tempo. Qualquer erro desfaz tudo.
+fn immediate<T>(
+    conn: &Connection,
+    f: impl FnOnce(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    conn.execute_batch("BEGIN IMMEDIATE").map_err(unavailable)?;
+    let result = f(conn).and_then(|value| {
+        conn.execute_batch("COMMIT").map_err(unavailable)?;
+        Ok(value)
+    });
+    if result.is_err() {
+        // Se o `COMMIT` falhou a transação ainda está aberta; se o `BEGIN` do próximo chamador a
+        // encontrasse aberta, ele falharia.
+        let _ = conn.execute_batch("ROLLBACK");
+    }
+    result
+}
+
+fn user_version(conn: &Connection) -> Result<i64, rusqlite::Error> {
+    conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+}
+
+/// Cria a pasta com `0700` (e aperta uma que já existia) e o arquivo com `0600`, antes de o SQLite
+/// abrir. Arquivo que existe e não é regular (link, pasta) é recusado.
+fn prepare(dir: &Path) -> Result<PathBuf, Error> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(|_| Error::Unavailable)?;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|_| Error::Unavailable)?;
+
+    let path = dir.join(DB_FILE);
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+    {
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(_) => return Err(Error::Unavailable),
+    }
+    let meta = fs::symlink_metadata(&path).map_err(|_| Error::Unavailable)?;
+    if !meta.is_file() {
+        return Err(Error::Unavailable);
+    }
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+        .map_err(|_| Error::Unavailable)?;
+    Ok(path)
+}
+
 /// O registro aberto.
 #[derive(Debug)]
 pub struct Store {
-    // Esqueleto: nunca preenchido. Existe para o tipo ter `Drop` (os testes fazem `drop(store)`) e para
-    // o `rusqlite` estar em uso.
-    _conn: Option<rusqlite::Connection>,
+    conn: Connection,
 }
 
 impl Store {
@@ -87,16 +170,83 @@ impl Store {
     ///
     /// # Errors
     /// `Unavailable`, `NewerVersion` ou `NotADatabase`; o arquivo não é alterado nos dois últimos.
-    pub fn open(_dir: &Path) -> Result<Self, Error> {
-        Err(Error::Unavailable)
+    pub fn open(dir: &Path) -> Result<Self, Error> {
+        let path = prepare(dir)?;
+        let conn = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(unavailable)?;
+        conn.busy_timeout(BUSY_TIMEOUT).map_err(unavailable)?;
+
+        // Leitura sem escrever: arquivo que não é SQLite falha aqui, sem ser tocado.
+        let version = user_version(&conn).map_err(|e| header_error(&e))?;
+        if version > SCHEMA_VERSION {
+            return Err(Error::NewerVersion);
+        }
+        if version < SCHEMA_VERSION {
+            immediate(&conn, Self::create_schema)?;
+        }
+        Ok(Self { conn })
+    }
+
+    /// Dentro da transação: rele a versão (outro processo pode ter criado o esquema entre a leitura
+    /// e o `BEGIN`) e recusa um banco que já tem tabelas e não é nosso.
+    fn create_schema(conn: &Connection) -> Result<(), Error> {
+        let version = user_version(conn).map_err(|e| header_error(&e))?;
+        if version > SCHEMA_VERSION {
+            return Err(Error::NewerVersion);
+        }
+        if version == SCHEMA_VERSION {
+            return Ok(());
+        }
+        let foreign_tables: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master \
+                 WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| header_error(&e))?;
+        if foreign_tables > 0 {
+            return Err(Error::NotADatabase);
+        }
+        conn.execute_batch(&format!(
+            "CREATE TABLE projects(\
+                 id INTEGER PRIMARY KEY AUTOINCREMENT, \
+                 root BLOB NOT NULL UNIQUE\
+             ); \
+             PRAGMA user_version = {SCHEMA_VERSION};"
+        ))
+        .map_err(unavailable)
     }
 
     /// Registra a raiz; se já existe, devolve o id existente (também com o teto cheio).
     ///
     /// # Errors
     /// `Full` ou `Unavailable`.
-    pub fn add(&self, _root: &Path) -> Result<ProjectId, Error> {
-        Err(Error::Unavailable)
+    pub fn add(&self, root: &Path) -> Result<ProjectId, Error> {
+        let bytes = root.as_os_str().as_bytes();
+        immediate(&self.conn, |conn| {
+            let existing: Option<i64> = conn
+                .query_row("SELECT id FROM projects WHERE root = ?1", [bytes], |row| {
+                    row.get(0)
+                })
+                .optional()
+                .map_err(unavailable)?;
+            if let Some(id) = existing {
+                return Ok(ProjectId(id));
+            }
+            let count: i64 = conn
+                .query_row("SELECT count(*) FROM projects", [], |row| row.get(0))
+                .map_err(unavailable)?;
+            if !usize::try_from(count).is_ok_and(|n| n < MAX_PROJECTS) {
+                return Err(Error::Full);
+            }
+            conn.execute("INSERT INTO projects(root) VALUES (?1)", [bytes])
+                .map_err(unavailable)?;
+            Ok(ProjectId(conn.last_insert_rowid()))
+        })
     }
 
     /// Até `MAX_PROJECTS` projetos, por id crescente.
@@ -104,22 +254,55 @@ impl Store {
     /// # Errors
     /// `Unavailable`.
     pub fn list(&self) -> Result<Vec<Project>, Error> {
-        Ok(Vec::new())
+        let limit = i64::try_from(MAX_PROJECTS).unwrap_or(i64::MAX);
+        let mut statement = self
+            .conn
+            .prepare("SELECT id, root FROM projects ORDER BY id LIMIT ?1")
+            .map_err(unavailable)?;
+        let rows = statement
+            .query_map([limit], |row| {
+                let id: i64 = row.get(0)?;
+                let root: Vec<u8> = row.get(1)?;
+                Ok(Project {
+                    id: ProjectId(id),
+                    root: PathBuf::from(OsString::from_vec(root)),
+                })
+            })
+            .map_err(unavailable)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(unavailable)
     }
 
     /// Um projeto pelo id.
     ///
     /// # Errors
     /// `NotFound` ou `Unavailable`.
-    pub fn get(&self, _id: ProjectId) -> Result<Project, Error> {
-        Err(Error::Unavailable)
+    pub fn get(&self, id: ProjectId) -> Result<Project, Error> {
+        let root: Option<Vec<u8>> = self
+            .conn
+            .query_row("SELECT root FROM projects WHERE id = ?1", [id.0], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(unavailable)?;
+        root.map(|bytes| Project {
+            id,
+            root: PathBuf::from(OsString::from_vec(bytes)),
+        })
+        .ok_or(Error::NotFound)
     }
 
     /// Apaga só a linha do registro; nunca toca na pasta do usuário.
     ///
     /// # Errors
     /// `NotFound` ou `Unavailable`.
-    pub fn remove(&self, _id: ProjectId) -> Result<(), Error> {
-        Err(Error::Unavailable)
+    pub fn remove(&self, id: ProjectId) -> Result<(), Error> {
+        let removed = self
+            .conn
+            .execute("DELETE FROM projects WHERE id = ?1", [id.0])
+            .map_err(unavailable)?;
+        if removed == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
     }
 }
