@@ -257,7 +257,7 @@ impl Store {
         let limit = i64::try_from(MAX_PROJECTS).unwrap_or(i64::MAX);
         let mut statement = self
             .conn
-            .prepare("SELECT id, root FROM projects ORDER BY id LIMIT ?1")
+            .prepare("SELECT id, root FROM projects LIMIT ?1")
             .map_err(unavailable)?;
         let rows = statement
             .query_map([limit], |row| {
