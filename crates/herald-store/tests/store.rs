@@ -1,0 +1,488 @@
+//! Contrato do registro de projetos (ADR 0008). Só a API pública, mais o `rusqlite` para montar bancos
+//! que o próprio store nunca produziria (versão nova, lixo, linhas demais). Pasta temporária por teste,
+//! sem crate nova (`tempfile` não foi aprovada; mesmo desenho do `testutil` do herald-core).
+
+use std::ffi::OsStr;
+use std::fs;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use herald_store::{Error, ProjectId, Store, DB_FILE, MAX_PROJECTS};
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// Pasta temporária única, apagada no fim.
+struct Tmp(PathBuf);
+
+impl Tmp {
+    fn new() -> Self {
+        // `create_dir` falha se o nome já existe e não segue link: nada plantado em /tmp é reaproveitado.
+        let root = loop {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos());
+            let candidate = std::env::temp_dir().join(format!(
+                "herald-store-test-{}-{n}-{nanos:x}",
+                std::process::id()
+            ));
+            match fs::create_dir(&candidate) {
+                Ok(()) => break candidate,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("criar a pasta do teste {}: {e}", candidate.display()),
+            }
+        };
+        Self(root)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// Pasta de dados que o store ainda tem de criar.
+    fn data(&self) -> PathBuf {
+        self.0.join("data")
+    }
+}
+
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn open(dir: &Path) -> Store {
+    Store::open(dir).expect("abrir o registro")
+}
+
+fn raw(dir: &Path) -> rusqlite::Connection {
+    rusqlite::Connection::open(dir.join(DB_FILE)).expect("abrir o banco direto")
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::metadata(path).expect("metadata").permissions().mode() & 0o777
+}
+
+#[test]
+fn projects_survive_closing_and_reopening_the_store() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    let store = open(&dir);
+    let id = store.add(Path::new("/home/ana/loja")).expect("add");
+    drop(store);
+
+    let reopened = open(&dir);
+    let list = reopened.list().expect("list");
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0].id, id);
+    assert_eq!(list[0].root, Path::new("/home/ana/loja"));
+}
+
+#[test]
+fn adding_the_same_root_twice_keeps_one_row_with_the_same_id() {
+    let tmp = Tmp::new();
+    let store = open(&tmp.data());
+    let first = store.add(Path::new("/home/ana/loja")).expect("1ª");
+    let second = store.add(Path::new("/home/ana/loja")).expect("2ª");
+    let other = store.add(Path::new("/home/ana/blog")).expect("outra raiz");
+
+    assert_eq!(first, second);
+    assert_ne!(first, other);
+    assert_eq!(store.list().expect("list").len(), 2);
+}
+
+#[test]
+fn the_list_comes_by_increasing_id() {
+    let tmp = Tmp::new();
+    let store = open(&tmp.data());
+    for name in ["/p/c", "/p/a", "/p/b"] {
+        store.add(Path::new(name)).expect("add");
+    }
+    let ids: Vec<i64> = store
+        .list()
+        .expect("list")
+        .iter()
+        .map(|p| p.id.get())
+        .collect();
+    let roots: Vec<PathBuf> = store
+        .list()
+        .expect("list")
+        .into_iter()
+        .map(|p| p.root)
+        .collect();
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
+    assert_eq!(ids, sorted, "fora de ordem");
+    assert_eq!(
+        roots,
+        [Path::new("/p/c"), Path::new("/p/a"), Path::new("/p/b")]
+    );
+}
+
+#[test]
+fn a_root_with_non_utf8_bytes_or_sql_metacharacters_comes_back_identical() {
+    let tmp = Tmp::new();
+    let store = open(&tmp.data());
+    let roots = [
+        PathBuf::from(OsStr::from_bytes(b"/tmp/\xff\xfe")),
+        PathBuf::from("/tmp/a'b\";-- DROP TABLE projects"),
+        PathBuf::from("/tmp/%_[x]"),
+    ];
+    for root in &roots {
+        store.add(root).expect("add");
+    }
+    let back: Vec<PathBuf> = store
+        .list()
+        .expect("list")
+        .into_iter()
+        .map(|p| p.root)
+        .collect();
+    assert_eq!(back, roots, "volta diferente");
+    // A tabela continua de pé depois do `DROP` que estava dentro do caminho.
+    store.add(Path::new("/tmp/depois")).expect("add depois");
+}
+
+#[test]
+fn get_returns_the_project_and_an_unknown_id_is_not_found() {
+    let tmp = Tmp::new();
+    let store = open(&tmp.data());
+    let id = store.add(Path::new("/home/ana/loja")).expect("add");
+
+    let project = store.get(id).expect("get");
+    assert_eq!(project.id, id);
+    assert_eq!(project.root, Path::new("/home/ana/loja"));
+    for unknown in [0, 7, -1, i64::MAX] {
+        assert_eq!(
+            store.get(ProjectId::new(unknown)).unwrap_err(),
+            Error::NotFound,
+            "id {unknown}"
+        );
+    }
+}
+
+#[test]
+fn removing_a_project_drops_the_row_and_leaves_the_folder_on_disk() {
+    let tmp = Tmp::new();
+    let folder = tmp.path().join("meu-projeto");
+    fs::create_dir(&folder).expect("pasta do usuário");
+    fs::write(folder.join("README.md"), b"oi").expect("arquivo do usuário");
+    let store = open(&tmp.data());
+    let id = store.add(&folder).expect("add");
+    assert_eq!(
+        store.list().expect("list").len(),
+        1,
+        "premissa: a linha existe"
+    );
+
+    store.remove(id).expect("remove");
+
+    assert!(store.list().expect("list").is_empty());
+    assert_eq!(store.get(id).unwrap_err(), Error::NotFound);
+    assert_eq!(
+        fs::read(folder.join("README.md")).expect("a pasta do usuário continua"),
+        b"oi"
+    );
+}
+
+#[test]
+fn removing_an_unknown_id_is_not_found_and_changes_nothing() {
+    let tmp = Tmp::new();
+    let store = open(&tmp.data());
+    store.add(Path::new("/p/a")).expect("add");
+
+    assert_eq!(
+        store.remove(ProjectId::new(999)).unwrap_err(),
+        Error::NotFound
+    );
+    assert_eq!(store.list().expect("list").len(), 1);
+}
+
+#[test]
+fn an_id_is_never_reused_after_removal() {
+    let tmp = Tmp::new();
+    let store = open(&tmp.data());
+    let first = store.add(Path::new("/p/a")).expect("add");
+    store.remove(first).expect("remove");
+    let second = store.add(Path::new("/p/b")).expect("add");
+
+    assert!(second.get() > first.get(), "{first:?} {second:?}");
+}
+
+/// `n` linhas direto no banco, como se o arquivo tivesse sido editado por fora.
+fn fill(dir: &Path, n: usize) {
+    raw(dir)
+        .execute_batch(&format!(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {n}) \
+             INSERT INTO projects(root) SELECT CAST('/p/' || i AS BLOB) FROM n;"
+        ))
+        .expect("encher o banco");
+}
+
+#[test]
+fn the_cap_refuses_the_1001st_project_but_lets_an_existing_root_through() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    drop(open(&dir)); // cria o esquema
+    fill(&dir, MAX_PROJECTS);
+    let store = open(&dir);
+    assert_eq!(store.list().expect("list").len(), MAX_PROJECTS, "premissa");
+
+    assert_eq!(store.add(Path::new("/p/novo")).unwrap_err(), Error::Full);
+    let again = store.add(Path::new("/p/1")).expect("raiz já registrada");
+    assert_eq!(again.get(), 1);
+}
+
+#[test]
+fn the_1000th_project_still_fits() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    drop(open(&dir));
+    fill(&dir, MAX_PROJECTS - 1);
+    let store = open(&dir);
+
+    store.add(Path::new("/p/ultimo")).expect("o 1.000º cabe");
+    assert_eq!(store.add(Path::new("/p/a-mais")).unwrap_err(), Error::Full);
+}
+
+#[test]
+fn a_file_edited_by_hand_with_more_rows_than_the_cap_lists_only_the_cap() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    drop(open(&dir));
+    fill(&dir, MAX_PROJECTS + 5);
+
+    let list = open(&dir).list().expect("list");
+    assert_eq!(list.len(), MAX_PROJECTS);
+    assert_eq!(list.last().expect("último").id.get(), MAX_PROJECTS as i64);
+}
+
+#[test]
+fn a_new_store_has_a_private_folder_and_file() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    open(&dir).add(Path::new("/p/a")).expect("add");
+
+    assert_eq!(mode(&dir), 0o700, "pasta");
+    assert_eq!(mode(&dir.join(DB_FILE)), 0o600, "arquivo");
+    let loose: Vec<String> = fs::read_dir(&dir)
+        .expect("ler a pasta")
+        .map(|e| e.expect("entrada").path())
+        .filter(|p| mode(p) & 0o077 != 0)
+        .map(|p| p.display().to_string())
+        .collect();
+    assert!(loose.is_empty(), "legível por grupo ou outros: {loose:?}");
+}
+
+#[test]
+fn an_existing_folder_with_open_permissions_is_tightened_to_0700() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    drop(open(&dir));
+
+    assert_eq!(mode(&dir), 0o700);
+}
+
+#[test]
+fn a_database_from_a_newer_version_is_refused_and_left_untouched() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    raw(&dir)
+        .execute_batch(
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL); PRAGMA user_version = 99;",
+        )
+        .expect("banco da versão 99");
+    let before = fs::read(dir.join(DB_FILE)).expect("ler antes");
+
+    assert_eq!(Store::open(&dir).unwrap_err(), Error::NewerVersion);
+
+    assert_eq!(fs::read(dir.join(DB_FILE)).expect("ler depois"), before);
+}
+
+#[test]
+fn a_file_that_is_not_a_database_is_refused_and_left_untouched() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    let garbage = b"isto nao e um banco sqlite, e sim texto qualquer. ".repeat(100);
+    fs::write(dir.join(DB_FILE), &garbage).expect("lixo");
+
+    assert_eq!(Store::open(&dir).unwrap_err(), Error::NotADatabase);
+
+    assert_eq!(fs::read(dir.join(DB_FILE)).expect("ler depois"), garbage);
+}
+
+#[test]
+fn a_foreign_database_with_tables_and_user_version_0_is_refused_and_left_untouched() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    // Tabela que NÃO se chama `projects`: senão o `CREATE TABLE` do store falharia sozinho.
+    raw(&dir)
+        .execute_batch("CREATE TABLE outra(x); INSERT INTO outra VALUES (1);")
+        .expect("banco de outro programa");
+    let before = fs::read(dir.join(DB_FILE)).expect("ler antes");
+
+    assert_eq!(Store::open(&dir).unwrap_err(), Error::NotADatabase);
+
+    assert_eq!(fs::read(dir.join(DB_FILE)).expect("ler depois"), before);
+}
+
+#[test]
+fn the_database_itself_refuses_the_same_root_twice() {
+    // O `add` consulta antes de inserir, então nenhum teste de `add` chega à constraint: aqui o banco é
+    // exercido sem passar pelo store, e só o `UNIQUE` do esquema pode recusar.
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    drop(open(&dir));
+    let conn = raw(&dir);
+    conn.execute(
+        "INSERT INTO projects(root) VALUES (?1)",
+        [b"/p/a".as_slice()],
+    )
+    .expect("1ª inserção");
+
+    let second = conn.execute(
+        "INSERT INTO projects(root) VALUES (?1)",
+        [b"/p/a".as_slice()],
+    );
+
+    assert!(second.is_err(), "o esquema aceitou a mesma raiz duas vezes");
+}
+
+#[test]
+fn an_existing_database_file_with_open_permissions_is_tightened_to_0600() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    drop(open(&dir));
+    let file = dir.join(DB_FILE);
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).expect("afrouxar");
+    assert_eq!(mode(&file), 0o644, "premissa: o arquivo está aberto");
+
+    drop(open(&dir));
+
+    assert_eq!(mode(&file), 0o600);
+}
+
+#[test]
+fn a_database_path_that_is_a_symlink_is_refused_and_its_target_is_left_alone() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    let outside = tmp.path().join("outside.db");
+    fs::write(&outside, b"").expect("arquivo de fora");
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o644)).expect("modo");
+    std::os::unix::fs::symlink(&outside, dir.join(DB_FILE)).expect("link");
+
+    let result = Store::open(&dir);
+
+    assert_eq!(result.unwrap_err(), Error::Unavailable);
+    assert_eq!(mode(&outside), 0o644, "o chmod seguiu o link");
+    assert_eq!(
+        fs::read(&outside).expect("ler"),
+        b"",
+        "o SQLite escreveu no alvo"
+    );
+}
+
+#[test]
+fn two_stores_opening_a_new_database_at_once_both_succeed() {
+    // Uma conexão segura a escrita; o `open` do store lê a versão 0 e fica esperando o `BEGIN IMMEDIATE`.
+    // Quando a outra termina de criar o esquema, o `open` tem de reler a versão dentro da transação e
+    // seguir, não tentar criar de novo nem tomar a tabela dela por banco estrangeiro.
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    let other = raw(&dir);
+    other
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("segurar a escrita");
+
+    let dir_for_thread = dir.clone();
+    let opener = std::thread::spawn(move || Store::open(&dir_for_thread));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    other
+        .execute_batch(
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE); \
+             PRAGMA user_version = 1; COMMIT;",
+        )
+        .expect("criar o esquema e soltar");
+
+    let result = opener.join().expect("thread");
+
+    assert!(result.is_ok(), "o 2º open falhou: {:?}", result.err());
+}
+
+#[test]
+fn a_commit_blocked_by_a_reader_fails_and_leaves_the_store_usable() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    let store = open(&dir);
+    let reader = raw(&dir);
+    // Uma leitura aberta segura a trava compartilhada: o `BEGIN IMMEDIATE` e o `INSERT` do store passam,
+    // e só o `COMMIT` (que precisa da trava exclusiva) fica sem poder.
+    reader
+        .execute_batch("BEGIN; SELECT * FROM projects;")
+        .expect("segurar a leitura");
+
+    let result = store.add(Path::new("/p/a"));
+
+    assert_eq!(result.unwrap_err(), Error::Unavailable);
+    reader.execute_batch("COMMIT").expect("soltar a leitura");
+    assert!(
+        store.list().expect("list").is_empty(),
+        "o add que falhou não pode ter gravado"
+    );
+    store
+        .add(Path::new("/p/a"))
+        .expect("sem o ROLLBACK a transação ficaria aberta e este add falharia");
+    assert_eq!(store.list().expect("list").len(), 1);
+}
+
+#[test]
+fn a_write_blocked_by_another_connection_fails_with_unavailable_instead_of_hanging() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    let store = open(&dir);
+    let other = raw(&dir);
+    other
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("segurar a escrita");
+
+    let started = std::time::Instant::now();
+    let result = store.add(Path::new("/p/a"));
+    let waited = started.elapsed();
+
+    assert_eq!(result.unwrap_err(), Error::Unavailable);
+    // O `busy_timeout` do store é 2 s. Abaixo de 1 s: o timeout foi tirado a zero, ou o `BEGIN` não é
+    // `IMMEDIATE` (o SQLite não espera num `BEGIN` comum que já pegou a leitura). Acima de 4 s: o padrão
+    // de 5 s do rusqlite, ou seja, o `busy_timeout` do store não está valendo.
+    assert!(
+        waited >= std::time::Duration::from_secs(1) && waited < std::time::Duration::from_secs(4),
+        "esperou {waited:?}"
+    );
+    other.execute_batch("ROLLBACK").expect("soltar");
+    store
+        .add(Path::new("/p/a"))
+        .expect("depois de solto, grava");
+}
+
+#[test]
+fn error_texts_never_carry_sqlite_wording() {
+    for error in [
+        Error::Unavailable,
+        Error::NotFound,
+        Error::Full,
+        Error::NewerVersion,
+        Error::NotADatabase,
+    ] {
+        let text = error.to_string();
+        assert!(!text.to_lowercase().contains("sqlite"), "{error:?}: {text}");
+        assert!(!text.is_empty());
+    }
+}
