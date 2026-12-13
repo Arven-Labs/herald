@@ -560,17 +560,30 @@ fn replies_reach_the_window_with_snake_case_kinds() {
         (Kind::InvalidLimits, "invalid_limits"),
         (Kind::RootUnreadable, "root_unreadable"),
         (Kind::TooLarge, "too_large"),
+        (Kind::ProjectNotFound, "project_not_found"),
+        (Kind::Unavailable, "unavailable"),
     ];
     let mut wrong = Vec::new();
     for (kind, name) in kinds {
         let json = serde_json::to_value(ImportReply {
             kind,
             text: "t".to_string(),
+            notice: None,
         })
         .expect("serializar");
-        if json != serde_json::json!({ "kind": name, "text": "t" }) {
+        if json != serde_json::json!({ "kind": name, "text": "t", "notice": null }) {
             wrong.push(format!("{name}: {json}"));
         }
+    }
+    let with_notice = serde_json::to_value(ImportReply {
+        kind: Kind::Listing,
+        text: "t".to_string(),
+        notice: Some("aviso fixo"),
+    })
+    .expect("serializar");
+    if with_notice != serde_json::json!({ "kind": "listing", "text": "t", "notice": "aviso fixo" })
+    {
+        wrong.push(format!("com aviso: {with_notice}"));
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

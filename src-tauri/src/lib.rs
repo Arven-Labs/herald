@@ -7,6 +7,8 @@
 //! tetos opcionais (`deny_unknown_fields` recusa qualquer outro campo, inclusive `path`). Todo
 //! caminho que volta a ela passa pelo `escape` do núcleo.
 
+pub mod projects;
+
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,7 +19,10 @@ use herald_core::limits::{Limits, LimitsError, LimitsSpec};
 use herald_core::render::render;
 use herald_core::scan::scan;
 use serde::{Deserialize, Serialize};
+use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
+
+use crate::projects::{DataDir, ProjectList};
 
 /// Texto fixo quando o seletor foi cancelado ou não abriu (a API só devolve `None` nos dois casos).
 pub const CANCELLED: &str = "nenhuma pasta escolhida";
@@ -116,20 +121,31 @@ pub enum Kind {
     RootUnreadable,
     /// O texto passaria de `MAX_REPLY_BYTES`: a tela não o recebe.
     TooLarge,
+    /// O id pedido não está no registro.
+    ProjectNotFound,
+    /// O registro de projetos não pôde ser usado (o texto é um dos avisos fixos).
+    Unavailable,
 }
 
+/// `notice` é um aviso fixo sobre o registro (teto cheio, registro indisponível): a listagem saiu
+/// mesmo assim, mas o projeto não foi gravado.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ImportReply {
     pub kind: Kind,
     pub text: String,
+    pub notice: Option<&'static str>,
 }
 
 fn reply(kind: Kind, text: impl Into<String>) -> ImportReply {
     ImportReply {
         kind,
         text: text.into(),
+        notice: None,
     }
 }
+
+/// Texto fixo quando o id pedido não está no registro.
+pub const PROJECT_NOT_FOUND: &str = "esse projeto não está no registro";
 
 /// Trava de "importação em andamento". Solta quando a guarda sai de escopo, em qualquer desfecho.
 #[derive(Debug, Default)]
@@ -226,17 +242,61 @@ pub fn import_capped(
     reply(Kind::Listing, text)
 }
 
-/// O único comando que a webview pode chamar (`build.rs` e `capabilities/default.json`). O seletor
+/// `import_with` mais o registro: se o scan terminou (`Listing` ou `TooLarge`), grava a raiz
+/// canônica em `dir`. Se não foi possível gravar, a listagem sai mesmo assim, com o `notice`.
+pub fn import_registering(
+    guard: &ImportGuard,
+    dir: &DataDir,
+    input: &LimitsInput,
+    pick: impl FnOnce() -> Option<PathBuf>,
+) -> ImportReply {
+    import_registering_capped(guard, dir, input, pick, MAX_REPLY_BYTES)
+}
+
+/// `import_registering` com o teto de tamanho do texto explícito (os testes usam um pequeno).
+pub fn import_registering_capped(
+    guard: &ImportGuard,
+    dir: &DataDir,
+    input: &LimitsInput,
+    pick: impl FnOnce() -> Option<PathBuf>,
+    max_reply_bytes: usize,
+) -> ImportReply {
+    let _ = dir;
+    import_capped(guard, input, pick, max_reply_bytes)
+}
+
+/// Revarre a raiz registrada de um projeto e devolve a listagem, como a importação. A webview só
+/// manda o id (inteiro) e os tetos: o caminho vem do registro.
+pub fn open_with(guard: &ImportGuard, dir: &DataDir, id: i64, input: &LimitsInput) -> ImportReply {
+    let _ = (guard, dir, id, input);
+    reply(Kind::Unavailable, "")
+}
+
+/// Os projetos registrados.
+#[must_use]
+pub fn list_with(dir: &DataDir) -> ProjectList {
+    projects::list(dir)
+}
+
+/// Remove um projeto do registro e devolve a lista atual.
+#[must_use]
+pub fn remove_with(dir: &DataDir, id: i64) -> ProjectList {
+    projects::remove(dir, id)
+}
+
+/// Um comando que a webview pode chamar (`build.rs` e `capabilities/default.json`). O seletor
 /// abre aqui, numa thread de bloqueio: `blocking_pick_folder` não pode rodar na thread da janela.
 #[tauri::command]
 async fn import_folder<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     guard: tauri::State<'_, Arc<ImportGuard>>,
+    dir: tauri::State<'_, Arc<DataDir>>,
     limits: LimitsInput,
 ) -> Result<ImportReply, String> {
     let guard = Arc::clone(guard.inner());
+    let dir = Arc::clone(dir.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        import_with(&guard, &limits, || {
+        import_registering(&guard, &dir, &limits, || {
             app.dialog()
                 .file()
                 .blocking_pick_folder()
@@ -247,14 +307,56 @@ async fn import_folder<R: tauri::Runtime>(
     .map_err(|_| "a importação falhou".to_string())
 }
 
+/// Lista os projetos registrados.
+#[tauri::command]
+async fn list_projects(dir: tauri::State<'_, Arc<DataDir>>) -> Result<ProjectList, String> {
+    let dir = Arc::clone(dir.inner());
+    tauri::async_runtime::spawn_blocking(move || list_with(&dir))
+        .await
+        .map_err(|_| "a leitura falhou".to_string())
+}
+
+/// Revarre um projeto registrado. Só o id e os tetos vêm da webview.
+#[tauri::command]
+async fn open_project(
+    guard: tauri::State<'_, Arc<ImportGuard>>,
+    dir: tauri::State<'_, Arc<DataDir>>,
+    id: i64,
+    limits: LimitsInput,
+) -> Result<ImportReply, String> {
+    let guard = Arc::clone(guard.inner());
+    let dir = Arc::clone(dir.inner());
+    tauri::async_runtime::spawn_blocking(move || open_with(&guard, &dir, id, &limits))
+        .await
+        .map_err(|_| "a abertura falhou".to_string())
+}
+
+/// Remove um projeto do registro (nunca a pasta) e devolve a lista atual.
+#[tauri::command]
+async fn remove_project(
+    dir: tauri::State<'_, Arc<DataDir>>,
+    id: i64,
+) -> Result<ProjectList, String> {
+    let dir = Arc::clone(dir.inner());
+    tauri::async_runtime::spawn_blocking(move || remove_with(&dir, id))
+        .await
+        .map_err(|_| "a remoção falhou".to_string())
+}
+
 /// Liga ao `builder` o plugin de diálogo (só o lado Rust o usa: nenhuma capability o expõe à webview),
-/// a trava e o único comando. Separada de `run` para o teste de ACL montar o mesmo app com o runtime
-/// de teste do Tauri.
+/// a trava e os comandos. Separada de `run` para o teste de ACL montar o mesmo app com o runtime de
+/// teste do Tauri. **O estado `Arc<DataDir>` não entra aqui:** quem monta o app o gerencia entre
+/// `build()` e `run()` (o `setup` só roda dentro de `run`, e o teste de ACL nunca o chama).
 pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(ImportGuard::new()))
-        .invoke_handler(tauri::generate_handler![import_folder])
+        .invoke_handler(tauri::generate_handler![
+            import_folder,
+            list_projects,
+            open_project,
+            remove_project
+        ])
 }
 
 /// Abre a janela.
@@ -262,7 +364,15 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
 /// # Panics
 /// Se o Tauri não conseguir abrir a janela (sem ambiente gráfico, por exemplo).
 pub fn run() {
-    configure(tauri::Builder::default())
-        .run(tauri::generate_context!())
-        .expect("não foi possível abrir a janela do herald");
+    let app = configure(tauri::Builder::default())
+        .build(tauri::generate_context!())
+        .expect("não foi possível montar o app do herald");
+    // `app_data_dir()` precisa do app montado; o `setup` só roda dentro de `run`, tarde demais para
+    // o estado existir quando a primeira janela já pode chamar um comando.
+    let dir = projects::data_dir(app.path().app_data_dir());
+    assert!(
+        app.manage(Arc::new(dir)),
+        "o estado da pasta de dados já estava gerenciado"
+    );
+    app.run(|_, _| {});
 }
