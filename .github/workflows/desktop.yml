@@ -49,7 +49,7 @@ jobs:
       # O `cargo test` NÃO precisa de `app/dist`: sem a feature `custom-protocol` o `generate_context!`
       # está em modo dev e, com `devUrl`, usa assets vazios (tauri-codegen 2.8.0, context.rs:178, lido
       # pelo auditor na versão do lock). O build do front roda só para provar que ele compila, e o CI
-      # NUNCA embute o `dist` (a CSP de produção não é provada aqui; P-12). Os passos do cargo e o
+      # NUNCA embute o `dist` (a CSP de produção é provada no job `desktop-window`, não neste). Os passos do cargo e o
       # `Front test` têm `!cancelled()`, para uma falha de um lado não esconder o resultado do outro.
       # `--ignore-scripts`: nenhum script de instalação roda (só `fsevents`, macOS, tem um).
       - name: Node

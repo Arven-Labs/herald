@@ -54,6 +54,19 @@ function run() {
   } catch (e) {
     r.dialog = "THROW " + String(e);
   }
+  // Controle positivo: o comando do app passa da ACL na janela real (a capability vale para a origem
+  // real) e para na leitura dos argumentos (\`deny_unknown_fields\` recusa \`path\`), antes de abrir o
+  // seletor. Mesmo truque de \`tests/acl.rs\`. Se ele abrisse o diálogo, a promise ficaria pendente.
+  try {
+    window.__TAURI_INTERNALS__
+      .invoke("import_folder", { limits: { path: "/" } })
+      .then(
+        (v) => { r.importCmd = "OK " + JSON.stringify(v); },
+        (e) => { r.importCmd = "ERR " + String(e); },
+      );
+  } catch (e) {
+    r.importCmd = "THROW " + String(e);
+  }
   setTimeout(() => cb(r), 2000);
 }
 run();
@@ -129,6 +142,14 @@ try {
     "a ACL recusa dialog.open pela janela",
     typeof r.dialog === "string" && r.dialog.startsWith("ERR dialog.open not allowed"),
     r.dialog,
+  );
+  check(
+    "a ACL deixa passar import_folder pela janela (para nos argumentos, sem abrir o seletor)",
+    typeof r.importCmd === "string" &&
+      r.importCmd.startsWith("ERR") &&
+      !r.importCmd.includes("not allowed") &&
+      r.importCmd.includes("unknown field"),
+    r.importCmd,
   );
 } catch (e) {
   failures.push(`exceção: ${e.stack ?? e}`);
