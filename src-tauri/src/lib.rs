@@ -148,6 +148,9 @@ fn reply(kind: Kind, text: impl Into<String>) -> ImportReply {
 
 /// Texto fixo quando o id pedido não está no registro.
 pub const PROJECT_NOT_FOUND: &str = "esse projeto não está no registro";
+/// Texto fixo quando o caminho registrado já não resolve para si mesmo (um componente virou link,
+/// ou a pasta foi movida): a raiz foi gravada canônica, então qualquer diferença é mudança.
+pub const ROOT_CHANGED: &str = "a raiz deste projeto mudou desde o registro (link ou pasta movida): remova o projeto da lista e importe de novo pelo seletor";
 /// Texto fixo quando a raiz que o registro guarda para o projeto não é um caminho absoluto.
 pub const ROOT_NOT_ABSOLUTE: &str =
     "a raiz registrada para este projeto não é um caminho absoluto: remova o projeto da lista";

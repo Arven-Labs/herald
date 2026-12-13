@@ -33,6 +33,9 @@ pub const NOTICE_NOT_A_DATABASE: &str =
     "o arquivo projects.db, na pasta de dados do app, não é um registro do herald: mova ou apague o arquivo";
 /// Aviso fixo: o projeto pedido já não está no registro.
 pub const NOTICE_NOT_FOUND: &str = "esse projeto já não estava no registro";
+/// Aviso fixo: a remoção foi gravada, mas a lista não pôde ser relida depois dela.
+pub const NOTICE_REMOVED_NOT_RELISTED: &str =
+    "o projeto foi removido do registro, mas a lista não pôde ser relida";
 
 /// Um projeto como a tela o vê: textos já escapados, nunca bytes de caminho.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -10,11 +10,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use herald_app_lib::projects::{
     self, data_dir, notice_for, view_of, DataDir, ProjectList, RootError, NOTICE_FULL,
-    NOTICE_NEWER_VERSION, NOTICE_NOT_A_DATABASE, NOTICE_NOT_FOUND, NOTICE_UNAVAILABLE,
+    NOTICE_NEWER_VERSION, NOTICE_NOT_A_DATABASE, NOTICE_NOT_FOUND, NOTICE_REMOVED_NOT_RELISTED,
+    NOTICE_UNAVAILABLE,
 };
 use herald_app_lib::{
     import_registering, import_registering_capped, import_with, list_with, open_with, remove_with,
-    ImportGuard, ImportReply, Kind, LimitsInput, PROJECT_NOT_FOUND,
+    ImportGuard, ImportReply, Kind, LimitsInput, BUSY, PROJECT_NOT_FOUND, ROOT_CHANGED, TOO_LARGE,
 };
 use herald_core::escape::escape;
 use herald_store::{Error, Project, ProjectId, Store, DB_FILE, MAX_PROJECTS};
@@ -136,6 +137,9 @@ fn a_cancelled_picker_an_invalid_limit_and_an_unreadable_root_register_nothing()
     let dir = data(&base);
     let loja = project(&base, "loja");
     let missing = base.path().join("não existe");
+    // Existe e se canonicaliza, mas não é pasta: o scan falha DEPOIS do `canonicalize`.
+    base.write("arquivo.txt", b"x");
+    let a_file = base.path().join("arquivo.txt");
     let guard = ImportGuard::new();
     let bad_limits = LimitsInput {
         max_entries: Some(0),
@@ -145,10 +149,12 @@ fn a_cancelled_picker_an_invalid_limit_and_an_unreadable_root_register_nothing()
     let cancelled = import(&guard, &dir, None);
     let invalid = import_registering(&guard, &dir, &bad_limits, || Some(loja.clone()));
     let unreadable = import(&guard, &dir, Some(&missing));
+    let not_a_folder = import(&guard, &dir, Some(&a_file));
 
     assert_eq!(cancelled.kind, Kind::Cancelled, "{cancelled:?}");
     assert_eq!(invalid.kind, Kind::InvalidLimits, "{invalid:?}");
     assert_eq!(unreadable.kind, Kind::RootUnreadable, "{unreadable:?}");
+    assert_eq!(not_a_folder.kind, Kind::RootUnreadable, "{not_a_folder:?}");
     // Premissa: o registro está acessível (um import válido o usa) e estava vazio até aqui.
     assert!(list_with(&dir).projects.is_empty());
     assert_eq!(import(&guard, &dir, Some(&loja)).kind, Kind::Listing);
@@ -267,11 +273,12 @@ fn a_relative_data_dir_is_refused_without_touching_the_disk() {
     let dir = data_dir::<()>(Ok(PathBuf::from(&relative)));
 
     assert_eq!(dir, Err(Error::Unavailable));
+    assert_eq!(list_with(&dir).notice, Some(NOTICE_UNAVAILABLE));
+    // Depois de uma operação que usaria o caminho, nada foi criado nele.
     assert!(
         !Path::new(&relative).exists(),
         "criou {relative} na pasta atual"
     );
-    assert_eq!(list_with(&dir).notice, Some(NOTICE_UNAVAILABLE));
     // Também o `file:` (URI do SQLite embutido) e a falha de `app_data_dir()`.
     assert_eq!(
         data_dir::<()>(Ok(PathBuf::from("file:/tmp/x"))),
@@ -309,6 +316,183 @@ fn every_registry_error_has_its_own_fixed_notice_without_sqlite_wording() {
 
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert_eq!(unique.len(), notices.len(), "dois erros com o mesmo aviso");
+}
+
+/// Os textos que a tela mostra, fixados como literais (o teste acima só compara a constante com ela
+/// mesma). Mudar um deles é decisão do dono, e este teste obriga a dizê-lo.
+#[test]
+fn the_notices_say_exactly_what_was_approved() {
+    let approved = [
+        (
+            NOTICE_FULL,
+            "limite de 1.000 projetos: este não foi registrado; remova algum da lista e importe de novo",
+        ),
+        (
+            NOTICE_UNAVAILABLE,
+            "não foi possível usar o registro de projetos. Se repetir, confira a pasta de dados do app e reinicie o herald",
+        ),
+        (
+            NOTICE_NEWER_VERSION,
+            "o registro foi criado por uma versão mais nova do herald: atualize o app",
+        ),
+        (
+            NOTICE_NOT_A_DATABASE,
+            "o arquivo projects.db, na pasta de dados do app, não é um registro do herald: mova ou apague o arquivo",
+        ),
+        (NOTICE_NOT_FOUND, "esse projeto já não estava no registro"),
+        (
+            NOTICE_REMOVED_NOT_RELISTED,
+            "o projeto foi removido do registro, mas a lista não pôde ser relida",
+        ),
+        (
+            ROOT_CHANGED,
+            "a raiz deste projeto mudou desde o registro (link ou pasta movida): remova o projeto da lista e importe de novo pelo seletor",
+        ),
+    ];
+
+    let wrong: Vec<String> = approved
+        .iter()
+        .filter(|(got, expected)| got != expected)
+        .map(|(got, expected)| format!("{got:?} em vez de {expected:?}"))
+        .collect();
+
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn opening_refuses_a_root_whose_last_component_became_a_link() {
+    let base = Dir::new();
+    let dir = data(&base);
+    let loja = project(&base, "loja");
+    let guard = ImportGuard::new();
+    import(&guard, &dir, Some(&loja));
+    let id = list_with(&dir).projects[0].id;
+    // O `git pull` troca a pasta por um link para outra, com um arquivo que a tela nunca deveria ver.
+    base.write("alvo/SEGREDO.txt", b"x");
+    fs::rename(&loja, base.path().join("loja-movida")).expect("mover a pasta");
+    symlink(base.path().join("alvo"), &loja).expect("criar o link");
+    assert_eq!(
+        canon(&loja),
+        canon(&base.path().join("alvo")),
+        "premissa: o link leva ao alvo"
+    );
+
+    let opened = open_with(&guard, &dir, id, &no_limits());
+
+    assert_eq!(opened.kind, Kind::RootUnreadable, "{opened:?}");
+    assert_eq!(opened.text, ROOT_CHANGED);
+    assert!(!opened.text.contains("SEGREDO"), "{}", opened.text);
+    assert_eq!(list_with(&dir).projects.len(), 1, "o projeto continua");
+}
+
+#[test]
+fn opening_refuses_a_root_whose_parent_folder_became_a_link() {
+    let base = Dir::new();
+    let dir = data(&base);
+    base.write("pacotes/web/README.md", b"oi");
+    let web = base.path().join("pacotes").join("web");
+    let guard = ImportGuard::new();
+    import(&guard, &dir, Some(&web));
+    let id = list_with(&dir).projects[0].id;
+    base.write("outro/web/SEGREDO.txt", b"x");
+    fs::rename(
+        base.path().join("pacotes"),
+        base.path().join("pacotes-movida"),
+    )
+    .expect("mover a pasta pai");
+    symlink(base.path().join("outro"), base.path().join("pacotes")).expect("criar o link");
+    assert_eq!(
+        canon(&web),
+        canon(&base.path().join("outro").join("web")),
+        "premissa: o caminho antigo agora leva a outra pasta"
+    );
+
+    let opened = open_with(&guard, &dir, id, &no_limits());
+
+    assert_eq!(opened.kind, Kind::RootUnreadable, "{opened:?}");
+    assert_eq!(opened.text, ROOT_CHANGED);
+    assert!(!opened.text.contains("SEGREDO"), "{}", opened.text);
+}
+
+#[test]
+fn opening_uses_the_default_cap_for_the_text_like_importing_does() {
+    // Cada linha repete o caminho (~800 bytes): 6.000 arquivos passam de 4 MiB com os tetos padrão.
+    // Prova a FIAÇÃO do teto padrão em `open_with` (o de `import_with` tem teste próprio).
+    let base = Dir::new();
+    let dir = data(&base);
+    let deep = format!("{0}/{0}/{0}", "a".repeat(250));
+    for i in 0..6_000 {
+        base.write(&format!("grande/{deep}/f{i}.bin"), b"");
+    }
+    let guard = ImportGuard::new();
+    let imported = import(&guard, &dir, Some(&base.path().join("grande")));
+    let id = list_with(&dir).projects[0].id;
+
+    let opened = open_with(&guard, &dir, id, &no_limits());
+
+    assert_eq!(
+        imported.kind,
+        Kind::TooLarge,
+        "premissa: a importação passa do teto"
+    );
+    assert_eq!(
+        (opened.kind.clone(), opened.text.as_str()),
+        (Kind::TooLarge, TOO_LARGE),
+        "{}",
+        &opened.text[..opened.text.len().min(300)]
+    );
+}
+
+#[test]
+fn opening_checks_busy_then_limits_then_the_id() {
+    let base = Dir::new();
+    let dir = data(&base);
+    let loja = project(&base, "loja");
+    let guard = ImportGuard::new();
+    import(&guard, &dir, Some(&loja));
+    let bad = LimitsInput {
+        max_entries: Some(0),
+        ..LimitsInput::default()
+    };
+
+    // Trava ocupada, teto inválido e id inexistente ao mesmo tempo: vale a trava.
+    let held = guard.try_acquire();
+    let busy = open_with(&guard, &dir, 999, &bad);
+    drop(held);
+    // Livre: o teto inválido vence o id inexistente.
+    let invalid = open_with(&guard, &dir, 999, &bad);
+    let unknown = open_with(&guard, &dir, 999, &no_limits());
+
+    assert_eq!((busy.kind, busy.text.as_str()), (Kind::Busy, BUSY));
+    assert_eq!(invalid.kind, Kind::InvalidLimits, "{invalid:?}");
+    assert_eq!(unknown.kind, Kind::ProjectNotFound, "{unknown:?}");
+}
+
+#[test]
+fn opening_applies_the_valid_limits_the_screen_sent() {
+    let base = Dir::new();
+    let dir = data(&base);
+    let loja = project(&base, "loja");
+    base.write("loja/src/main.rs", b"fn main() {}");
+    base.write("loja/src/lib.rs", b"");
+    let guard = ImportGuard::new();
+    import(&guard, &dir, Some(&loja));
+    let id = list_with(&dir).projects[0].id;
+    let tight = LimitsInput {
+        max_entries: Some(1),
+        ..LimitsInput::default()
+    };
+    let by_default = import_with(&guard, &no_limits(), || Some(loja.clone()));
+    let expected = import_with(&guard, &tight, || Some(loja.clone()));
+
+    let opened = open_with(&guard, &dir, id, &tight);
+
+    assert_ne!(
+        (by_default.kind.clone(), by_default.text.clone()),
+        (expected.kind.clone(), expected.text.clone()),
+        "premissa: o teto apertado muda o resultado"
+    );
+    assert_eq!((opened.kind, opened.text), (expected.kind, expected.text));
 }
 
 #[test]
