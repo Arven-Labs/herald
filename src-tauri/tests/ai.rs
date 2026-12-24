@@ -302,6 +302,40 @@ fn without_keyring_the_key_stays_in_session_memory_and_never_on_disk() {
 }
 
 #[test]
+fn session_key_takes_precedence_over_a_key_left_in_the_keyring() {
+    let base = Dir::new();
+    let dir = data_dir(&base);
+    let state = AiState::new();
+    save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
+    let mock = mock_store();
+    keyring_of(&mock)
+        .set("ollama", "chave-antiga-do-chaveiro")
+        .expect("chave antiga no chaveiro");
+
+    let reply = set_api_key_with(&dir, &state, "chave-nova-da-sessao", || {
+        Err(KeyringError::Locked)
+    })
+    .expect("sessão");
+    assert_eq!(reply.storage, KeyStorage::Session);
+    assert_eq!(
+        resolve_key_with(ProviderKind::Ollama, &state, || Ok(keyring_of(&mock))).as_deref(),
+        Some("chave-nova-da-sessao")
+    );
+    let view = provider_view_with(&dir, &state, || Ok(keyring_of(&mock)))
+        .expect("view")
+        .expect("provedor");
+    assert!(view.has_key);
+    assert_eq!(view.key_storage, KeyStorage::Session);
+    assert!(view.keyring_available);
+
+    clear_api_key_with(&dir, &state, || Ok(keyring_of(&mock))).expect("limpar");
+    assert_eq!(
+        resolve_key_with(ProviderKind::Ollama, &state, || Ok(keyring_of(&mock))),
+        None
+    );
+}
+
+#[test]
 fn invalid_key_is_refused_before_opening_the_keyring() {
     let base = Dir::new();
     let dir = data_dir(&base);

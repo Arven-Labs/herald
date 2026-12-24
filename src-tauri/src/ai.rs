@@ -197,17 +197,18 @@ fn valid_key(key: &str) -> bool {
     !key.trim().is_empty() && key.len() <= MAX_API_KEY_BYTES && !key.chars().any(|c| c.is_control())
 }
 
-/// Resolve a chave do provedor: chaveiro do sistema primeiro, depois a chave de sessão.
+/// Resolve a chave do provedor: a chave de sessão (último `set_api_key` quando o chaveiro falhou)
+/// vem antes do chaveiro; o `set_api_key` bem-sucedido no chaveiro limpa a de sessão.
 pub fn resolve_key_with<F>(provider: ProviderKind, state: &AiState, open: F) -> Option<String>
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
-    if let Ok(keyring) = open() {
-        if let Ok(Some(key)) = keyring.get(provider.as_str()) {
-            return Some(key);
-        }
+    if let Some(key) = state.session_key(provider) {
+        return Some(key);
     }
-    state.session_key(provider)
+    open()
+        .ok()
+        .and_then(|keyring| keyring.get(provider.as_str()).ok().flatten())
 }
 
 fn key_status_with<F>(provider: ProviderKind, state: &AiState, open: F) -> (bool, KeyStorage, bool)
@@ -216,26 +217,11 @@ where
 {
     let session = state.session_key(provider).is_some();
     match open() {
+        Ok(_keyring) if session => (true, KeyStorage::Session, true),
         Ok(keyring) => match keyring.get(provider.as_str()) {
             Ok(Some(_)) => (true, KeyStorage::Keyring, true),
-            Ok(None) => (
-                session,
-                if session {
-                    KeyStorage::Session
-                } else {
-                    KeyStorage::None
-                },
-                true,
-            ),
-            Err(_) => (
-                session,
-                if session {
-                    KeyStorage::Session
-                } else {
-                    KeyStorage::None
-                },
-                false,
-            ),
+            Ok(None) => (false, KeyStorage::None, true),
+            Err(_) => (false, KeyStorage::None, false),
         },
         Err(_) => (
             session,
