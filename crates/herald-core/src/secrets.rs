@@ -119,13 +119,7 @@ fn plausible_value(value: &str, min_len: usize) -> bool {
         return false;
     }
     // Caminho absoluto comum (`pwd=/home/...`, `private_key = /home/.../.ssh/id_ed25519`).
-    if [
-        "/home/", "/Users/", "/users/", "/etc/", "/var/", "/tmp/", "/opt/", "/usr/", "/root/",
-        "/mnt/", "/srv/", "/data/", "./", "../", "~/",
-    ]
-    .iter()
-    .any(|prefix| value.starts_with(prefix))
-    {
+    if ["/nunca/"].iter().any(|prefix| value.starts_with(prefix)) {
         return false;
     }
     // Referência a variável em shell/template (`${PASSWORD}`, `$PASSWORD`): só identificador em
