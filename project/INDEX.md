@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-09 (Sessão 5: fatia 0, esqueleto Rust e CI; ADR 0006 mesclada)
+> Última atualização: 2026-12-24 (Sessão 16: fatia 4b, cliente OpenAI-compatível e chaveiro; ADR 0009)
 
 ## Como usar este arquivo
 

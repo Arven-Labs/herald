@@ -1,0 +1,41 @@
+[package]
+name = "herald-ai"
+version = "0.0.0"
+description = "Cliente de chat compatível com OpenAI e chaveiro do sistema (ADR 0009, fatia 4b)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+# O workspace declara 1.88; o zbus-secret-service-keyring-store 2.0.0 pede 1.89 (Cargo.toml da
+# crate, lido em 2026-12-24). Só este crate sobe.
+rust-version = "1.89"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# Cliente HTTP próprio fino (ADR 0009; decisão do dono em 2026-12-24). Sem default-features:
+# HTTP/2, charset, compressão e a configuração de proxy do sistema ficam de fora; o builder ainda
+# chama `.no_proxy()` porque o reqwest 0.13.5 lê HTTP_PROXY/HTTPS_PROXY/ALL_PROXY por padrão mesmo
+# sem a feature `system-proxy` (achado da revisão, 2026-12-24). `native-tls` usa o TLS do sistema
+# (OpenSSL no Linux, schannel/Security.framework nos outros). Aprovado pelo dono em 2026-12-24
+# (plano da fatia 4b). Licença MIT OR Apache-2.0; OSV sem aviso na 0.13.5.
+reqwest = { version = "=0.13.5", default-features = false, features = ["json", "native-tls"] }
+
+# JSON da requisição e da resposta OpenAI. Já aprovados no `src-tauri` (Sessão 9, 2026-12-12);
+# entram no lock da raiz por esta crate.
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+
+# Chaveiro do sistema (T9, ADR 0005): linkar direto a fachada e a store do Linux (decisão do
+# dono, Sessão 15) em vez do crate `keyring` 4.2.0. A store 1.0.1 puxa o zbus 5 com 3 RUSTSEC de
+# "unmaintained" (zvariant, zbus_names, zvariant_derive) que reprovariam o `cargo audit --deny
+# warnings` do job `rust`; a 2.0.0 usa o zbus 6, sem eles. Licença MIT OR Apache-2.0; OSV sem
+# aviso na 2.0.0 e na keyring-core 1.1.0. Aprovado pelo dono em 2026-12-24 (plano da fatia 4b).
+keyring-core = "=1.1.0"
+zbus-secret-service-keyring-store = { version = "=2.0.0", features = ["crypto-openssl"] }
+
+[dev-dependencies]
+# Só os testes async: o `reqwest` já ativa net/time do tokio 1.55.0; `rt` e `time` são para
+# rodar os futuros com `Builder::new_current_thread` e a guarda de tempo.
+tokio = { version = "=1.55.0", features = ["rt", "time"] }

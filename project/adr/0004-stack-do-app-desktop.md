@@ -13,7 +13,7 @@ Decisão do dono, em 2026-12-08, **contra a recomendação da IA** (a recomendad
 Regras que a decisão traz:
 - A lógica de negócio (varredura, perfil, provedores, ativos, persistência) mora num crate separado do `src-tauri`, que só faz a ponte com a janela. É o que mantém o PRD §7.5 (reuso numa web futura) possível; não é promessa de que o reuso será barato.
 - A captura de tela fica atrás de uma fronteira nossa (função ou trait pequena), porque a biblioteca de CDP é a peça menos validada da escolha.
-- Chaves de API no keyring do sistema (PRD §8.2), com o crate `keyring` (anchor usa `^4`; ver "Dependências").
+- Chaves de API no keyring do sistema (PRD §8.2). A decisão original citava o crate `keyring` (anchor usa `^4`); a fatia 4b mudou para `keyring-core` + `zbus-secret-service-keyring-store` (ADR 0009, P-08(a)).
 
 ## Alternativas
 - **(a) Tauri + sidecar Python (PRD).** Descartada pelo dono. Custo **medido** (VM Arch, 2026-12-08): sidecar PyInstaller `onefile` com Playwright sem navegador = 67.673.312 bytes (~65 MB), build 23,8 s, processo inteiro 1,02 a 1,09 s por execução, com a captura de uma página `data:` local em 0,31 a 0,37 s; a causa do resto (descompactar o `onefile`, subir o driver do Playwright, importar Python) **não foi medida**. Só Linux, uma máquina. Vantagens que ficam de fora: Playwright com API de primeira classe e núcleo Python reaproveitável como servidor web. Riscos vistos na busca, não medidos: sidecar não substituído na reinstalação com NSIS ([tauri#15134](https://github.com/tauri-apps/tauri/issues/15134)) e processo órfão.
@@ -26,7 +26,7 @@ Regras que a decisão traz:
 | Navegador para a captura | Mesmo custo de (a): Chromium de 414 MB, ou headless shell de 282 MB (o Playwright baixou os dois). O de (b) com `chromiumoxide` não foi medido. | Medido só com Playwright; para CDP é **hipótese** |
 | Captura full-page, viewport, URL local | `chromiumoxide` expõe screenshot com `full_page` | Lido em resumo (docs.rs), **não rodado** |
 | Empacotamento | Um binário, sem PyInstaller | Hipótese (nenhum build Tauri medido) |
-| Segredos | `keyring` (no Linux, Secret Service por D-Bus). **Sem daemon a gravação falha**, e o comportamento (falhar fechado, pedir senha, arquivo cifrado) está por decidir. Não isola por aplicativo: protege disco roubado, não malware local. | Manifesto do `keyring` 4.2.0 lido no crates.io; não li o código dele nem o do anchor. O truthid ainda usa `^2`, outra API |
+| Segredos | Secret Service por D-Bus: `keyring-core` 1.1.0 + `zbus-secret-service-keyring-store` 2.0.0 (ADR 0009; a decisão original citava o crate `keyring` 4.2.0). **Sem daemon a abertura falha fechada**; a chave fica por sessão. Não isola por aplicativo: protege disco roubado, não malware local. | Manifesto do `keyring` 4.2.0 lido no crates.io em 2026-12-08; fontes do `keyring-core`/store lidas em 2026-12-24; sem D-Bus real no CI (P-16) |
 | Provedores de IA e imagem | HTTP com cliente próprio (APIs compatíveis com OpenAI); sem SDK oficial garantido | **Hipótese**, depende da P-03 |
 | Reuso em web (PRD §7.5) | Crate separado do `src-tauri` | Regra de desenho, não medida |
 | Experiência no workspace | anchor e truthid (outros projetos da Arven Labs) já usam Tauri 2 + `keyring` | Pesquisa de dependências do workspace privado, 2026-12 |
@@ -38,7 +38,7 @@ Dados do crates.io e do GitHub lidos em 2026-12-08. Licença, atividade e uso da
 |---|---|---|---|---|---|
 | `chromiumoxide` | 0.9.1 | 2026-02-25 (~9 meses) | MIT OR Apache-2.0 | 2 | async, 6,6 M downloads (2,7 M recentes), 3 releases entre 2025-11 e 2026-02 e nada depois, último push em 2026-04-03 (~8 meses), 68 issues abertas. Acompanha o protocolo CDP do Chrome, que muda a cada versão |
 | `headless_chrome` | 1.0.22 | 2026-06-11 | MIT | 3 | síncrono; alternativa se a primeira falhar |
-| `keyring` | 4.2.0 | 2026-08-29 | MIT OR Apache-2.0 | 2 | já usado no anchor |
+| `keyring` (original; substituído na fatia 4b por `keyring-core` + store, ADR 0009) | 4.2.0 | 2026-08-29 | MIT OR Apache-2.0 | 2 | já usado no anchor |
 
 Veredito provisório para `chromiumoxide`: **adotar com ressalva** (confiança **baixa**). Release de 9 meses e nenhum teste nosso. `cargo audit` e `cargo tree` ainda não foram rodados. A adoção de fato só vale depois do spike abaixo e de aprovação própria (dependência nova, AGENTS.md §3 E).
 
