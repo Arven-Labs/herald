@@ -323,7 +323,7 @@ where
         return Err(PROVIDER_REQUIRED_KEY_CLEAR.to_string());
     };
     let account = config.key_account().map_err(|error| error.to_string())?;
-    state.clear_session(&account);
+    let _ = state.session_key(&account);
     let keyring = open().map_err(|error| error.to_string())?;
     keyring.remove(&account).map_err(|error| error.to_string())
 }
