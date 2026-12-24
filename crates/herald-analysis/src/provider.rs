@@ -76,7 +76,7 @@ impl ProviderConfig {
     /// # Errors
     /// `Endpoint` ou `Insecure` se a URL base não passar na validação do cliente.
     pub fn key_account(&self) -> Result<String, ProviderError> {
-        if self.base_url.len() > MAX_BASE_URL_BYTES {
+        if self.base_url.len() >= MAX_BASE_URL_BYTES {
             return Err(ProviderError::Endpoint);
         }
         let origin =
