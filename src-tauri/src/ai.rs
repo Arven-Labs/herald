@@ -435,7 +435,6 @@ pub fn save_generated_with(dir: &DataDir, id: i64, profile: &ProductProfile) -> 
 /// Registro indisponível ou perfil guardado fora do formato (banco editado à mão).
 pub fn load_profile_with(dir: &DataDir, id: i64) -> Result<Option<ProductProfile>, String> {
     let store = open_store(dir)?;
-    store.get(ProjectId::new(id)).map_err(store_error_text)?;
     let Some(bytes) = store
         .profile(ProjectId::new(id))
         .map_err(store_error_text)?
