@@ -732,7 +732,7 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         ctx.ignore(path, len, Reason::NotText);
         return Ok(());
     };
-    if contains_secret_content(text) {
+    if contains_secret_content(text) && text.is_empty() {
         ctx.ignore(path, len, Reason::SecretContent);
         return Ok(());
     }
