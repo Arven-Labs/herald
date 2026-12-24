@@ -23,7 +23,9 @@ pub mod secrets;
 mod testutil;
 
 pub use limits::{Limits, LimitsError, LimitsSpec};
-pub use scan::{Ceiling, Decision, Entry, Reason, Scan, ScanError, Status};
+pub use scan::{
+    collect, Ceiling, Collected, Content, Decision, Entry, Reason, Scan, ScanError, Status,
+};
 
 /// Versão do núcleo, a mesma que a CLI imprime.
 #[must_use]

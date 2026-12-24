@@ -12,9 +12,10 @@ use crate::scan::{Ceiling, Decision, Reason, Scan, Status};
 /// A ordem das linhas do resumo (a de declaração de `Reason`). `reason_text` é um `match`
 /// exaustivo: um `Reason` novo não compila até ganhar texto, mas só aparece no resumo se entrar
 /// aqui também, e nada confere isso (limite conhecido: o compilador não enumera variantes).
-const ORDER: [Reason; 11] = [
+const ORDER: [Reason; 12] = [
     Reason::OutsideList,
     Reason::Secret,
+    Reason::SecretContent,
     Reason::NotText,
     Reason::AboveCeiling,
     Reason::NoAccess,
@@ -30,6 +31,7 @@ fn reason_text(reason: Reason) -> &'static str {
     match reason {
         Reason::OutsideList => "fora da lista",
         Reason::Secret => "nome parece segredo",
+        Reason::SecretContent => "segredo no conteúdo",
         Reason::NotText => "não é texto",
         Reason::AboveCeiling => "acima do teto",
         Reason::NoAccess => "sem acesso",
@@ -199,6 +201,7 @@ ignorado: nome parece segredo\t1\n";
         t.write("README.md", b"x");
         t.write("docs/credentials.txt", b"x");
         t.write("docs/nul.md", b"a\0b");
+        t.write("docs/token.md", b"password = \"hunter2-and-more\"");
         t.write("docs/big.md", &vec![b'a'; 70_000]);
         t.write("node_modules/x.md", b"x");
         t.write("docs/skip/a.md", b"x");
@@ -219,6 +222,10 @@ ignorado: nome parece segredo\t1\n";
                 "docs/credentials.txt\tignorado: nome parece segredo\t1",
             ),
             ("docs/nul.md", "docs/nul.md\tignorado: não é texto\t3"),
+            (
+                "docs/token.md",
+                "docs/token.md\tignorado: segredo no conteúdo\t29",
+            ),
             ("docs/big.md", "docs/big.md\tignorado: acima do teto\t70000"),
             ("node_modules", "node_modules\tignorado: podada\t0"),
             ("docs/skip", "docs/skip\tignorado: gitignore\t0"),
@@ -237,6 +244,7 @@ ignorado: nome parece segredo\t1\n";
         let summary = section(&text, "== resumo ==");
         for line in [
             "ignorado: nome parece segredo\t1",
+            "ignorado: segredo no conteúdo\t1",
             "ignorado: não é texto\t1",
             "ignorado: acima do teto\t1",
             "ignorado: podada\t1",

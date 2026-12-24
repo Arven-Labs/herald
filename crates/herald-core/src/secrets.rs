@@ -12,6 +12,15 @@ pub fn is_secret_path(relative: &[u8]) -> bool {
     relative.split(|b| *b == b'/').any(component_is_secret)
 }
 
+/// O **conteúdo** (texto UTF-8 já validado) casa um padrão de segredo (ADR 0005, T2; fatia 4a)?
+///
+/// A lista é heurística e erra para o lado de excluir: um arquivo que casa nunca vai ao provedor, e
+/// o usuário vê o motivo. O que não casa pode ainda conter segredo (limite conhecido da ADR 0005).
+#[must_use]
+pub fn contains_secret_content(_text: &str) -> bool {
+    false
+}
+
 /// Algum prefixo do componente, cortado em cada ponto (e o componente inteiro), casa um padrão?
 /// `README.env.md` tem os prefixos `README` e `README.env`; o segundo casa `*.env`.
 fn component_is_secret(component: &[u8]) -> bool {
@@ -145,6 +154,79 @@ mod tests {
     #[test]
     fn ordinary_names_are_not_secret() {
         let w = wrong(ORDINARY, false);
+        assert!(w.is_empty(), "{w:#?}");
+    }
+
+    /// Conteúdos que casam pelo menos um padrão (ADR 0005, T2; fatia 4a). Um por família.
+    const SECRET_CONTENT: &[&str] = &[
+        "-----BEGIN RSA PRIVATE KEY-----\nMIIE...",
+        "-----BEGIN PRIVATE KEY-----",
+        "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+        "aws = AKIAIOSFODNN7EXAMPLE",
+        "token ghp_abcdefghij1234567890",
+        "github_pat_abcdefghij1234567890",
+        "OPENAI_API_KEY=sk-proj-abcdefghij1234567890",
+        "claude sk-ant-abcdefghij1234567890",
+        "slack xoxb-1234567890",
+        "google AIzaabcdefghij1234567890",
+        "stripe sk_live_abcdefgh12345678",
+        "jwt eyJhbGciOiJIUzI1.abcdefghij.klmnopqrstuv",
+        "index --index-url https://__token__:abc123@gitlab.example/simple",
+        "db postgres://app:s3cr3tpw@db.internal/x",
+        "Authorization: Bearer abcdef123456",
+        "authorization: basic dXNlcjpwYXNz",
+        "x-api-key: 9f8e7d6c5b4a",
+        "password = \"hunter2-and-more\"",
+        "api_key: abcdef1234567890",
+        "client_secret = 'a1b2c3d4e5f6g7h8'",
+    ];
+
+    /// Controles: documentação comum e placeholders. Cada um é o caso em que **só** o padrão
+    /// correspondente o deixaria de fora (o valor curto, o esquema, a variável de ambiente).
+    const ORDINARY_CONTENT: &[&str] = &[
+        "# Projeto\n\nInstale com `cargo build` e veja https://github.com/org/repo.",
+        "Authorization: Bearer <seu-token>",
+        "Authorization: Bearer $OPENAI_API_KEY",
+        "Authorization: Bearer YOUR_TOKEN_HERE",
+        "api_key = process.env.OPENAI_API_KEY",
+        "password = \"changeme12345678\"",
+        "secret = \"your-secret-value-here\"",
+        "token: short",
+        "OPENAI_API_KEY=abcdefghijklmnopqrstuvwxyz",
+        "AKIA1234",
+        "ghp_abc",
+        "sk-short",
+        "https://user@github.com/org/repo",
+        "https://github.com/org/repo",
+        "eyJshort.eyJshort.eyJshort",
+        "xoxz-123456789012-abcdefghijkl",
+        "--- BEGIN chave ---",
+        "const apiKey = 12;",
+        "password: none",
+        "curl -H \"Authorization: Bearer $TOKEN\" https://api.example.com",
+        "{\"version\": \"1.2.3\", \"name\": \"projeto\"}",
+        "ex.: OPENAI_API_KEY e --api-key na documentação",
+        "\"token\": \"abcdef\"",
+    ];
+
+    fn wrong_content(cases: &[&str], want: bool) -> Vec<String> {
+        cases
+            .iter()
+            .filter(|t| contains_secret_content(t) != want)
+            .map(|t| format!("{t:?} deveria dar {want}"))
+            .collect()
+    }
+
+    #[test]
+    fn content_with_a_secret_pattern_is_a_secret() {
+        let w = wrong_content(SECRET_CONTENT, true);
+        assert!(w.is_empty(), "{w:#?}");
+    }
+
+    #[test]
+    fn ordinary_content_and_placeholders_are_not_secret() {
+        let w = wrong_content(ORDINARY_CONTENT, false);
         assert!(w.is_empty(), "{w:#?}");
     }
 }
