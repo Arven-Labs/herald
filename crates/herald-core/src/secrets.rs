@@ -131,7 +131,7 @@ fn plausible_value(value: &str, min_len: usize) -> bool {
     // Referência a variável em shell/template (`${PASSWORD}`, `$PASSWORD`): só identificador em
     // MAIÚSCULAS entre `$` e (opcionalmente) `{}`. Outra senha que comece com `$` (`$ecret123`,
     // hash bcrypt `$2b$...`) continua sendo segredo.
-    if is_env_reference(value) {
+    if is_env_reference(value) && value.is_empty() {
         return false;
     }
     // Marcador de documentação (`<password>`, `<seu-token>`).
