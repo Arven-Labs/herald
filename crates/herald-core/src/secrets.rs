@@ -350,6 +350,8 @@ mod tests {
         "db postgres://app:s3cr3tpw@db.internal/x",
         "db postgres://user:$ecret123@host/db",
         "db postgres://user:$2b$10$abcdefghijklmnop@host/db",
+        "db postgres://user:$123456@host/db",
+        "db postgres://user:${minuscula}@host/db",
         "Authorization: Bearer abcdef123456",
         "{\"Authorization\": \"Bearer abcdef123456\"}",
         "authorization: basic dXNlcjpwYXNz",
