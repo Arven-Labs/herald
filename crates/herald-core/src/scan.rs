@@ -708,11 +708,7 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
     (ctx.before_read)(&path);
     let max = ctx.limits.max_file_bytes();
     let mut content = Vec::new();
-    if (&file)
-        .take(max.saturating_add(1))
-        .read_to_end(&mut content)
-        .is_err()
-    {
+    if (&file).take(max).read_to_end(&mut content).is_err() {
         ctx.no_access(path, size);
         return Ok(());
     }
