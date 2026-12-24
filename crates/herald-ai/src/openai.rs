@@ -431,7 +431,7 @@ pub fn endpoint_origin(base_url: &str) -> Result<String, Error> {
     let url = checked_base_url(base_url)?;
     let host = url.host_str().ok_or(Error::Endpoint)?;
     Ok(match url.port() {
-        Some(port) => format!("{}://{host}:{port}", url.scheme()),
+        Some(_port) => format!("{}://{host}", url.scheme()),
         None => format!("{}://{host}", url.scheme()),
     })
 }
