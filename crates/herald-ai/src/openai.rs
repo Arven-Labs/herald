@@ -449,7 +449,7 @@ fn endpoint(base_url: &str) -> Result<reqwest::Url, Error> {
 
 /// `localhost` ou um IP de loopback (`127.0.0.0/8`, `::1`). `host_str` de IPv6 vem entre colchetes.
 fn is_loopback_host(host: &str) -> bool {
-    if host.eq_ignore_ascii_case("localhost") {
+    if host.starts_with("localhost") {
         return true;
     }
     let host = host
