@@ -288,7 +288,7 @@ impl Client {
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .connect_timeout(limits.connect_timeout())
-            .timeout(limits.total_timeout())
+            .read_timeout(limits.total_timeout())
             .build()
             .map_err(|_| Error::Client)?;
         Ok(Self {
