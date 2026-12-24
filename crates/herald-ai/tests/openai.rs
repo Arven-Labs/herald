@@ -38,6 +38,7 @@ struct ResponseSpec {
     headers: Vec<(&'static str, String)>,
     body: Vec<u8>,
     chunk_size: Option<usize>,
+    between_chunks: Duration,
     delay: Duration,
 }
 
@@ -48,6 +49,7 @@ impl ResponseSpec {
             headers: Vec::new(),
             body: body.into_bytes(),
             chunk_size: None,
+            between_chunks: Duration::ZERO,
             delay: Duration::ZERO,
         }
     }
@@ -58,6 +60,7 @@ impl ResponseSpec {
             headers: Vec::new(),
             body: body.into_bytes(),
             chunk_size: None,
+            between_chunks: Duration::ZERO,
             delay: Duration::ZERO,
         }
     }
@@ -69,6 +72,11 @@ impl ResponseSpec {
 
     fn chunked(mut self, chunk_size: usize) -> Self {
         self.chunk_size = Some(chunk_size);
+        self
+    }
+
+    fn slow_chunks(mut self, between_chunks: Duration) -> Self {
+        self.between_chunks = between_chunks;
         self
     }
 
@@ -174,7 +182,10 @@ fn write_response(stream: &mut TcpStream, spec: &ResponseSpec) {
     if let Some(tamanho) = spec.chunk_size {
         head.push_str("Transfer-Encoding: chunked\r\n\r\n");
         let _ = stream.write_all(head.as_bytes());
-        for pedaco in spec.body.chunks(tamanho) {
+        for (i, pedaco) in spec.body.chunks(tamanho).enumerate() {
+            if i > 0 && !spec.between_chunks.is_zero() {
+                thread::sleep(spec.between_chunks);
+            }
             let _ = write!(stream, "{:x}\r\n", pedaco.len());
             let _ = stream.write_all(pedaco);
             let _ = stream.write_all(b"\r\n");
@@ -250,6 +261,12 @@ fn endpoint_refuses_bad_scheme_userinfo_query_and_fragment() {
         "http://usuario:segredo@exemplo.test/v1",
         "https://exemplo.test/v1?chave=segredo",
         "https://exemplo.test/v1#segredo",
+        "http://usuario@exemplo.test/v1",
+        "http://:segredo@exemplo.test/v1",
+        "http://usuario:@exemplo.test/v1",
+        "",
+        "nao-e-url",
+        "http://",
     ];
     let mut errados = Vec::new();
     for url in urls {
@@ -344,6 +361,7 @@ fn errors_and_debug_never_show_secret_or_body() {
     let conteudo = "conteudo-confidencial";
     let mut request = sample_request();
     request.messages[0].content = conteudo.to_string();
+    request.response_format = Some(json!({"type": "json_schema", "descricao": conteudo}));
     assert!(!format!("{request:?}").contains(conteudo));
     assert!(!format!("{:?}", request.messages[0]).contains(conteudo));
 
@@ -380,14 +398,19 @@ fn errors_and_debug_never_show_secret_or_body() {
         client.complete(&sample_request(), Some(chave_ruim)).await
     })
     .expect_err("chave com quebra de linha tem que falhar");
+    assert_eq!(erro, Error::InvalidKey);
     let texto = format!("{erro} {erro:?}");
+    assert_eq!(
+        erro.to_string(),
+        "a chave de API contém caracteres inválidos"
+    );
     assert!(!texto.contains("Injected"), "{texto}");
     assert!(!texto.contains(chave_ruim), "{texto}");
 }
 
 #[test]
 fn valid_completion_returns_content_and_optional_usage() {
-    let cheio = r#"{"id":"x","choices":[{"index":0,"message":{"role":"assistant","content":"perfil pronto"},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":34,"total_tokens":46},"extra":"ignorado"}"#.to_string();
+    let cheio = r#"{"id":"x","choices":[{"index":0,"message":{"role":"assistant","content":"perfil pronto"},"finish_reason":"stop"},{"index":1,"message":{"role":"assistant","content":"segunda escolha"}}],"usage":{"prompt_tokens":12,"completion_tokens":34,"total_tokens":46},"extra":"ignorado"}"#.to_string();
     let (addr, handle) = serve_once(ResponseSpec::json(cheio));
     let reply = block_on(async {
         let client = Client::new(&addr).unwrap();
@@ -405,12 +428,12 @@ fn valid_completion_returns_content_and_optional_usage() {
     );
     handle.join().unwrap();
 
-    let (addr, _) = serve_once(ResponseSpec::json(ok_body()));
+    let (addr, _) = serve_once(ResponseSpec::json(ok_body()).chunked(8));
     let reply = block_on(async {
         let client = Client::new(&addr).unwrap();
         client.complete(&sample_request(), None).await
     })
-    .expect("resposta sem usage");
+    .expect("resposta chunked sem usage");
     assert_eq!(reply.content, "ok");
     assert_eq!(reply.usage, None);
 }
@@ -450,12 +473,12 @@ fn status_codes_map_to_fixed_errors() {
         (
             "401 Unauthorized",
             Error::Unauthorized,
-            "o provedor recusou a chave de API ou a permissão",
+            "o provedor recusou a autenticação ou a permissão",
         ),
         (
             "403 Forbidden",
             Error::Unauthorized,
-            "o provedor recusou a chave de API ou a permissão",
+            "o provedor recusou a autenticação ou a permissão",
         ),
         (
             "429 Too Many Requests",
@@ -575,6 +598,53 @@ fn response_limit_counts_bytes_across_chunks() {
 }
 
 #[test]
+fn proxy_environment_is_ignored() {
+    const CHILD: &str = "HERALD_AI_PROXY_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let (addr, handle) = serve_once(ResponseSpec::json(ok_body()));
+        let resultado = block_on(async {
+            let client = Client::new(&addr).unwrap();
+            client.complete(&sample_request(), None).await
+        });
+        let reply = resultado.unwrap_or_else(|e| panic!("falhou com proxy de ambiente: {e:?}"));
+        assert_eq!(reply.content, "ok");
+        let capturado = handle.join().unwrap();
+        assert_eq!(capturado.path, "/chat/completions");
+        println!("FILHO_PROXY_OK");
+        return;
+    }
+    let morto = TcpListener::bind("127.0.0.1:0").unwrap();
+    let porta = morto.local_addr().unwrap().port();
+    drop(morto);
+    let proxy = format!("http://127.0.0.1:{porta}");
+    let exe = std::env::current_exe().unwrap();
+    let saida = std::process::Command::new(exe)
+        .args([
+            "--exact",
+            "proxy_environment_is_ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CHILD, "1")
+        .env("HTTP_PROXY", &proxy)
+        .env("http_proxy", &proxy)
+        .env("ALL_PROXY", &proxy)
+        .env("all_proxy", &proxy)
+        .env("HTTPS_PROXY", &proxy)
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&saida.stdout);
+    let stderr = String::from_utf8_lossy(&saida.stderr);
+    assert!(
+        saida.status.success() && stdout.contains("FILHO_PROXY_OK"),
+        "filho falhou: status={:?}\nstdout={stdout}\nstderr={stderr}",
+        saida.status
+    );
+}
+
+#[test]
 fn timeout_is_reported() {
     let limite = Limits::new(LimitsSpec {
         total_timeout: Duration::from_millis(100),
@@ -595,6 +665,64 @@ fn timeout_is_reported() {
 }
 
 #[test]
+fn slow_chunked_body_is_total_timeout() {
+    let limite = Limits::new(LimitsSpec {
+        total_timeout: Duration::from_millis(100),
+        ..LimitsSpec::default()
+    })
+    .unwrap();
+    let (addr, _) = serve_once(
+        ResponseSpec::json(json_with_len(64))
+            .chunked(16)
+            .slow_chunks(Duration::from_millis(60)),
+    );
+    let resultado = block_on(async {
+        let client = Client::with_limits(&addr, limite).unwrap();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            client.complete(&sample_request(), None),
+        )
+        .await
+    });
+    let interno = resultado.expect("a guarda de 5 s não pode estourar");
+    assert_eq!(interno.unwrap_err(), Error::Timeout);
+}
+
+#[test]
+fn connect_timeout_is_applied_to_the_tls_handshake() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let servidor = thread::spawn(move || {
+        if listener.accept().is_ok() {
+            thread::sleep(Duration::from_millis(500));
+        }
+    });
+    let limite = Limits::new(LimitsSpec {
+        connect_timeout: Duration::from_millis(100),
+        total_timeout: Duration::from_secs(3),
+        ..LimitsSpec::default()
+    })
+    .unwrap();
+    let inicio = Instant::now();
+    let resultado = block_on(async {
+        let client = Client::with_limits(&format!("https://{addr}/v1"), limite).unwrap();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            client.complete(&sample_request(), None),
+        )
+        .await
+    });
+    let decorrido = inicio.elapsed();
+    let interno = resultado.expect("a guarda de 5 s não pode estourar");
+    assert_eq!(interno.unwrap_err(), Error::Timeout);
+    assert!(
+        decorrido < Duration::from_secs(1),
+        "connect_timeout não cortou o handshake TLS: {decorrido:?}"
+    );
+    let _ = servidor.join();
+}
+
+#[test]
 fn connection_failure_is_transport() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = format!("http://{}", listener.local_addr().unwrap());
@@ -610,7 +738,15 @@ fn connection_failure_is_transport() {
 
 #[test]
 fn limits_reject_zero_and_above_cap() {
+    assert_eq!(DEFAULT_CONNECT_TIMEOUT, Duration::from_secs(10));
+    assert_eq!(DEFAULT_TOTAL_TIMEOUT, Duration::from_secs(120));
+    assert_eq!(DEFAULT_MAX_RESPONSE_BYTES, 1024 * 1024);
+    assert_eq!(CAP_TIMEOUT, Duration::from_secs(600));
+    assert_eq!(CAP_RESPONSE_BYTES, 16 * 1024 * 1024);
+
     let rapido = Duration::from_nanos(1);
+    let teto_tempo = Duration::from_secs(600);
+    let teto_bytes = 16 * 1024 * 1024u64;
     let base = LimitsSpec::default();
     let casos: Vec<(LimitsSpec, Result<(), LimitsError>)> = vec![
         (
@@ -644,29 +780,29 @@ fn limits_reject_zero_and_above_cap() {
         ),
         (
             LimitsSpec {
-                connect_timeout: CAP_TIMEOUT,
-                total_timeout: CAP_TIMEOUT,
-                max_response_bytes: CAP_RESPONSE_BYTES,
+                connect_timeout: teto_tempo,
+                total_timeout: teto_tempo,
+                max_response_bytes: teto_bytes,
             },
             Ok(()),
         ),
         (
             LimitsSpec {
-                connect_timeout: CAP_TIMEOUT + rapido,
+                connect_timeout: teto_tempo + rapido,
                 ..base
             },
             Err(LimitsError::TooLarge("connect_timeout")),
         ),
         (
             LimitsSpec {
-                total_timeout: CAP_TIMEOUT + rapido,
+                total_timeout: teto_tempo + rapido,
                 ..base
             },
             Err(LimitsError::TooLarge("total_timeout")),
         ),
         (
             LimitsSpec {
-                max_response_bytes: CAP_RESPONSE_BYTES + 1,
+                max_response_bytes: teto_bytes + 1,
                 ..base
             },
             Err(LimitsError::TooLarge("max_response_bytes")),
@@ -681,7 +817,7 @@ fn limits_reject_zero_and_above_cap() {
     }
     assert!(errados.is_empty(), "{errados:#?}");
     let padrao = Limits::default();
-    assert_eq!(padrao.connect_timeout(), DEFAULT_CONNECT_TIMEOUT);
-    assert_eq!(padrao.total_timeout(), DEFAULT_TOTAL_TIMEOUT);
-    assert_eq!(padrao.max_response_bytes(), DEFAULT_MAX_RESPONSE_BYTES);
+    assert_eq!(padrao.connect_timeout(), Duration::from_secs(10));
+    assert_eq!(padrao.total_timeout(), Duration::from_secs(120));
+    assert_eq!(padrao.max_response_bytes(), 1024 * 1024);
 }

@@ -1,7 +1,8 @@
 //! Chaveiro do sistema (Linux Secret Service) para a chave de API (ADR 0009, T9 da ADR 0005).
 //!
-//! A chave é guardada por provedor no Secret Service, na coleção padrão, com o serviço fixo
-//! [`SERVICE`] e o provedor como usuário. O chaveiro é aberto uma vez em [`Keyring::system`]; sem
+//! A chave é guardada por provedor com o serviço fixo [`SERVICE`] e o provedor como usuário. Itens
+//! novos vão para a coleção padrão; a leitura, a atualização e o apagamento procuram em todas as
+//! coleções (comportamento da store 2.0.0). O chaveiro é aberto uma vez em [`Keyring::system`]; sem
 //! Secret Service a abertura falha fechada com [`Error::Unavailable`] e o chamador (fatia 4c)
 //! segue sem gravar a chave, pedindo-a a cada sessão. Nenhum texto do `zbus`/`keyring-core` sai
 //! daqui, e a chave nunca aparece em erro ou `Debug`.
@@ -116,15 +117,39 @@ mod tests {
 
     const CHILD_ENV: &str = "HERALD_AI_KEYRING_CHILD";
 
-    fn mock_keyring() -> (Keyring, Arc<CredentialStore>) {
+    fn mock_keyring() -> (Keyring, Arc<keyring_core::mock::Store>) {
         let store = keyring_core::mock::Store::new().unwrap();
-        let store: Arc<CredentialStore> = store;
-        (Keyring::from_store(store.clone()), store)
+        let trait_store: Arc<CredentialStore> = store.clone();
+        (Keyring::from_store(trait_store), store)
+    }
+
+    fn mock_cred(
+        store: &Arc<keyring_core::mock::Store>,
+        provider: &str,
+    ) -> Arc<keyring_core::mock::Cred> {
+        let trait_store: Arc<CredentialStore> = store.clone();
+        let _ = Entry::new_in_store(&trait_store, SERVICE, provider).unwrap();
+        let guard = store.inner.lock().unwrap();
+        let creds = guard.borrow();
+        creds
+            .iter()
+            .find(|cred| cred.specifiers.0 == SERVICE && cred.specifiers.1 == provider)
+            .cloned()
+            .expect("credencial do mock")
+    }
+
+    fn sem_acesso() -> CoreError {
+        CoreError::NoStorageAccess(Box::new(std::io::Error::other("detalhe")))
+    }
+
+    fn falha_plataforma() -> CoreError {
+        CoreError::PlatformFailure(Box::new(std::io::Error::other("detalhe")))
     }
 
     #[test]
     fn stores_reads_replaces_and_removes_a_key_per_provider() {
         let (keyring, store) = mock_keyring();
+        let trait_store: Arc<CredentialStore> = store.clone();
         assert_eq!(keyring.get("openai").unwrap(), None);
         keyring.set("openai", "chave-a").unwrap();
         keyring.set("ollama", "chave-b").unwrap();
@@ -133,15 +158,56 @@ mod tests {
         keyring.set("openai", "chave-c").unwrap();
         assert_eq!(keyring.get("openai").unwrap().as_deref(), Some("chave-c"));
 
-        let raw = Entry::new_in_store(&store, SERVICE, "openai").unwrap();
+        let raw = Entry::new_in_store(&trait_store, SERVICE, "openai").unwrap();
         assert_eq!(raw.get_password().unwrap(), "chave-c");
-        let outro = Entry::new_in_store(&store, "outro", "openai").unwrap();
+        let outro = Entry::new_in_store(&trait_store, "outro", "openai").unwrap();
         assert!(matches!(outro.get_password(), Err(CoreError::NoEntry)));
 
         keyring.remove("openai").unwrap();
         assert_eq!(keyring.get("openai").unwrap(), None);
         assert_eq!(keyring.get("ollama").unwrap().as_deref(), Some("chave-b"));
         keyring.remove("openai").unwrap();
+    }
+
+    #[test]
+    fn errors_reach_each_operation() {
+        let (keyring, store) = mock_keyring();
+        keyring.set("openai", "chave-boa").unwrap();
+        let cred = mock_cred(&store, "openai");
+        let mut errados = Vec::new();
+
+        cred.set_error(sem_acesso());
+        let obtido = keyring.get("openai").unwrap_err();
+        if obtido != Error::Locked {
+            errados.push(format!("get NoStorageAccess: {obtido:?}"));
+        }
+        cred.set_error(falha_plataforma());
+        let obtido = keyring.set("openai", "outra").unwrap_err();
+        if obtido != Error::Unavailable {
+            errados.push(format!("set PlatformFailure: {obtido:?}"));
+        }
+        cred.set_error(CoreError::BadEncoding(vec![0xff]));
+        let obtido = keyring.remove("openai").unwrap_err();
+        if obtido != Error::Failed {
+            errados.push(format!("remove BadEncoding: {obtido:?}"));
+        }
+        cred.set_error(sem_acesso());
+        let obtido = keyring.set("openai", "outra").unwrap_err();
+        if obtido != Error::Locked {
+            errados.push(format!("set NoStorageAccess: {obtido:?}"));
+        }
+        cred.set_error(falha_plataforma());
+        let obtido = keyring.get("openai").unwrap_err();
+        if obtido != Error::Unavailable {
+            errados.push(format!("get PlatformFailure: {obtido:?}"));
+        }
+        cred.set_error(CoreError::Invalid("campo".into(), "motivo".into()));
+        let obtido = keyring.remove("openai").unwrap_err();
+        if obtido != Error::Failed {
+            errados.push(format!("remove Invalid: {obtido:?}"));
+        }
+        assert!(errados.is_empty(), "{errados:#?}");
+        assert_eq!(keyring.get("openai").unwrap().as_deref(), Some("chave-boa"));
     }
 
     #[test]

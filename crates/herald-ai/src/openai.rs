@@ -142,6 +142,8 @@ pub enum Error {
     Endpoint,
     /// Não foi possível preparar o cliente HTTP.
     Client,
+    /// A chave de API tem caractere inválido para o cabeçalho `Authorization`.
+    InvalidKey,
     /// Falha de conexão, DNS ou leitura da rede.
     Transport,
     /// O tempo total (ou de conexão) estourou.
@@ -165,12 +167,13 @@ impl fmt::Display for Error {
         match self {
             Self::Endpoint => f.write_str("o endereço do provedor não é aceito"),
             Self::Client => f.write_str("não foi possível preparar o cliente HTTP"),
+            Self::InvalidKey => f.write_str("a chave de API contém caracteres inválidos"),
             Self::Transport => f.write_str("não foi possível falar com o provedor"),
             Self::Timeout => f.write_str("o provedor não respondeu a tempo"),
             Self::Redirect => {
                 f.write_str("o provedor respondeu um redirecionamento, que não é seguido")
             }
-            Self::Unauthorized => f.write_str("o provedor recusou a chave de API ou a permissão"),
+            Self::Unauthorized => f.write_str("o provedor recusou a autenticação ou a permissão"),
             Self::RateLimited => {
                 f.write_str("o provedor limitou as requisições; tente de novo depois")
             }
@@ -211,12 +214,25 @@ impl fmt::Debug for Message {
 }
 
 /// Pedido de chat. `response_format` vai no JSON só quando presente (ex.: `json_object`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct ChatRequest {
     pub model: String,
     pub messages: Vec<Message>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub response_format: Option<serde_json::Value>,
+}
+
+impl fmt::Debug for ChatRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChatRequest")
+            .field("model", &self.model)
+            .field("messages", &self.messages)
+            .field(
+                "response_format",
+                &self.response_format.as_ref().map(|_| REDACTED),
+            )
+            .finish()
+    }
 }
 
 /// Uso de tokens informado pelo provedor, quando presente.
@@ -270,6 +286,7 @@ impl Client {
         let endpoint = endpoint(base_url)?;
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
             .connect_timeout(limits.connect_timeout())
             .timeout(limits.total_timeout())
             .build()
@@ -288,7 +305,7 @@ impl Client {
     ///
     /// # Errors
     /// `Endpoint`/`Client` da construção; `Transport`, `Timeout`, `Redirect`, `Unauthorized`,
-    /// `RateLimited`, `Status`, `TooLarge` ou `Malformed` da chamada.
+    /// `RateLimited`, `Status`, `TooLarge`, `Malformed` ou `InvalidKey` da chamada.
     pub async fn complete(
         &self,
         request: &ChatRequest,
@@ -373,7 +390,7 @@ fn reqwest_error(error: &reqwest::Error) -> Error {
     } else if error.is_redirect() {
         Error::Redirect
     } else if error.is_builder() {
-        Error::Client
+        Error::InvalidKey
     } else {
         Error::Transport
     }
