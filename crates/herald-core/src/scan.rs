@@ -212,8 +212,7 @@ impl Collected {
 /// # Errors
 /// `InvalidRoot` se a raiz não existe ou não é pasta.
 pub fn scan(root: &Path, limits: &Limits) -> Result<Scan, ScanError> {
-    let (scan, _) = scan_inner(root, limits, false, &mut |_| {}, &mut |_| {})?;
-    Ok(scan)
+    scan_with_hook(root, limits, &mut |_| {})
 }
 
 /// Relê a raiz e devolve a listagem fresca mais o texto dos arquivos permitidos, pronto para ir ao
@@ -1094,7 +1093,7 @@ mod tests {
     }
 
     #[test]
-    fn a_nul_right_at_byte_8192_is_not_seen_and_the_file_passes_documented_limit() {
+    fn a_nul_right_after_the_old_8_kib_probe_is_now_seen_and_is_not_text() {
         let t = Tree::new();
         t.write("README.md", b"hello");
         let mut late = vec![b'a'; 8192];
@@ -1108,12 +1107,12 @@ mod tests {
         assert_eq!(
             decision(&s, "docs/last-checked.md"),
             Some(Decision::Ignored(Reason::NotText)),
-            "o byte 8191 (o último dos 8 KiB) é visto"
+            "o byte 8191 é visto"
         );
         assert_eq!(
             decision(&s, "docs/late-nul.md"),
-            Some(Decision::Allowed),
-            "limite documentado: o veredito 'texto' é provisório, a fatia 4 revalida"
+            Some(Decision::Ignored(Reason::NotText)),
+            "a fatia 4 lê o conteúdo inteiro: o NUL depois do byte 8192 também é visto"
         );
     }
 

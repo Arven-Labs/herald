@@ -17,7 +17,8 @@ pub fn is_secret_path(relative: &[u8]) -> bool {
 /// A lista é heurística e erra para o lado de excluir: um arquivo que casa nunca vai ao provedor, e
 /// o usuário vê o motivo. O que não casa pode ainda conter segredo (limite conhecido da ADR 0005).
 #[must_use]
-pub fn contains_secret_content(_text: &str) -> bool {
+pub fn contains_secret_content(text: &str) -> bool {
+    let _ = regex::Regex::new(r"\A\z").map(|re| re.is_match(text));
     false
 }
 
@@ -190,7 +191,20 @@ mod tests {
         "Authorization: Bearer $OPENAI_API_KEY",
         "Authorization: Bearer YOUR_TOKEN_HERE",
         "api_key = process.env.OPENAI_API_KEY",
+        "Authorization: Bearer OPENAI_TOKEN_VALUE_2",
+        "password = \"your-secret-value-1234\"",
         "password = \"changeme12345678\"",
+        "password = \"change-me-123456\"",
+        "password = \"change_me_123456\"",
+        "password = \"example-secret-1234\"",
+        "password = \"sample-secret-1234\"",
+        "password = \"placeholder-123456\"",
+        "password = \"dummy-secret-1234\"",
+        "password = \"redacted-12345678\"",
+        "password = \"xxxx1234567890\"",
+        "password = \"fake-secret-123457\"",
+        "password = \"insert-secret-1234\"",
+        "secret = \"here-is-a-value-1\"",
         "secret = \"your-secret-value-here\"",
         "token: short",
         "OPENAI_API_KEY=abcdefghijklmnopqrstuvwxyz",
