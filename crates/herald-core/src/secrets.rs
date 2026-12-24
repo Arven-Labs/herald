@@ -77,12 +77,6 @@ const CAPTURED_CONTENT_PATTERNS: &[(&str, usize)] = &[
         r#"(?i)\b(?:[a-z0-9]+[_-])*(?:x-api-key|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{8,})"#,
         8,
     ),
-    // Atribuição genérica (senha, token, segredo) com valor literal, inclusive com prefixo
-    // (`access_token`, `db_password`, `AWS_SECRET_ACCESS_KEY`) e chave entre aspas.
-    (
-        r#"(?i)\b(?:[a-z0-9]+[_-])*(?:password|passwd|pwd|secret(?:[_-][a-z0-9]+)*|access[_-]?token|refresh[_-]?token|token|private[_-]?key|client[_-]?secret|auth[_-]?token)["']?\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{16,})"#,
-        16,
-    ),
 ];
 
 static RAW_CONTENT: LazyLock<Vec<Regex>> = LazyLock::new(|| {
