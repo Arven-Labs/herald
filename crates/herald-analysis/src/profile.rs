@@ -161,9 +161,6 @@ pub fn validate_profile(profile: &ProductProfile) -> Result<(), ProfileError> {
 /// `ProfileError` para JSON quebrado, campo faltando/extra, `basis` desconhecido, texto vazio ou
 /// acima de `MAX_PROFILE_BYTES`.
 pub fn parse_reply(content: &str) -> Result<ProductProfile, ProfileError> {
-    if content.len() > MAX_PROFILE_BYTES {
-        return Err(ProfileError);
-    }
     let profile: ProductProfile = serde_json::from_str(content).map_err(|_| ProfileError)?;
     validate_profile(&profile)?;
     Ok(profile)
