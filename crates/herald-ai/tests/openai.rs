@@ -361,7 +361,7 @@ fn errors_and_debug_never_show_secret_or_body() {
         assert!(!texto.contains(chave), "{texto}");
         assert!(!texto.contains(marcador), "{texto}");
     }
-    let _ = handle.join();
+    handle.join().unwrap();
 
     let (addr, _) = serve_once(ResponseSpec::json(format!(
         "{{\"choices\":[{{\"message\":{{\"content\":\"{conteudo}\"}}}}]}}"
@@ -403,7 +403,7 @@ fn valid_completion_returns_content_and_optional_usage() {
             total_tokens: Some(46),
         })
     );
-    let _ = handle.join();
+    handle.join().unwrap();
 
     let (addr, _) = serve_once(ResponseSpec::json(ok_body()));
     let reply = block_on(async {
