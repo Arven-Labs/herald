@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use herald_app_lib::ai::{PROVIDER_REQUIRED_KEY_CLEAR, PROVIDER_REQUIRED_KEY_SET};
 use herald_app_lib::configure;
 use herald_app_lib::projects::DataDir;
 use tauri::ipc::{CallbackFn, InvokeBody};
@@ -143,6 +144,58 @@ fn the_id_commands_pass_the_acl_and_stop_at_their_arguments() {
         match ask(cmd, body) {
             Err(e) if !e.contains("not allowed") && e.contains(wanted) => {}
             other => wrong.push(format!("{cmd}: {other:?} (esperava `{wanted}`)")),
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() {
+    let mut wrong = Vec::new();
+    for (cmd, body, esperado) in [
+        ("get_provider", serde_json::json!({}), None),
+        (
+            "load_profile",
+            serde_json::json!({ "id": 1 }),
+            Some("esse projeto não está no registro"),
+        ),
+        (
+            "save_provider",
+            serde_json::json!({
+                "config": { "provider": "ollama", "base_url": "http://exemplo.test/v1", "model": "m" }
+            }),
+            Some("o provedor remoto precisa de https; http só é aceito em localhost"),
+        ),
+        (
+            "set_api_key",
+            serde_json::json!({ "key": "chave-de-teste" }),
+            Some(PROVIDER_REQUIRED_KEY_SET),
+        ),
+        (
+            "clear_api_key",
+            serde_json::json!({}),
+            Some(PROVIDER_REQUIRED_KEY_CLEAR),
+        ),
+        (
+            "preview_profile",
+            serde_json::json!({ "id": 1, "limits": {} }),
+            Some("esse projeto não está no registro"),
+        ),
+        (
+            "generate_profile",
+            serde_json::json!({ "id": 1, "limits": {} }),
+            Some("esse projeto não está no registro"),
+        ),
+        (
+            "save_profile",
+            serde_json::json!({ "id": 1, "profile": {} }),
+            Some("o perfil do produto não está no formato esperado"),
+        ),
+    ] {
+        match (ask(cmd, body), esperado) {
+            (Ok(()), None) => {}
+            (Err(e), Some(texto)) if !e.contains("not allowed") && e.contains(texto) => {}
+            (other, esperado) => wrong.push(format!("{cmd}: {other:?} (esperava {esperado:?})")),
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");

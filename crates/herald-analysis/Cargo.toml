@@ -1,0 +1,24 @@
+[package]
+name = "herald-analysis"
+version = "0.0.0"
+description = "Perfil do produto: esquema, pedido de análise e validação (ADR 0010, fatia 4c)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+# O workspace declara 1.88; este crate depende de `herald-ai` (rust-version 1.89, ADR 0009).
+rust-version = "1.89"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+herald-core = { path = "../herald-core" }
+herald-ai = { path = "../herald-ai" }
+# Já aprovados no workspace (herald-ai); mesmas versões fixas.
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+
+[dev-dependencies]
+# Só os testes async contra o servidor HTTP local; já está no lock da raiz via `reqwest`.
+tokio = { version = "=1.55.0", features = ["rt", "time"] }

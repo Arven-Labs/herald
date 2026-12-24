@@ -1,6 +1,7 @@
 //! Chaveiro do sistema (Linux Secret Service) para a chave de API (ADR 0009, T9 da ADR 0005).
 //!
-//! A chave é guardada por provedor com o serviço fixo [`SERVICE`] e o provedor como usuário. Itens
+//! A chave é guardada por provedor com o serviço fixo [`SERVICE`] e a conta que o chamador passa no
+//! lugar do usuário (o herald usa `provedor@esquema://host[:porta]`, ADR 0010). Itens
 //! novos vão para a coleção padrão; a leitura, a atualização e o apagamento procuram em todas as
 //! coleções (comportamento da store 2.0.0). O chaveiro é aberto uma vez em [`Keyring::system`]; sem
 //! Secret Service a abertura falha fechada com [`Error::Unavailable`] e o chamador (fatia 4c)
@@ -61,7 +62,7 @@ impl Keyring {
         Entry::new_in_store(&self.store, SERVICE, provider).map_err(|_| Error::Failed)
     }
 
-    /// Lê a chave do provedor; não ter chave é `Ok(None)`, não erro.
+    /// Lê a chave da conta; não ter chave é `Ok(None)`, não erro.
     ///
     /// # Errors
     /// `Unavailable`, `Locked` ou `Failed` vindo do chaveiro.
@@ -74,7 +75,7 @@ impl Keyring {
         }
     }
 
-    /// Grava (ou substitui) a chave do provedor.
+    /// Grava (ou substitui) a chave da conta.
     ///
     /// # Errors
     /// `Unavailable`, `Locked` ou `Failed` vindo do chaveiro; a chave não é gravada.
@@ -83,7 +84,7 @@ impl Keyring {
         entry.set_password(key).map_err(|error| map_error(&error))
     }
 
-    /// Apaga a chave do provedor; não haver chave é `Ok(())`.
+    /// Apaga a chave da conta; não haver chave é `Ok(())`.
     ///
     /// # Errors
     /// `Unavailable`, `Locked` ou `Failed` vindo do chaveiro.
@@ -95,8 +96,12 @@ impl Keyring {
         }
     }
 
-    #[cfg(test)]
-    fn from_store(store: Arc<CredentialStore>) -> Self {
+    /// Chaveiro sobre uma store já aberta, só para testes (`cfg(test)` ou feature `testing`,
+    /// habilitada em dev-dependencies da casca). A produção usa [`Keyring::system`], que abre o
+    /// Secret Service e falha fechado sem ele.
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn from_store(store: Arc<CredentialStore>) -> Self {
         Self { store }
     }
 }

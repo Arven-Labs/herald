@@ -334,6 +334,40 @@ fn a_foreign_database_with_tables_and_user_version_0_is_refused_and_left_untouch
 }
 
 #[test]
+fn a_foreign_database_declaring_version_1_is_refused_and_left_untouched() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    raw(&dir)
+        .execute_batch("CREATE TABLE outra(x); PRAGMA user_version = 1;")
+        .expect("banco estrangeiro com versão 1");
+    let before = fs::read(dir.join(DB_FILE)).expect("ler antes");
+
+    assert_eq!(Store::open(&dir).unwrap_err(), Error::NotADatabase);
+
+    assert_eq!(fs::read(dir.join(DB_FILE)).expect("ler depois"), before);
+}
+
+#[test]
+fn a_version_1_database_with_a_foreign_table_or_wrong_columns_is_refused() {
+    for schema in [
+        "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE); \
+         CREATE TABLE outra(x); PRAGMA user_version = 1;",
+        "CREATE TABLE projects(x BLOB NOT NULL); PRAGMA user_version = 1;",
+    ] {
+        let tmp = Tmp::new();
+        let dir = tmp.data();
+        fs::create_dir(&dir).expect("pasta");
+        raw(&dir).execute_batch(schema).expect("banco v1 estranho");
+        let before = fs::read(dir.join(DB_FILE)).expect("ler antes");
+
+        assert_eq!(Store::open(&dir).unwrap_err(), Error::NotADatabase);
+
+        assert_eq!(fs::read(dir.join(DB_FILE)).expect("ler depois"), before);
+    }
+}
+
+#[test]
 fn the_database_itself_refuses_the_same_root_twice() {
     // O `add` consulta antes de inserir, então nenhum teste de `add` chega à constraint: aqui o banco é
     // exercido sem passar pelo store, e só o `UNIQUE` do esquema pode recusar.
@@ -470,6 +504,156 @@ fn a_write_blocked_by_another_connection_fails_with_unavailable_instead_of_hangi
     store
         .add(Path::new("/p/a"))
         .expect("depois de solto, grava");
+}
+
+#[test]
+fn profiles_and_settings_survive_closing_and_reopening() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    let store = open(&dir);
+    let id = store.add(Path::new("/p/loja")).expect("add");
+    assert_eq!(store.profile(id).expect("profile"), None);
+    assert_eq!(store.setting("provider").expect("setting"), None);
+
+    store
+        .save_profile(id, br#"{"identity":"x"}"#)
+        .expect("salvar perfil");
+    assert!(
+        !store.first_send_done(id).expect("estado"),
+        "perfil editado sozinho não confirma o 1º envio"
+    );
+    store
+        .save_sent_profile(id, b"perfil enviado")
+        .expect("salvar perfil enviado");
+    assert!(store.first_send_done(id).expect("estado"));
+    store
+        .save_profile(id, b"perfil editado depois")
+        .expect("editar depois do envio");
+    assert!(
+        store.first_send_done(id).expect("estado"),
+        "editar o perfil não desfaz o 1º envio confirmado"
+    );
+    store
+        .save_setting("provider", b"bytes do provedor")
+        .expect("salvar setting");
+    assert_eq!(
+        store.profile(id).expect("profile"),
+        Some(b"perfil editado depois".to_vec())
+    );
+    assert_eq!(
+        store.setting("provider").expect("setting"),
+        Some(b"bytes do provedor".to_vec())
+    );
+    store
+        .save_sent_profile(id, b"novo")
+        .expect("substituir perfil");
+    store
+        .save_setting("provider", &[0, 255, 1])
+        .expect("substituir setting");
+    drop(store);
+
+    let reopened = open(&dir);
+    assert_eq!(
+        reopened.profile(id).expect("profile"),
+        Some(b"novo".to_vec())
+    );
+    assert!(reopened.first_send_done(id).expect("estado"));
+    assert_eq!(
+        reopened.setting("provider").expect("setting"),
+        Some(vec![0, 255, 1])
+    );
+}
+
+#[test]
+fn saving_a_profile_for_an_unknown_project_is_not_found() {
+    let tmp = Tmp::new();
+    let store = open(&tmp.data());
+    let id = store.add(Path::new("/p/loja")).expect("add");
+    assert_eq!(
+        store.save_profile(ProjectId::new(999), b"x").unwrap_err(),
+        Error::NotFound
+    );
+    assert_eq!(store.profile(ProjectId::new(999)).expect("profile"), None);
+    assert_eq!(store.save_profile(id, b"x"), Ok(()));
+}
+
+#[test]
+fn removing_a_project_deletes_its_profile_and_keeps_the_other() {
+    let tmp = Tmp::new();
+    let store = open(&tmp.data());
+    let a = store.add(Path::new("/p/a")).expect("add a");
+    let b = store.add(Path::new("/p/b")).expect("add b");
+    store.save_profile(a, b"perfil a").expect("perfil a");
+    store.save_profile(b, b"perfil b").expect("perfil b");
+
+    store.remove(a).expect("remover a");
+
+    assert_eq!(store.profile(a).expect("perfil a"), None);
+    assert_eq!(
+        store.profile(b).expect("perfil b"),
+        Some(b"perfil b".to_vec())
+    );
+    assert_eq!(
+        store.remove(ProjectId::new(999)).unwrap_err(),
+        Error::NotFound
+    );
+    assert_eq!(
+        store.profile(b).expect("perfil b"),
+        Some(b"perfil b".to_vec())
+    );
+}
+
+#[test]
+fn a_version_1_database_migrates_without_losing_projects() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    {
+        let conn = raw(&dir);
+        conn.execute_batch(
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE); \
+             INSERT INTO projects(root) VALUES (X'2f702f61'), (X'2f702f62'); \
+             PRAGMA user_version = 1;",
+        )
+        .expect("banco da versão 1");
+    }
+
+    let store = open(&dir);
+    let roots: Vec<_> = store
+        .list()
+        .expect("list")
+        .into_iter()
+        .map(|p| p.root)
+        .collect();
+    assert_eq!(roots, vec![PathBuf::from("/p/a"), PathBuf::from("/p/b")]);
+    let id = store.list().expect("list")[0].id;
+    store.save_profile(id, b"perfil migrado").expect("salvar");
+    assert!(!store.first_send_done(id).expect("estado"));
+    store
+        .save_sent_profile(id, b"perfil enviado")
+        .expect("salvar enviado");
+    assert!(store.first_send_done(id).expect("estado"));
+    store.save_setting("chave", b"valor").expect("setting");
+    drop(store);
+
+    let conn = raw(&dir);
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("versão");
+    assert_eq!(version, 2, "a migração tem de gravar a versão 2");
+    drop(conn);
+
+    let reopened = open(&dir);
+    assert_eq!(
+        reopened.profile(id).expect("profile"),
+        Some(b"perfil enviado".to_vec())
+    );
+    assert!(reopened.first_send_done(id).expect("estado"));
+    assert_eq!(
+        reopened.setting("chave").expect("setting"),
+        Some(b"valor".to_vec())
+    );
+    assert_eq!(reopened.list().expect("list").len(), 2);
 }
 
 #[test]

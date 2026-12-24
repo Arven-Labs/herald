@@ -1,12 +1,12 @@
 //! Cliente de chat da API compatível com OpenAI (ADR 0009, fatia 4b).
 //!
 //! O cliente é uma função de borda: valida a URL base uma vez (só `http`/`https`, sem
-//! `usuário:senha`, query ou fragmento), monta o `POST <base>/chat/completions` com o modelo e as
-//! mensagens, e devolve o conteúdo da primeira escolha e o `usage`, quando o provedor o manda.
-//! Redirecionamento não é seguido (`3xx` vira `Error::Redirect`); o corpo é lido em pedaços e
-//! limitado a `max_response_bytes` pelo que de fato chega, não pelo `Content-Length`. Nenhum erro
-//! carrega causa interna, corpo da resposta, URL ou chave, e o `Debug` de mensagens e respostas
-//! redige o conteúdo.
+//! `usuário:senha`, query ou fragmento; `http` só em loopback, host remoto exige `https`), monta o
+//! `POST <base>/chat/completions` com o modelo e as mensagens, e devolve o conteúdo da primeira
+//! escolha e o `usage`, quando o provedor o manda. Redirecionamento não é seguido (`3xx` vira
+//! `Error::Redirect`); o corpo é lido em pedaços e limitado a `max_response_bytes` pelo que de fato
+//! chega, não pelo `Content-Length`. Nenhum erro carrega causa interna, corpo da resposta, URL ou
+//! chave, e o `Debug` de mensagens e respostas redige o conteúdo.
 
 use std::fmt;
 use std::time::Duration;
@@ -25,6 +25,9 @@ pub const CAP_TIMEOUT: Duration = Duration::from_secs(600);
 pub const CAP_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 
 const REDACTED: &str = "<redigido>";
+/// Texto fixo de [`Error::Insecure`]; o mesmo usado pela análise (`ProviderError::Insecure`).
+pub const INSECURE_ENDPOINT_TEXT: &str =
+    "o provedor remoto precisa de https; http só é aceito em localhost";
 
 /// Valores de entrada dos limites, sem validação.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,6 +143,8 @@ impl Limits {
 pub enum Error {
     /// A URL base não é `http`/`https` válida, ou tem usuário, senha, query ou fragmento.
     Endpoint,
+    /// `http://` para host que não é loopback (`localhost`, `127.0.0.0/8`, `::1`).
+    Insecure,
     /// Não foi possível preparar o cliente HTTP.
     Client,
     /// A chave de API tem caractere inválido para o cabeçalho `Authorization`.
@@ -166,6 +171,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Endpoint => f.write_str("o endereço do provedor não é aceito"),
+            Self::Insecure => f.write_str(INSECURE_ENDPOINT_TEXT),
             Self::Client => f.write_str("não foi possível preparar o cliente HTTP"),
             Self::InvalidKey => f.write_str("a chave de API contém caracteres inválidos"),
             Self::Transport => f.write_str("não foi possível falar com o provedor"),
@@ -396,9 +402,10 @@ fn reqwest_error(error: &reqwest::Error) -> Error {
     }
 }
 
-/// Monta `<base>/chat/completions`; valida o que a URL base pode ter (ADR 0009).
-fn endpoint(base_url: &str) -> Result<reqwest::Url, Error> {
-    let mut url = reqwest::Url::parse(base_url).map_err(|_| Error::Endpoint)?;
+/// Valida a URL base (só `http`/`https`, sem usuário, senha, query ou fragmento; `http` só em
+/// loopback) e devolve a URL sem o sufixo do endpoint.
+fn checked_base_url(base_url: &str) -> Result<reqwest::Url, Error> {
+    let url = reqwest::Url::parse(base_url).map_err(|_| Error::Endpoint)?;
     if !matches!(url.scheme(), "http" | "https")
         || !url.username().is_empty()
         || url.password().is_some()
@@ -407,10 +414,48 @@ fn endpoint(base_url: &str) -> Result<reqwest::Url, Error> {
     {
         return Err(Error::Endpoint);
     }
+    // P-16 (4), decisão do dono em 2026-12-24 (fatia 4c): http só no loopback; host remoto
+    // precisa de https, porque a chave e o conteúdo do repositório iriam em claro.
+    if url.scheme() == "http" && !url.host_str().is_some_and(is_loopback_host) {
+        return Err(Error::Insecure);
+    }
+    Ok(url)
+}
+
+/// Origem da URL base validada: `<esquema>://<host>[:<porta>]`, sem caminho. É a identidade do
+/// destino que a chave do provedor pode alcançar (o chaveiro indexa por provedor + esta origem).
+///
+/// # Errors
+/// As mesmas de [`Client::new`] (`Endpoint` ou `Insecure`).
+pub fn endpoint_origin(base_url: &str) -> Result<String, Error> {
+    let url = checked_base_url(base_url)?;
+    let host = url.host_str().ok_or(Error::Endpoint)?;
+    Ok(match url.port() {
+        Some(port) => format!("{}://{host}:{port}", url.scheme()),
+        None => format!("{}://{host}", url.scheme()),
+    })
+}
+
+/// Monta `<base>/chat/completions`; valida o que a URL base pode ter (ADR 0009).
+fn endpoint(base_url: &str) -> Result<reqwest::Url, Error> {
+    let mut url = checked_base_url(base_url)?;
     url.path_segments_mut()
         .map_err(|_| Error::Endpoint)?
         .pop_if_empty()
         .push("chat")
         .push("completions");
     Ok(url)
+}
+
+/// `localhost` ou um IP de loopback (`127.0.0.0/8`, `::1`). `host_str` de IPv6 vem entre colchetes.
+fn is_loopback_host(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let host = host
+        .strip_prefix('[')
+        .and_then(|resto| resto.strip_suffix(']'))
+        .unwrap_or(host);
+    host.parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback())
 }

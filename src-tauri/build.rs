@@ -9,6 +9,14 @@ fn main() {
         "list_projects",
         "open_project",
         "remove_project",
+        "get_provider",
+        "save_provider",
+        "set_api_key",
+        "clear_api_key",
+        "preview_profile",
+        "generate_profile",
+        "load_profile",
+        "save_profile",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri-build falhou");

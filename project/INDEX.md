@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-24 (Sessão 16: fatia 4b, cliente OpenAI-compatível e chaveiro; ADR 0009)
+> Última atualização: 2026-12-24 (Sessão 17: fatia 4c, backend do perfil do produto, persistência e confirmação do 1º envio; ADR 0010)
 
 ## Como usar este arquivo
 

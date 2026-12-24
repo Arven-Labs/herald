@@ -88,7 +88,7 @@ fn the_csp_allows_nothing_remote_unsafe_or_wildcard() {
 }
 
 #[test]
-fn the_only_capability_grants_just_the_four_app_commands_to_the_main_window() {
+fn the_only_capability_grants_just_the_app_commands_to_the_main_window() {
     let dir = crate_path("capabilities");
     let mut files: Vec<PathBuf> = fs::read_dir(&dir)
         .expect("ler a pasta de capabilities")
@@ -108,7 +108,15 @@ fn the_only_capability_grants_just_the_four_app_commands_to_the_main_window() {
             "allow-import-folder",
             "allow-list-projects",
             "allow-open-project",
-            "allow-remove-project"
+            "allow-remove-project",
+            "allow-get-provider",
+            "allow-save-provider",
+            "allow-set-api-key",
+            "allow-clear-api-key",
+            "allow-preview-profile",
+            "allow-generate-profile",
+            "allow-load-profile",
+            "allow-save-profile"
         ])
     );
     assert_eq!(cap["windows"], serde_json::json!(["main"]));
@@ -131,7 +139,7 @@ fn the_app_manifest_lists_exactly_the_commands_the_capability_allows() {
     let squeezed: String = build.split_whitespace().collect();
     assert!(
         squeezed.contains(
-            r#".commands(&["import_folder","list_projects","open_project","remove_project",])"#
+            r#".commands(&["import_folder","list_projects","open_project","remove_project","get_provider","save_provider","set_api_key","clear_api_key","preview_profile","generate_profile","load_profile","save_profile",])"#
         ),
         "sem o AppManifest o Tauri não confere o ACL dos comandos do app:\n{build}"
     );
@@ -163,7 +171,7 @@ fn both_lockfiles_pin_the_same_libsqlite3_sys() {
 }
 
 #[test]
-fn only_the_four_project_commands_are_registered_with_the_webview() {
+fn only_the_expected_commands_are_registered_with_the_webview() {
     let lib = read("src/lib.rs");
     let start = lib
         .find("generate_handler![")
@@ -181,7 +189,15 @@ fn only_the_four_project_commands_are_registered_with_the_webview() {
             "import_folder",
             "list_projects",
             "open_project",
-            "remove_project"
+            "remove_project",
+            "get_provider",
+            "save_provider",
+            "set_api_key",
+            "clear_api_key",
+            "preview_profile",
+            "generate_profile",
+            "load_profile",
+            "save_profile"
         ]
     );
     assert_eq!(

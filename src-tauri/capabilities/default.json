@@ -7,6 +7,14 @@
     "allow-import-folder",
     "allow-list-projects",
     "allow-open-project",
-    "allow-remove-project"
+    "allow-remove-project",
+    "allow-get-provider",
+    "allow-save-provider",
+    "allow-set-api-key",
+    "allow-clear-api-key",
+    "allow-preview-profile",
+    "allow-generate-profile",
+    "allow-load-profile",
+    "allow-save-profile"
   ]
 }

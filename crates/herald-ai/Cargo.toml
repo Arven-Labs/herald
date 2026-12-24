@@ -35,6 +35,11 @@ serde_json = "=1.0.157"
 keyring-core = "=1.1.0"
 zbus-secret-service-keyring-store = { version = "=2.0.0", features = ["crypto-openssl"] }
 
+[features]
+# Permite `Keyring::from_store` em testes de outros crates (dev-dependencies da casca). Não é
+# habilitada no binário de produção.
+testing = []
+
 [dev-dependencies]
 # Só os testes async: o `reqwest` já ativa net/time do tokio 1.55.0; `rt` e `time` são para
 # rodar os futuros com `Builder::new_current_thread` e a guarda de tempo.
