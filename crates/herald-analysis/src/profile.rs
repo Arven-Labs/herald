@@ -176,9 +176,6 @@ pub fn parse_reply(content: &str) -> Result<ProductProfile, ProfileError> {
 pub fn profile_to_bytes(profile: &ProductProfile) -> Result<Vec<u8>, ProfileError> {
     validate_profile(profile)?;
     let bytes = serde_json::to_vec(profile).map_err(|_| ProfileError)?;
-    if bytes.len() > MAX_PROFILE_BYTES {
-        return Err(ProfileError);
-    }
     Ok(bytes)
 }
 
