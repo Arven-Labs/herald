@@ -668,14 +668,14 @@ fn timeout_is_reported() {
 #[test]
 fn slow_chunked_body_is_total_timeout() {
     let limite = Limits::new(LimitsSpec {
-        total_timeout: Duration::from_millis(100),
+        total_timeout: Duration::from_millis(200),
         ..LimitsSpec::default()
     })
     .unwrap();
     let (addr, _) = serve_once(
-        ResponseSpec::json(json_with_len(64))
+        ResponseSpec::json(json_with_len(80))
             .chunked(16)
-            .slow_chunks(Duration::from_millis(60)),
+            .slow_chunks(Duration::from_millis(80)),
     );
     let resultado = block_on(async {
         let client = Client::with_limits(&addr, limite).unwrap();
@@ -717,6 +717,10 @@ fn connect_timeout_is_applied_to_the_tls_handshake() {
     let interno = resultado.expect("a guarda de 5 s não pode estourar");
     assert_eq!(interno.unwrap_err(), Error::Timeout);
     assert!(
+        decorrido >= Duration::from_millis(50),
+        "o timeout disparou antes do connect_timeout de 100 ms: {decorrido:?}"
+    );
+    assert!(
         decorrido < Duration::from_secs(1),
         "connect_timeout não cortou o handshake TLS: {decorrido:?}"
     );
@@ -744,6 +748,10 @@ fn limits_reject_zero_and_above_cap() {
     assert_eq!(DEFAULT_MAX_RESPONSE_BYTES, 1024 * 1024);
     assert_eq!(CAP_TIMEOUT, Duration::from_secs(600));
     assert_eq!(CAP_RESPONSE_BYTES, 16 * 1024 * 1024);
+    let defaults = LimitsSpec::default();
+    assert_eq!(defaults.connect_timeout, Duration::from_secs(10));
+    assert_eq!(defaults.total_timeout, Duration::from_secs(120));
+    assert_eq!(defaults.max_response_bytes, 1024 * 1024);
 
     let rapido = Duration::from_nanos(1);
     let teto_tempo = Duration::from_secs(600);
