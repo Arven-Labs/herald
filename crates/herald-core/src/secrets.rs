@@ -72,11 +72,6 @@ const CAPTURED_CONTENT_PATTERNS: &[(&str, usize)] = &[
         r#"(?i)\bauthorization\b["']?\s*[:=]\s*["']?(?:bearer|basic|token|digest)\s+([A-Za-z0-9._~+/=-]{8,})"#,
         8,
     ),
-    // Cabeçalho ou campo de API key / access key (`x-api-key: ...`, `api_key = ...`, `MY_API_KEY=...`).
-    (
-        r#"(?i)\b(?:[a-z0-9]+[_-])*(?:x-api-key|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{8,})"#,
-        8,
-    ),
     // Atribuição genérica (senha, token, segredo) com valor literal, inclusive com prefixo
     // (`access_token`, `db_password`, `AWS_SECRET_ACCESS_KEY`) e chave entre aspas.
     (
