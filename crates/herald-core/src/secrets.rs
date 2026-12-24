@@ -67,11 +67,6 @@ const CAPTURED_CONTENT_PATTERNS: &[(&str, usize)] = &[
     // O grupo 1 é a senha; placeholder como `<password>` em documentação é filtrado em
     // `plausible_value`.
     (r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:([^\s/@]+)@", 1),
-    // Cabeçalho Authorization com esquema e token (também como chave entre aspas em JSON/dict).
-    (
-        r#"(?i)\bauthorization\b["']?\s*[:=]\s*["']?(?:bearer|basic|token|digest)\s+([A-Za-z0-9._~+/=-]{8,})"#,
-        8,
-    ),
     // Cabeçalho ou campo de API key / access key (`x-api-key: ...`, `api_key = ...`, `MY_API_KEY=...`).
     (
         r#"(?i)\b(?:[a-z0-9]+[_-])*(?:x-api-key|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{8,})"#,
