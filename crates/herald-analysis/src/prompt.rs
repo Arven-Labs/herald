@@ -177,7 +177,6 @@ fn fingerprint(collected: &Collected) -> String {
         content.path().len().hash(&mut hasher);
         hasher.write(content.path());
         content.text().len().hash(&mut hasher);
-        hasher.write(content.text().as_bytes());
     }
     format!("{:016x}", hasher.finish())
 }
