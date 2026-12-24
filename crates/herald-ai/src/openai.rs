@@ -323,7 +323,7 @@ impl Client {
         if status.is_redirection() {
             return Err(Error::Redirect);
         }
-        if matches!(status.as_u16(), 401 | 403) {
+        if status.as_u16() == 401 {
             return Err(Error::Unauthorized);
         }
         if status.as_u16() == 429 {
