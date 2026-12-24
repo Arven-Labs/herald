@@ -165,21 +165,10 @@ impl Scan {
 
 /// Um arquivo permitido cujo conteúdo foi lido e revalidado (fatia 4a): é o texto que pode ir ao
 /// provedor. Só existe para `Decision::Allowed` devolvido por [`collect`].
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Content {
     path: Vec<u8>,
     text: String,
-}
-
-impl std::fmt::Debug for Content {
-    /// O texto fica redigido: `{:?}` de um `Content`/`Collected` não pode despejar o conteúdo do
-    /// repositório num log ou numa mensagem de erro.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Content")
-            .field("path", &self.path)
-            .field("text", &"<redigido>")
-            .finish()
-    }
 }
 
 impl Content {
