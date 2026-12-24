@@ -203,7 +203,7 @@ pub fn save_provider_with(dir: &DataDir, config: &ProviderConfig) -> Result<(), 
 }
 
 fn valid_key(key: &str) -> bool {
-    !key.trim().is_empty() && key.len() <= MAX_API_KEY_BYTES && !key.chars().any(|c| c.is_control())
+    !key.trim().is_empty() && key.len() < MAX_API_KEY_BYTES && !key.chars().any(|c| c.is_control())
 }
 
 /// Resolve a chave da conta do provedor: a chave de sessão (último `set_api_key` quando o
