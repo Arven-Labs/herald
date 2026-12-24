@@ -105,7 +105,7 @@ impl Keyring {
 fn map_error(error: &CoreError) -> Error {
     match error {
         CoreError::NoStorageAccess(_) => Error::Locked,
-        CoreError::PlatformFailure(_) => Error::Unavailable,
+        CoreError::PlatformFailure(_) => Error::Failed,
         _ => Error::Failed,
     }
 }
