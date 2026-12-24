@@ -401,7 +401,7 @@ impl Store {
     /// # Errors
     /// `NotFound` ou `Unavailable`.
     pub fn save_sent_profile(&self, id: ProjectId, data: &[u8]) -> Result<(), Error> {
-        save_profile_inner(&self.conn, id, data, true)
+        save_profile_inner(&self.conn, id, data, false)
     }
 
     /// O projeto já teve um primeiro envio confirmado e gravado? Existir perfil editado salvo por
