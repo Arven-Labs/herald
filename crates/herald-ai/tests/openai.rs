@@ -693,7 +693,7 @@ fn connect_timeout_is_applied_to_the_tls_handshake() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let servidor = thread::spawn(move || {
-        if listener.accept().is_ok() {
+        if let Ok((_stream, _)) = listener.accept() {
             thread::sleep(Duration::from_millis(500));
         }
     });
