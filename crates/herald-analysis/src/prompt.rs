@@ -287,7 +287,7 @@ where
                     content: user,
                 },
             ],
-            response_format: Some(serde_json::json!({"type": "json_object"})),
+            response_format: None,
         });
     }
     Err(Error::Random)
