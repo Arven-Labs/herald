@@ -294,9 +294,88 @@ impl Client {
         request: &ChatRequest,
         api_key: Option<&str>,
     ) -> Result<Reply, Error> {
-        let _ = (&self.endpoint, &self.http, self.limits);
-        let _ = (request, api_key);
-        Err(Error::Malformed)
+        let mut builder = self.http.post(self.endpoint.clone()).json(request);
+        if let Some(key) = api_key {
+            builder = builder.bearer_auth(key);
+        }
+        let response = builder
+            .send()
+            .await
+            .map_err(|error| reqwest_error(&error))?;
+        let status = response.status();
+        if status.is_redirection() {
+            return Err(Error::Redirect);
+        }
+        if matches!(status.as_u16(), 401 | 403) {
+            return Err(Error::Unauthorized);
+        }
+        if status.as_u16() == 429 {
+            return Err(Error::RateLimited);
+        }
+        if !status.is_success() {
+            return Err(Error::Status(status.as_u16()));
+        }
+        let body = read_body(response, self.limits.max_response_bytes()).await?;
+        parse_reply(&body)
+    }
+}
+
+#[derive(Deserialize)]
+struct RawReply {
+    choices: Vec<RawChoice>,
+    #[serde(default)]
+    usage: Option<Usage>,
+}
+
+#[derive(Deserialize)]
+struct RawChoice {
+    message: RawMessage,
+}
+
+#[derive(Deserialize)]
+struct RawMessage {
+    #[serde(default)]
+    content: Option<String>,
+}
+
+/// Lê o corpo em pedaços e recusa pelo que de fato chegou (o `Content-Length` pode mentir).
+async fn read_body(mut response: reqwest::Response, max: u64) -> Result<Vec<u8>, Error> {
+    let mut body = Vec::new();
+    loop {
+        let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| reqwest_error(&error))?
+        else {
+            return Ok(body);
+        };
+        let total = body.len() as u64 + chunk.len() as u64;
+        if total > max {
+            return Err(Error::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+}
+
+fn parse_reply(body: &[u8]) -> Result<Reply, Error> {
+    let raw: RawReply = serde_json::from_slice(body).map_err(|_| Error::Malformed)?;
+    let choice = raw.choices.into_iter().next().ok_or(Error::Malformed)?;
+    let content = choice.message.content.ok_or(Error::Malformed)?;
+    Ok(Reply {
+        content,
+        usage: raw.usage,
+    })
+}
+
+fn reqwest_error(error: &reqwest::Error) -> Error {
+    if error.is_timeout() {
+        Error::Timeout
+    } else if error.is_redirect() {
+        Error::Redirect
+    } else if error.is_builder() {
+        Error::Client
+    } else {
+        Error::Transport
     }
 }
 

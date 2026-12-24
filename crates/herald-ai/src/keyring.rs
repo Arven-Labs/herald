@@ -51,8 +51,9 @@ impl Keyring {
     /// # Errors
     /// `Unavailable` quando o `Store::new` da store do Linux não conecta (sem D-Bus/daemon).
     pub fn system() -> Result<Self, Error> {
-        let _store = Store::new().map_err(|_| Error::Unavailable)?;
-        Err(Error::Unavailable)
+        let store = Store::new().map_err(|_| Error::Unavailable)?;
+        let store: Arc<CredentialStore> = store;
+        Ok(Self { store })
     }
 
     fn entry(&self, provider: &str) -> Result<Entry, Error> {
@@ -78,7 +79,7 @@ impl Keyring {
     /// `Unavailable`, `Locked` ou `Failed` vindo do chaveiro; a chave não é gravada.
     pub fn set(&self, provider: &str, key: &str) -> Result<(), Error> {
         let entry = self.entry(provider)?;
-        entry.set_password(key).map_err(|_| Error::Failed)
+        entry.set_password(key).map_err(|error| map_error(&error))
     }
 
     /// Apaga a chave do provedor; não haver chave é `Ok(())`.
@@ -86,8 +87,11 @@ impl Keyring {
     /// # Errors
     /// `Unavailable`, `Locked` ou `Failed` vindo do chaveiro.
     pub fn remove(&self, provider: &str) -> Result<(), Error> {
-        let _entrada = self.entry(provider)?;
-        Ok(())
+        let entry = self.entry(provider)?;
+        match entry.delete_credential() {
+            Ok(()) | Err(CoreError::NoEntry) => Ok(()),
+            Err(error) => Err(map_error(&error)),
+        }
     }
 
     #[cfg(test)]
@@ -98,8 +102,11 @@ impl Keyring {
 
 /// Traduz os erros do `keyring-core` para os três textos fixos do herald.
 fn map_error(error: &CoreError) -> Error {
-    let _ = error;
-    Error::Failed
+    match error {
+        CoreError::NoStorageAccess(_) => Error::Locked,
+        CoreError::PlatformFailure(_) => Error::Unavailable,
+        _ => Error::Failed,
+    }
 }
 
 #[cfg(test)]
