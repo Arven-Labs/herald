@@ -93,7 +93,7 @@ impl ProviderConfig {
 /// # Errors
 /// `EmptyOrLongModel`, `Endpoint` ou `Insecure`.
 pub fn validate_provider(config: &ProviderConfig) -> Result<(), ProviderError> {
-    if config.model.trim().is_empty() || config.model.len() > MAX_MODEL_BYTES {
+    if config.model.trim().is_empty() || config.model.len() >= MAX_MODEL_BYTES {
         return Err(ProviderError::EmptyOrLongModel);
     }
     config.key_account()?;
