@@ -365,8 +365,6 @@ impl Store {
             if removed == 0 {
                 return Err(Error::NotFound);
             }
-            conn.execute("DELETE FROM profiles WHERE project_id = ?1", [id.0])
-                .map_err(unavailable)?;
             Ok(())
         })
     }
