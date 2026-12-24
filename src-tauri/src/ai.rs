@@ -324,8 +324,10 @@ where
     };
     let account = config.key_account().map_err(|error| error.to_string())?;
     state.clear_session(&account);
-    let keyring = open().map_err(|error| error.to_string())?;
-    keyring.remove(&account).map_err(|error| error.to_string())
+    if let Ok(keyring) = open() {
+        keyring.remove(&account).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 fn registered_root(dir: &DataDir, id: i64) -> Result<PathBuf, String> {
