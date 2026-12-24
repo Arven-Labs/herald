@@ -728,10 +728,8 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         ctx.ignore(path, len, Reason::NotText);
         return Ok(());
     }
-    let Ok(text) = std::str::from_utf8(&content) else {
-        ctx.ignore(path, len, Reason::NotText);
-        return Ok(());
-    };
+    let lossy = String::from_utf8_lossy(&content);
+    let text: &str = &lossy;
     if contains_secret_content(text) {
         ctx.ignore(path, len, Reason::SecretContent);
         return Ok(());
