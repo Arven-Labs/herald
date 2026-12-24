@@ -11,6 +11,11 @@
 //!
 //! A raiz escolhida e seus ancestrais podem ser symlink (escolha do usuário, ADR 0006); dentro da
 //! raiz nenhum link é seguido (ADR 0005, T5).
+//!
+//! Fatia 4a: para cada candidato permitido, lê o **conteúdo inteiro** limitado a `max_file_bytes + 1`
+//! (não só os 8 KiB iniciais), recusa NUL/UTF-8 inválido em qualquer posição e segredo no conteúdo
+//! (`Reason::SecretContent`), e usa os bytes lidos como tamanho e para os tetos. [`collect`] refaz a
+//! varredura devolvendo também os textos, para o envio revalidar o que de fato lê.
 
 use std::ffi::CString;
 use std::fs::File;
@@ -25,7 +30,7 @@ use rustix::io::Errno;
 use crate::allow::classify;
 use crate::gitignore;
 use crate::limits::Limits;
-use crate::secrets::is_secret_path;
+use crate::secrets::{contains_secret_content, is_secret_path};
 
 /// Por que um item **não** vai ao prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,9 +249,9 @@ pub(crate) fn scan_with_hook(
 fn scan_inner(
     root: &Path,
     limits: &Limits,
-    _collect: bool,
+    collect: bool,
     after_listing: &mut dyn FnMut(&[u8]),
-    _before_read: &mut dyn FnMut(&[u8]),
+    before_read: &mut dyn FnMut(&[u8]),
 ) -> Result<(Scan, Vec<Content>), ScanError> {
     // A raiz escolhida segue link (escolha do usuário, ADR 0006); de dentro dela nada é seguido.
     let root_fd =
@@ -255,7 +260,10 @@ fn scan_inner(
     let mut ctx = Ctx {
         limits,
         after_listing,
+        before_read,
+        collect,
         entries: Vec::new(),
+        contents: Vec::new(),
         listed: 0,
         pruned: 0,
         permitted: 0,
@@ -279,6 +287,7 @@ fn scan_inner(
         ));
     }
     ctx.entries.sort_by(|a, b| Ord::cmp(&a.path, &b.path));
+    ctx.contents.sort_by(|a, b| Ord::cmp(&a.path, &b.path));
     ctx.unusable_gitignores.sort();
     let status = if ctx.incomplete {
         Status::Incomplete
@@ -291,7 +300,7 @@ fn scan_inner(
             status,
             unusable_gitignores: ctx.unusable_gitignores,
         },
-        Vec::new(),
+        ctx.contents,
     ))
 }
 
@@ -305,9 +314,6 @@ const FILE_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::NONBLOCK)
     .union(OFlags::CLOEXEC);
 
-/// Quantos bytes do começo do arquivo são vistos para decidir "é texto" (ADR 0006).
-const TEXT_PROBE_BYTES: u64 = 8192;
-
 /// Pastas podadas sem entrar e sem contar, sem diferenciar maiúsculas (ADR 0006, hipótese de lista).
 const PRUNED: &[&[u8]] = &[
     b"node_modules",
@@ -320,7 +326,11 @@ const PRUNED: &[&[u8]] = &[
 struct Ctx<'a> {
     limits: &'a Limits,
     after_listing: &'a mut dyn FnMut(&[u8]),
+    before_read: &'a mut dyn FnMut(&[u8]),
+    /// `collect`: guardar os textos dos permitidos em `contents` (fatia 4a).
+    collect: bool,
     entries: Vec<Entry>,
+    contents: Vec<Content>,
     /// Entradas que contam para o teto, já listadas (inclui as de pastas ainda não percorridas).
     listed: usize,
     /// Itens que não contam como entrada (pastas podadas, `.git`, `.gitmodules` e pastas excluídas
@@ -627,8 +637,10 @@ fn descend(
     }
 }
 
-/// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, abrir sem seguir link, tipo e tamanho no
-/// descritor aberto, texto, e só então os tetos de aborto (só arquivo permitido conta).
+/// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, abrir sem seguir link, tipo e
+/// tamanho no descritor aberto, ler o conteúdo limitado a `max_file_bytes + 1`, teto, texto (NUL ou
+/// UTF-8 inválido em qualquer posição), segredo no conteúdo, e só então os tetos de aborto (só
+/// arquivo permitido conta). `size` e contadores usam os **bytes lidos**, não o `stat`.
 fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Result<(), Ceiling> {
     if is_secret_path(&path) {
         ctx.ignore(path, item.size, Reason::Secret);
@@ -668,28 +680,53 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         ctx.ignore(path, size, Reason::AboveCeiling);
         return Ok(());
     }
-    let mut head = Vec::new();
-    if File::from(fd)
-        .take(TEXT_PROBE_BYTES)
-        .read_to_end(&mut head)
+    let file = File::from(fd);
+    (ctx.before_read)(&path);
+    let max = ctx.limits.max_file_bytes();
+    let mut content = Vec::new();
+    if (&file)
+        .take(max.saturating_add(1))
+        .read_to_end(&mut content)
         .is_err()
     {
         ctx.no_access(path, size);
         return Ok(());
     }
-    if head.contains(&0) {
-        ctx.ignore(path, size, Reason::NotText);
+    let len = u64::try_from(content.len()).unwrap_or(u64::MAX);
+    if len > max {
+        // Cresceu entre o `fstat` e a leitura: o tamanho mostrado é o do descritor agora, não o
+        // número truncado que a leitura limitada parou de ver.
+        let shown = file.metadata().map_or(len, |m| m.len());
+        ctx.ignore(path, shown, Reason::AboveCeiling);
+        return Ok(());
+    }
+    if content.contains(&0) {
+        ctx.ignore(path, len, Reason::NotText);
+        return Ok(());
+    }
+    let Ok(text) = std::str::from_utf8(&content) else {
+        ctx.ignore(path, len, Reason::NotText);
+        return Ok(());
+    };
+    if contains_secret_content(text) {
+        ctx.ignore(path, len, Reason::SecretContent);
         return Ok(());
     }
     ctx.permitted += 1;
     if ctx.permitted > ctx.limits.max_permitted_files() {
         return Err(Ceiling::PermittedFiles);
     }
-    ctx.total_bytes = ctx.total_bytes.saturating_add(size);
+    ctx.total_bytes = ctx.total_bytes.saturating_add(len);
     if ctx.total_bytes > ctx.limits.max_total_bytes() {
         return Err(Ceiling::TotalBytes);
     }
-    ctx.push(path, size, Decision::Allowed);
+    if ctx.collect {
+        ctx.contents.push(Content {
+            path: path.clone(),
+            text: text.to_owned(),
+        });
+    }
+    ctx.push(path, len, Decision::Allowed);
     Ok(())
 }
 
@@ -1660,7 +1697,7 @@ mod tests {
             .entries()
             .iter()
             .find(|e| e.path() == b"README.md")
-            .map(Entry::size);
+            .map(|e| e.size());
         assert_eq!(
             size,
             Some(20),
@@ -1704,7 +1741,7 @@ mod tests {
             .entries()
             .iter()
             .find(|e| e.path() == b"README.md")
-            .map(Entry::size);
+            .map(|e| e.size());
         assert_eq!(size, Some(3));
         assert_eq!(s.status(), Status::Complete);
     }

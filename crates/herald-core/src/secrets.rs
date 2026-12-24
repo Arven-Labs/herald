@@ -4,6 +4,13 @@
 //! Os padrões são os da ADR 0005, sem diferenciar maiúsculas. Valem para **cada pasta do caminho**
 //! e para **cada prefixo do nome separado por ponto** (`README.env.md` tem o prefixo `README.env`,
 //! que casa `*.env`), porque o nome de uma pasta ou de um segmento também é dado.
+//!
+//! A fatia 4a acrescenta a varredura **por conteúdo** (`contains_secret_content`): um token dentro de
+//! um `build.gradle` ou `README.md` não é pego pelo nome.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 /// O caminho relativo (componentes separados por `/`, em bytes) tem algum componente de pasta ou
 /// algum prefixo do nome do arquivo que casa um padrão de segredo?
@@ -18,8 +25,118 @@ pub fn is_secret_path(relative: &[u8]) -> bool {
 /// o usuário vê o motivo. O que não casa pode ainda conter segredo (limite conhecido da ADR 0005).
 #[must_use]
 pub fn contains_secret_content(text: &str) -> bool {
-    let _ = regex::Regex::new(r"\A\z").map(|re| re.is_match(text));
-    false
+    RAW_CONTENT.iter().any(|pattern| pattern.is_match(text))
+        || CAPTURED_CONTENT.iter().any(|(pattern, min_len)| {
+            pattern.captures_iter(text).any(|c| {
+                c.get(1)
+                    .is_some_and(|v| plausible_value(v.as_str(), *min_len))
+            })
+        })
+}
+
+/// Padrões que **são** segredo só pelo casamento (prefixo/formato de token real).
+const RAW_CONTENT_PATTERNS: &[&str] = &[
+    // Bloco de chave privada PEM ou PGP.
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----",
+    // ID de chave de acesso da AWS.
+    r"\b(?:AKIA|ASIA|AIDA|AROA|AIPA|ANPA|ANVA)[0-9A-Z]{16}\b",
+    // Tokens do GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`).
+    r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b",
+    // OpenAI, Anthropic e chaves no mesmo formato (`sk-...`, `sk-proj-...`, `sk-ant-...`).
+    r"\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{20,}\b",
+    // Slack.
+    r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b",
+    // Google API key.
+    r"\bAIza[0-9A-Za-z_-]{20,}\b",
+    // Stripe.
+    r"\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\b",
+    // JWT (três segmentos base64url).
+    r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
+    // URL com usuário e senha embutidos (`--index-url https://__token__:x@...`, `.git-credentials`).
+    r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@",
+];
+
+/// Padrões em que o **valor** (grupo 1) só conta se parecer um segredo de verdade
+/// (`plausible_value`): `Authorization: Bearer <seu-token>` e `api_key = process.env.X` passam.
+/// O segundo item é o tamanho mínimo do valor, o mesmo do `{N,}` do padrão.
+const CAPTURED_CONTENT_PATTERNS: &[(&str, usize)] = &[
+    // Cabeçalho Authorization com esquema e token.
+    (
+        r#"(?i)\bauthorization\b\s*[:=]\s*["']?(?:bearer|basic|token|digest)\s+([A-Za-z0-9._~+/=-]{8,})"#,
+        8,
+    ),
+    // Cabeçalho ou campo de API key / access key (`x-api-key: ...`, `api_key = ...`).
+    (
+        r#"(?i)\b(?:x-api-key|api[_-]?key|access[_-]?key)\b\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{8,})"#,
+        8,
+    ),
+    // Atribuição genérica (senha, token, segredo) com valor literal.
+    (
+        r#"(?i)\b(?:password|passwd|pwd|secret(?:[_-][a-z]+)?|token|client[_-]?secret|auth[_-]?token|private[_-]?key)\b["']?\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{16,})"#,
+        16,
+    ),
+];
+
+/// Palavras que denunciam exemplo ou placeholder em vez de segredo.
+const PLACEHOLDER_WORDS: &[&str] = &[
+    "your",
+    "example",
+    "sample",
+    "placeholder",
+    "changeme",
+    "change-me",
+    "change_me",
+    "dummy",
+    "redacted",
+    "xxxx",
+    "here",
+    "fake",
+    "insert",
+];
+
+static RAW_CONTENT: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    RAW_CONTENT_PATTERNS
+        .iter()
+        .map(|pattern| Regex::new(pattern).expect("padrão de segredo bem formado"))
+        .collect()
+});
+
+static CAPTURED_CONTENT: LazyLock<Vec<(Regex, usize)>> = LazyLock::new(|| {
+    CAPTURED_CONTENT_PATTERNS
+        .iter()
+        .map(|(pattern, min_len)| {
+            (
+                Regex::new(pattern).expect("padrão de segredo bem formado"),
+                *min_len,
+            )
+        })
+        .collect()
+});
+
+/// O valor capturado parece um segredo literal e não um exemplo ou variável de ambiente?
+fn plausible_value(value: &str, min_len: usize) -> bool {
+    if value.len() < min_len {
+        return false;
+    }
+    let lower = value.to_ascii_lowercase();
+    if PLACEHOLDER_WORDS.iter().any(|word| lower.contains(*word)) {
+        return false;
+    }
+    if lower.starts_with("process.env")
+        || lower.starts_with("os.environ")
+        || lower.starts_with("env.")
+    {
+        return false;
+    }
+    // Nome de variável de ambiente: maiúsculas, dígitos e `_`, com pelo menos um `_`.
+    if value.contains('_')
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    {
+        return false;
+    }
+    true
 }
 
 /// Algum prefixo do componente, cortado em cada ponto (e o componente inteiro), casa um padrão?
