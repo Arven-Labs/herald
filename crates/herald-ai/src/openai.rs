@@ -285,7 +285,6 @@ impl Client {
     pub fn with_limits(base_url: &str, limits: Limits) -> Result<Self, Error> {
         let endpoint = endpoint(base_url)?;
         let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .connect_timeout(limits.connect_timeout())
             .timeout(limits.total_timeout())
