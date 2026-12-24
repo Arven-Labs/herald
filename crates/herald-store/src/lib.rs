@@ -392,7 +392,7 @@ impl Store {
     /// # Errors
     /// `NotFound` ou `Unavailable`.
     pub fn save_profile(&self, id: ProjectId, data: &[u8]) -> Result<(), Error> {
-        save_profile_inner(&self.conn, id, data, false)
+        save_profile_inner(&self.conn, id, data, true)
     }
 
     /// Grava o perfil devolvido por uma geração que já passou pela confirmação do 1º envio (`T2`) e
