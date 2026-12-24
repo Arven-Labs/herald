@@ -750,7 +750,7 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
             text: text.to_owned(),
         });
     }
-    ctx.push(path, len, Decision::Allowed);
+    ctx.push(path, size, Decision::Allowed);
     Ok(())
 }
 
