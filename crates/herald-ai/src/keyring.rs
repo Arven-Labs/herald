@@ -69,7 +69,6 @@ impl Keyring {
         let entry = self.entry(provider)?;
         match entry.get_password() {
             Ok(key) => Ok(Some(key)),
-            Err(CoreError::NoEntry) => Ok(None),
             Err(error) => Err(map_error(&error)),
         }
     }
