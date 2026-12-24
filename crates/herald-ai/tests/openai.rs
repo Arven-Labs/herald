@@ -633,6 +633,7 @@ fn proxy_environment_is_ignored() {
         .env("HTTPS_PROXY", &proxy)
         .env_remove("NO_PROXY")
         .env_remove("no_proxy")
+        .env_remove("REQUEST_METHOD")
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&saida.stdout);

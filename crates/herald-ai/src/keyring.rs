@@ -206,6 +206,16 @@ mod tests {
         if obtido != Error::Failed {
             errados.push(format!("remove Invalid: {obtido:?}"));
         }
+        cred.set_error(sem_acesso());
+        let obtido = keyring.remove("openai").unwrap_err();
+        if obtido != Error::Locked {
+            errados.push(format!("remove NoStorageAccess: {obtido:?}"));
+        }
+        cred.set_error(falha_plataforma());
+        let obtido = keyring.remove("openai").unwrap_err();
+        if obtido != Error::Unavailable {
+            errados.push(format!("remove PlatformFailure: {obtido:?}"));
+        }
         assert!(errados.is_empty(), "{errados:#?}");
         assert_eq!(keyring.get("openai").unwrap().as_deref(), Some("chave-boa"));
     }
