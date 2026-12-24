@@ -734,7 +734,6 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
     };
     if contains_secret_content(text) {
         ctx.ignore(path, len, Reason::SecretContent);
-        return Ok(());
     }
     ctx.permitted += 1;
     if ctx.permitted > ctx.limits.max_permitted_files() {
