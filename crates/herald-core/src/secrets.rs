@@ -66,7 +66,6 @@ const CAPTURED_CONTENT_PATTERNS: &[(&str, usize)] = &[
     // URL com usuário e senha embutidos (`--index-url https://__token__:x@...`, `.git-credentials`).
     // O grupo 1 é a senha; placeholder como `<password>` em documentação é filtrado em
     // `plausible_value`.
-    (r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:([^\s/@]+)@", 1),
     // Cabeçalho Authorization com esquema e token (também como chave entre aspas em JSON/dict).
     (
         r#"(?i)\bauthorization\b["']?\s*[:=]\s*["']?(?:bearer|basic|token|digest)\s+([A-Za-z0-9._~+/=-]{8,})"#,
