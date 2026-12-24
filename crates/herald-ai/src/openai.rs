@@ -18,7 +18,7 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Timeout padrão da requisição inteira (inclusive leitura do corpo). Hipótese.
 pub const DEFAULT_TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
 /// Teto padrão de bytes do corpo da resposta. Hipótese.
-pub const DEFAULT_MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
+pub const DEFAULT_MAX_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
 /// Teto superior de cada timeout configurável.
 pub const CAP_TIMEOUT: Duration = Duration::from_secs(600);
 /// Teto superior do teto de resposta.
