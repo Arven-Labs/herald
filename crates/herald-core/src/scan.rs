@@ -301,7 +301,6 @@ fn scan_inner(
         ));
     }
     ctx.entries.sort_by(|a, b| Ord::cmp(&a.path, &b.path));
-    ctx.contents.sort_by(|a, b| Ord::cmp(&a.path, &b.path));
     ctx.unusable_gitignores.sort();
     let status = if ctx.incomplete {
         Status::Incomplete
