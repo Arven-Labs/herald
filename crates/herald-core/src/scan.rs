@@ -732,10 +732,6 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         ctx.ignore(path, len, Reason::NotText);
         return Ok(());
     };
-    if contains_secret_content(text) {
-        ctx.ignore(path, len, Reason::SecretContent);
-        return Ok(());
-    }
     ctx.permitted += 1;
     if ctx.permitted > ctx.limits.max_permitted_files() {
         return Err(Ceiling::PermittedFiles);
@@ -743,6 +739,10 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
     ctx.total_bytes = ctx.total_bytes.saturating_add(len);
     if ctx.total_bytes > ctx.limits.max_total_bytes() {
         return Err(Ceiling::TotalBytes);
+    }
+    if contains_secret_content(text) {
+        ctx.ignore(path, len, Reason::SecretContent);
+        return Ok(());
     }
     if ctx.collect {
         ctx.contents.push(Content {
