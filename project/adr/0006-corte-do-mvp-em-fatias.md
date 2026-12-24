@@ -32,7 +32,7 @@ O clone do GitHub (ADR 0005, T4) entra entre as fatias 3 e 4, quando o dono quis
 
 **Comando:** `herald scan <pasta>`. Duas listagens, **uma entrada por linha, com o terminador emitido pelo programa, nunca pelo nome**: a do usuário (cada item `permitido` ou `ignorado: <motivo>`) e a do prompt (só os permitidos, só caminho relativo e tamanho).
 
-**O que a fatia 1 mostra e o que não mostra** *(texto da fatia 1; a fatia 4a muda a leitura e o motivo — ver "Atualização da fatia 4a" no fim)*.** Ela mostra **nomes e tamanhos**, não conteúdo. Ela **não prova** que o que sairia está livre de segredo: a **varredura de padrões de segredo por conteúdo** (ADR 0005, T2: um token dentro de `build.gradle`, `requirements.txt` com `--index-url https://__token__:...@`, `docs/*.md` com `Authorization: Bearer`) **é adiada para a fatia 4 e é condição de qualquer envio a provedor**, com lista de padrões e testes próprios.
+**O que a fatia 1 mostra e o que não mostra** *(texto da fatia 1; a fatia 4a muda a leitura e o motivo — ver "Atualização da fatia 4a" no fim).* Ela mostra **nomes e tamanhos**, não conteúdo. Ela **não prova** que o que sairia está livre de segredo: a **varredura de padrões de segredo por conteúdo** (ADR 0005, T2: um token dentro de `build.gradle`, `requirements.txt` com `--index-url https://__token__:...@`, `docs/*.md` com `Authorization: Bearer`) **é adiada para a fatia 4 e é condição de qualquer envio a provedor**, com lista de padrões e testes próprios.
 
 **O que a fatia 1 NÃO faz:** gerar perfil, chamar provedor, persistir, abrir rede, rodar `git` (T11), ler `.git/` ou `.gitmodules`.
 

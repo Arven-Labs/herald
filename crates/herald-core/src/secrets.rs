@@ -128,8 +128,10 @@ fn plausible_value(value: &str, min_len: usize) -> bool {
     {
         return false;
     }
-    // Referência a variável em shell/template (`${PASSWORD}`, `$PASSWORD`).
-    if value.starts_with('$') {
+    // Referência a variável em shell/template (`${PASSWORD}`, `$PASSWORD`): só identificador em
+    // MAIÚSCULAS entre `$` e (opcionalmente) `{}`. Outra senha que comece com `$` (`$ecret123`,
+    // hash bcrypt `$2b$...`) continua sendo segredo.
+    if is_env_reference(value) {
         return false;
     }
     // Marcador de documentação (`<password>`, `<seu-token>`).
@@ -137,6 +139,22 @@ fn plausible_value(value: &str, min_len: usize) -> bool {
         return false;
     }
     !is_placeholder(&lower)
+}
+
+/// O valor é `$IDENT` ou `${IDENT}` com `IDENT` em maiúsculas/dígitos/`_` (variável de ambiente)?
+fn is_env_reference(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix('$') else {
+        return false;
+    };
+    let inner = rest
+        .strip_prefix('{')
+        .and_then(|braced| braced.strip_suffix('}'))
+        .unwrap_or(rest);
+    !inner.is_empty()
+        && inner.bytes().any(|b| b.is_ascii_uppercase())
+        && inner
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// Algum segmento do valor (separado por `-`, `_`, `.` ou outro não alfanumérico) é palavra de
@@ -330,6 +348,8 @@ mod tests {
         "jwt eyJhbGciOiJIUzI1.abcdefghij.klmnopqrstuv",
         "index --index-url https://__token__:abc123@gitlab.example/simple",
         "db postgres://app:s3cr3tpw@db.internal/x",
+        "db postgres://user:$ecret123@host/db",
+        "db postgres://user:$2b$10$abcdefghijklmnop@host/db",
         "Authorization: Bearer abcdef123456",
         "{\"Authorization\": \"Bearer abcdef123456\"}",
         "authorization: basic dXNlcjpwYXNz",
