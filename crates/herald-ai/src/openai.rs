@@ -390,7 +390,7 @@ fn reqwest_error(error: &reqwest::Error) -> Error {
     } else if error.is_redirect() {
         Error::Redirect
     } else if error.is_builder() {
-        Error::InvalidKey
+        Error::Client
     } else {
         Error::Transport
     }
