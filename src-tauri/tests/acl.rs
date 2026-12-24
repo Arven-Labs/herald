@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use herald_app_lib::ai::{PROVIDER_REQUIRED_KEY_CLEAR, PROVIDER_REQUIRED_KEY_SET};
 use herald_app_lib::configure;
 use herald_app_lib::projects::DataDir;
 use tauri::ipc::{CallbackFn, InvokeBody};
@@ -168,12 +169,12 @@ fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() 
         (
             "set_api_key",
             serde_json::json!({ "key": "chave-de-teste" }),
-            Some("configure o provedor"),
+            Some(PROVIDER_REQUIRED_KEY_SET),
         ),
         (
             "clear_api_key",
             serde_json::json!({}),
-            Some("configure o provedor"),
+            Some(PROVIDER_REQUIRED_KEY_CLEAR),
         ),
         (
             "preview_profile",

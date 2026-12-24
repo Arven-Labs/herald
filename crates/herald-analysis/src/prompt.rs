@@ -159,6 +159,8 @@ fn check(collected: &Collected) -> Result<(), Error> {
     if allowed == 0 || collected.contents().is_empty() {
         return Err(Error::NoAllowedFiles);
     }
+    // Defesa contra mudança futura do contrato de `collect` (hoje há exatamente um `Content` por
+    // `Decision::Allowed`); não é alcançável pelo código atual.
     if collected.contents().len() != allowed {
         return Err(Error::IncompleteScan);
     }

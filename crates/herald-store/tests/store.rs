@@ -349,6 +349,25 @@ fn a_foreign_database_declaring_version_1_is_refused_and_left_untouched() {
 }
 
 #[test]
+fn a_version_1_database_with_a_foreign_table_or_wrong_columns_is_refused() {
+    for schema in [
+        "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE); \
+         CREATE TABLE outra(x); PRAGMA user_version = 1;",
+        "CREATE TABLE projects(x BLOB NOT NULL); PRAGMA user_version = 1;",
+    ] {
+        let tmp = Tmp::new();
+        let dir = tmp.data();
+        fs::create_dir(&dir).expect("pasta");
+        raw(&dir).execute_batch(schema).expect("banco v1 estranho");
+        let before = fs::read(dir.join(DB_FILE)).expect("ler antes");
+
+        assert_eq!(Store::open(&dir).unwrap_err(), Error::NotADatabase);
+
+        assert_eq!(fs::read(dir.join(DB_FILE)).expect("ler depois"), before);
+    }
+}
+
+#[test]
 fn the_database_itself_refuses_the_same_root_twice() {
     // O `add` consulta antes de inserir, então nenhum teste de `add` chega à constraint: aqui o banco é
     // exercido sem passar pelo store, e só o `UNIQUE` do esquema pode recusar.

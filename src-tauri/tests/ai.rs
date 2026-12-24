@@ -442,6 +442,34 @@ fn changing_the_provider_origin_does_not_reuse_the_key() {
 }
 
 #[test]
+fn session_status_does_not_read_the_keyring_when_a_session_key_exists() {
+    let base = Dir::new();
+    let dir = data_dir(&base);
+    let state = AiState::new();
+    save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
+    let conta = account("http://127.0.0.1:9/v1");
+    let mock = mock_store();
+    keyring_of(&mock)
+        .set(&conta, "chave-antiga")
+        .expect("cria a credencial no mock");
+    set_api_key_with(&dir, &state, "chave-sessao", || {
+        Err(KeyringError::Unavailable)
+    })
+    .expect("sessão");
+    mock_cred(&mock, &conta).set_error(no_access());
+
+    let view = provider_view_with(&dir, &state, || Ok(keyring_of(&mock)))
+        .expect("view")
+        .expect("provedor");
+    assert!(view.has_key);
+    assert_eq!(view.key_storage, KeyStorage::Session);
+    assert!(
+        view.keyring_available,
+        "com sessão, o status não lê a credencial do chaveiro"
+    );
+}
+
+#[test]
 fn invalid_key_is_refused_before_opening_the_keyring() {
     let base = Dir::new();
     let dir = data_dir(&base);

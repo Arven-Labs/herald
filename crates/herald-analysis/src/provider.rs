@@ -1,8 +1,8 @@
 //! Configuração validada do provedor de análise (ADR 0010, fatia 4c).
 //!
 //! A chave de API não mora aqui: ela fica no chaveiro do sistema ou na memória da sessão (ADR 0005,
-//! T9). O nome do provedor é o usuário da entrada no chaveiro (`herald-ai::keyring`), por isso os
-//! dois provedores iniciais (P-03) são um enum fechado.
+//! T9). Os dois provedores iniciais (P-03) são um enum fechado, e a conta da chave
+//! (`ProviderConfig::key_account`) é `provedor@esquema://host[:porta]` (ADR 0010).
 
 use std::fmt;
 
@@ -13,7 +13,7 @@ pub const MAX_MODEL_BYTES: usize = 256;
 /// Maior URL base aceita, em bytes. Hipótese; o `reqwest::Url` já valida a forma.
 pub const MAX_BASE_URL_BYTES: usize = 2048;
 
-/// Provedores iniciais (P-03): o nome vai ao chaveiro e ao JSON guardado.
+/// Provedores iniciais (P-03); o nome entra na conta da chave (`provedor@origem`) e no JSON guardado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProviderKind {
@@ -22,7 +22,7 @@ pub enum ProviderKind {
 }
 
 impl ProviderKind {
-    /// Identificador estável, também a chave do provedor no chaveiro.
+    /// Identificador estável, para a conta da chave e o JSON guardado.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
