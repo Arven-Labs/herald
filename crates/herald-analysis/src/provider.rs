@@ -26,7 +26,7 @@ impl ProviderKind {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Openai => "openai",
+            Self::Openai => "ollama",
             Self::Ollama => "ollama",
         }
     }
