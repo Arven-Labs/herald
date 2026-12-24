@@ -108,7 +108,7 @@ impl fmt::Display for ProfileError {
 impl std::error::Error for ProfileError {}
 
 fn statement_ok(statement: &Statement) -> bool {
-    !statement.text.trim().is_empty() && !statement.text.contains('\0')
+    !statement.text.contains('\0')
 }
 
 fn statements_ok(statements: &[Statement]) -> bool {
