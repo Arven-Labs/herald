@@ -91,7 +91,7 @@ impl Keyring {
         let entry = self.entry(provider)?;
         match entry.delete_credential() {
             Ok(()) | Err(CoreError::NoEntry) => Ok(()),
-            Err(error) => Err(map_error(&error)),
+            Err(_) => Err(Error::Failed),
         }
     }
 
