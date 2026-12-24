@@ -1780,6 +1780,9 @@ mod tests {
         for i in (0..10).rev() {
             t.write(&format!("docs/f{i:02}.md"), b"x");
         }
+        // `docs-extra` ordena depois de `docs` por nome, mas o caminho `docs-extra/README.md` ordena
+        // antes de `docs/f00.md` (`-` < `/`): é o que faz a ordem do walk diferir da de caminho.
+        t.write("docs-extra/README.md", b"extra");
         t.write("docs/token.md", SECRET_TEXT);
         t.write("docs/nul.md", b"a\0b");
         t.write("src/main.rs", b"fn main(){}");
@@ -1795,7 +1798,10 @@ mod tests {
                 )
             })
             .collect();
-        let mut want = vec![("README.md".to_string(), "# ola".to_string())];
+        let mut want = vec![
+            ("README.md".to_string(), "# ola".to_string()),
+            ("docs-extra/README.md".to_string(), "extra".to_string()),
+        ];
         for i in 0..10 {
             want.push((format!("docs/f{i:02}.md"), "x".to_string()));
         }
@@ -1811,7 +1817,7 @@ mod tests {
         );
         let (scan, contents) = c.into_parts();
         assert_eq!(scan, run(&t));
-        assert_eq!(contents.len(), 12);
+        assert_eq!(contents.len(), 13);
     }
 
     #[test]
