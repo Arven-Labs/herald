@@ -15,7 +15,7 @@ use crate::scan::{Ceiling, Decision, Reason, Scan, Status};
 const ORDER: [Reason; 12] = [
     Reason::OutsideList,
     Reason::Secret,
-    Reason::SecretContent,
+    Reason::Secret,
     Reason::NotText,
     Reason::AboveCeiling,
     Reason::NoAccess,
