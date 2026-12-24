@@ -227,10 +227,7 @@ impl fmt::Debug for ChatRequest {
         f.debug_struct("ChatRequest")
             .field("model", &self.model)
             .field("messages", &self.messages)
-            .field(
-                "response_format",
-                &self.response_format.as_ref().map(|_| REDACTED),
-            )
+            .field("response_format", &self.response_format)
             .finish()
     }
 }
