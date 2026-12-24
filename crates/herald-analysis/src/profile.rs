@@ -187,9 +187,6 @@ pub fn profile_to_bytes(profile: &ProductProfile) -> Result<Vec<u8>, ProfileErro
 /// # Errors
 /// `ProfileError` se o conteúdo guardado não for um perfil válido.
 pub fn profile_from_bytes(bytes: &[u8]) -> Result<ProductProfile, ProfileError> {
-    if bytes.len() > MAX_PROFILE_BYTES {
-        return Err(ProfileError);
-    }
     let profile: ProductProfile = serde_json::from_slice(bytes).map_err(|_| ProfileError)?;
     validate_profile(&profile)?;
     Ok(profile)
