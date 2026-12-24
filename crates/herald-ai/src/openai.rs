@@ -326,9 +326,6 @@ impl Client {
         if matches!(status.as_u16(), 401 | 403) {
             return Err(Error::Unauthorized);
         }
-        if status.as_u16() == 429 {
-            return Err(Error::RateLimited);
-        }
         if !status.is_success() {
             return Err(Error::Status(status.as_u16()));
         }
