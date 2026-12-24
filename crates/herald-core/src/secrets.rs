@@ -185,11 +185,11 @@ fn is_placeholder(lower: &str) -> bool {
         "redacted",
         "insert",
     ];
-    if segments.iter().any(|segment| {
-        WORDS.contains(segment)
-            || PREFIX_WORDS.iter().any(|word| segment.starts_with(word))
-            || segment.starts_with("xxxx")
-    }) {
+    if WORDS.iter().any(|word| lower.contains(*word))
+        || segments.iter().any(|segment| {
+            PREFIX_WORDS.iter().any(|word| segment.starts_with(word)) || segment.starts_with("xxxx")
+        })
+    {
         return true;
     }
     segments.concat().contains("changeme")
