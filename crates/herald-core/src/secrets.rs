@@ -128,12 +128,6 @@ fn plausible_value(value: &str, min_len: usize) -> bool {
     {
         return false;
     }
-    // Referência a variável em shell/template (`${PASSWORD}`, `$PASSWORD`): só identificador em
-    // MAIÚSCULAS entre `$` e (opcionalmente) `{}`. Outra senha que comece com `$` (`$ecret123`,
-    // hash bcrypt `$2b$...`) continua sendo segredo.
-    if is_env_reference(value) {
-        return false;
-    }
     // Marcador de documentação (`<password>`, `<seu-token>`).
     if value.contains('<') || value.contains('>') {
         return false;
