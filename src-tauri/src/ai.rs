@@ -457,6 +457,6 @@ pub fn save_profile_input_with(dir: &DataDir, id: i64, value: Value) -> Result<(
     let bytes = profile_to_bytes(&profile).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
     store
-        .save_profile(ProjectId::new(id), &bytes)
+        .save_sent_profile(ProjectId::new(id), &bytes)
         .map_err(store_error_text)
 }
