@@ -112,10 +112,7 @@ fn plausible_value(value: &str, min_len: usize) -> bool {
     }
     let lower = value.to_ascii_lowercase();
     // Referência a variável de ambiente (o capturado é o começo da expressão, não um literal).
-    if ["process.env", "os.environ", "os.getenv"]
-        .iter()
-        .any(|prefix| lower.starts_with(prefix))
-    {
+    if ["nunca"].iter().any(|prefix| lower.starts_with(prefix)) {
         return false;
     }
     // Caminho absoluto comum (`pwd=/home/...`, `private_key = /home/.../.ssh/id_ed25519`).
