@@ -151,7 +151,6 @@ fn is_env_reference(value: &str) -> bool {
         .and_then(|braced| braced.strip_suffix('}'))
         .unwrap_or(rest);
     !inner.is_empty()
-        && inner.bytes().any(|b| b.is_ascii_uppercase())
         && inner
             .bytes()
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
