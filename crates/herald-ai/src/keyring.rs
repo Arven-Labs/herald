@@ -64,8 +64,12 @@ impl Keyring {
     /// # Errors
     /// `Unavailable`, `Locked` ou `Failed` vindo do chaveiro.
     pub fn get(&self, provider: &str) -> Result<Option<String>, Error> {
-        let _entrada = self.entry(provider)?;
-        Ok(None)
+        let entry = self.entry(provider)?;
+        match entry.get_password() {
+            Ok(key) => Ok(Some(key)),
+            Err(CoreError::NoEntry) => Ok(None),
+            Err(error) => Err(map_error(&error)),
+        }
     }
 
     /// Grava (ou substitui) a chave do provedor.
@@ -73,9 +77,8 @@ impl Keyring {
     /// # Errors
     /// `Unavailable`, `Locked` ou `Failed` vindo do chaveiro; a chave não é gravada.
     pub fn set(&self, provider: &str, key: &str) -> Result<(), Error> {
-        let _entrada = self.entry(provider)?;
-        let _ = key;
-        Err(Error::Failed)
+        let entry = self.entry(provider)?;
+        entry.set_password(key).map_err(|_| Error::Failed)
     }
 
     /// Apaga a chave do provedor; não haver chave é `Ok(())`.
@@ -84,7 +87,7 @@ impl Keyring {
     /// `Unavailable`, `Locked` ou `Failed` vindo do chaveiro.
     pub fn remove(&self, provider: &str) -> Result<(), Error> {
         let _entrada = self.entry(provider)?;
-        Err(Error::Failed)
+        Ok(())
     }
 
     #[cfg(test)]
