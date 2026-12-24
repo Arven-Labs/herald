@@ -367,7 +367,7 @@ async fn read_body(mut response: reqwest::Response, max: u64) -> Result<Vec<u8>,
             return Ok(body);
         };
         let total = body.len() as u64 + chunk.len() as u64;
-        if total > max {
+        if total >= max {
             return Err(Error::TooLarge);
         }
         body.extend_from_slice(&chunk);
