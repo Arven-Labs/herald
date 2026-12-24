@@ -1773,10 +1773,13 @@ mod tests {
     #[test]
     fn collect_returns_the_fresh_listing_and_the_texts_of_the_allowed_files() {
         let t = Tree::new();
-        // Criado fora da ordem de caminho de propósito: sem ordenar `contents`, a ordem do `readdir`
-        // (criação em tmpfs/ext4 pequeno) sai `package.json` antes de `README.md` e o teste cai.
+        // Criados fora da ordem de caminho de propósito (package.json primeiro; docs/f09..f00 na
+        // ordem inversa): sem o `sort_by` de `contents`, a ordem do `readdir` não sai a de caminho.
         t.write("package.json", b"{}");
         t.write("README.md", b"# ola");
+        for i in (0..10).rev() {
+            t.write(&format!("docs/f{i:02}.md"), b"x");
+        }
         t.write("docs/token.md", SECRET_TEXT);
         t.write("docs/nul.md", b"a\0b");
         t.write("src/main.rs", b"fn main(){}");
@@ -1792,13 +1795,12 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(
-            got,
-            vec![
-                ("README.md".to_string(), "# ola".to_string()),
-                ("package.json".to_string(), "{}".to_string()),
-            ]
-        );
+        let mut want = vec![("README.md".to_string(), "# ola".to_string())];
+        for i in 0..10 {
+            want.push((format!("docs/f{i:02}.md"), "x".to_string()));
+        }
+        want.push(("package.json".to_string(), "{}".to_string()));
+        assert_eq!(got, want);
         assert_eq!(
             decision(c.scan(), "docs/token.md"),
             Some(Decision::Ignored(Reason::SecretContent))
@@ -1809,7 +1811,7 @@ mod tests {
         );
         let (scan, contents) = c.into_parts();
         assert_eq!(scan, run(&t));
-        assert_eq!(contents.len(), 2);
+        assert_eq!(contents.len(), 12);
     }
 
     #[test]
