@@ -27,7 +27,6 @@ pub enum Basis {
 
 /// Uma afirmação do perfil.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Statement {
     pub text: String,
     pub basis: Basis,
