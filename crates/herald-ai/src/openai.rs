@@ -376,7 +376,7 @@ async fn read_body(mut response: reqwest::Response, max: u64) -> Result<Vec<u8>,
 
 fn parse_reply(body: &[u8]) -> Result<Reply, Error> {
     let raw: RawReply = serde_json::from_slice(body).map_err(|_| Error::Malformed)?;
-    let choice = raw.choices.into_iter().next().ok_or(Error::Malformed)?;
+    let choice = raw.choices.into_iter().last().ok_or(Error::Malformed)?;
     let content = choice.message.content.ok_or(Error::Malformed)?;
     Ok(Reply {
         content,
