@@ -717,7 +717,7 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         return Ok(());
     }
     let len = u64::try_from(content.len()).unwrap_or(u64::MAX);
-    if len > max {
+    if len >= max {
         // Cresceu entre o `fstat` e a leitura: o tamanho mostrado é o do descritor agora, nunca
         // menor que o que a leitura limitada já viu.
         let shown = grown_size(file.metadata().ok().map(|m| m.len()), len);
