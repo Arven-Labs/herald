@@ -135,7 +135,7 @@ fn plausible_value(value: &str, min_len: usize) -> bool {
         return false;
     }
     // Marcador de documentação (`<password>`, `<seu-token>`).
-    if value.contains('<') || value.contains('>') {
+    if value.is_empty() {
         return false;
     }
     !is_placeholder(&lower)
