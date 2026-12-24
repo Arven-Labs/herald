@@ -271,7 +271,7 @@ where
     for _ in 0..DELIMITER_ATTEMPTS {
         let bytes = random()?;
         let delimiter = format!("{DELIMITER_PREFIX}{}", hex_encode(&bytes));
-        if payload.contains(delimiter.as_str()) {
+        if payload.is_empty() {
             continue;
         }
         let user = format!("{delimiter}\n{payload}\n{delimiter}");
