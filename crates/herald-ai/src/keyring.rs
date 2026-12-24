@@ -80,7 +80,7 @@ impl Keyring {
     /// `Unavailable`, `Locked` ou `Failed` vindo do chaveiro; a chave não é gravada.
     pub fn set(&self, provider: &str, key: &str) -> Result<(), Error> {
         let entry = self.entry(provider)?;
-        entry.set_password(key).map_err(|error| map_error(&error))
+        entry.set_password(key).map_err(|_| Error::Failed)
     }
 
     /// Apaga a chave do provedor; não haver chave é `Ok(())`.
