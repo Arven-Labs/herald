@@ -127,3 +127,10 @@ Cada linha vira teste; os de segurança também passam por mutação (AGENTS.md 
 - A fatia 0 e cada dependência da fatia 1 pedem confirmação do dono (§4 e §3 E); o `security-auditor` lê a fatia 1 antes de sair de rascunho (parsing de entrada externa).
 - Os valores dos tetos são hipóteses de folga sobre uma amostra pequena; a primeira rodada em repos de outro perfil pode mostrar que estão apertados ou frouxos, e isso entra no registro, não no código escondido.
 - Esta ADR não escolhe provedor (P-03), origem do Chromium (P-07) nem os mecanismos do P-08.
+
+## Atualização da fatia 4a (PR #149, 2026-12-24)
+- **Leitura do conteúdo:** o candidato permitido pela lista é lido **inteiro** (limitado a `max_file_bytes + 1`), não só os 8 KiB. O que crescer entre o `fstat` e a leitura vira `ignorado: acima do teto` (tamanho mostrado nunca menor que os bytes lidos); NUL ou UTF-8 inválido em **qualquer** posição vira `ignorado: não é texto`. Vale para o `herald scan` e para o `collect`, que relê a raiz antes do envio; o chamador só envia com `Status::Complete`.
+- **Motivo novo:** `ignorado: segredo no conteúdo` (`Reason::SecretContent`), para conteúdo que casa um padrão de segredo (ADR 0005, T2; a lista mora em `herald-core/src/secrets.rs`). `size` e os tetos de permitidos/bytes usam os bytes lidos.
+- **`collect`:** refaz a varredura e devolve `Scan` fresco + `Content { path, text }` dos permitidos, na ordem de caminho; `Debug` de `Content`/`Collected` redige o texto. O conteúdo de arquivo que só passa a ser recusado depois da listagem (ex.: recebeu segredo) fica fora de `contents`.
+- **Dependência:** `regex = "=1.13.2"` (só esta crate nova; as transitivas já estavam no lock via `ignore`).
+- **Limites abertos:** P-15 (custo de leitura/varredura fora do teto de bytes permitidos, heurística de conteúdo e `Status::Incomplete` no `collect`).

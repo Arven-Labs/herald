@@ -165,10 +165,21 @@ impl Scan {
 
 /// Um arquivo permitido cujo conteúdo foi lido e revalidado (fatia 4a): é o texto que pode ir ao
 /// provedor. Só existe para `Decision::Allowed` devolvido por [`collect`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Content {
     path: Vec<u8>,
     text: String,
+}
+
+impl std::fmt::Debug for Content {
+    /// O texto fica redigido: `{:?}` de um `Content`/`Collected` não pode despejar o conteúdo do
+    /// repositório num log ou numa mensagem de erro.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Content")
+            .field("path", &self.path)
+            .field("text", &"<redigido>")
+            .finish()
+    }
 }
 
 impl Content {
@@ -186,7 +197,9 @@ impl Content {
 }
 
 /// O resultado de [`collect`]: a listagem fresca (o mesmo [`Scan`] que [`scan`] devolveria agora)
-/// e os textos dos permitidos, na ordem de caminho.
+/// e os textos dos permitidos, na ordem de caminho. O chamador **só deve enviar** quando
+/// [`Collected::scan`] tiver `Status::Complete`: com `Incomplete` (`.gitignore` não lido por
+/// inteiro, pasta sem acesso), a listagem pode ser **maior** do que a pretendida.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Collected {
     scan: Scan,
@@ -220,9 +233,10 @@ pub fn scan(root: &Path, limits: &Limits) -> Result<Scan, ScanError> {
     scan_with_hook(root, limits, &mut |_| {})
 }
 
-/// Relê a raiz e devolve a listagem fresca mais o texto dos arquivos permitidos, pronto para ir ao
-/// provedor (ADR 0005 T2; fatia 4a). Refaz a varredura inteira em vez de confiar num [`Scan`]
-/// anterior: é a revalidação do conteúdo efetivamente lido.
+/// Relê a raiz e devolve a listagem fresca mais o texto dos arquivos permitidos (ADR 0005 T2;
+/// fatia 4a). Refaz a varredura inteira em vez de confiar num [`Scan`] anterior: é a revalidação do
+/// conteúdo efetivamente lido. **Quem chama só envia se `scan().status()` for `Status::Complete`**:
+/// `Incomplete` pode ter mais arquivos permitidos do que a última listagem mostrava.
 ///
 /// # Errors
 /// `InvalidRoot` se a raiz não existe ou não é pasta.
@@ -640,7 +654,9 @@ fn descend(
 /// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, abrir sem seguir link, tipo e
 /// tamanho no descritor aberto, ler o conteúdo limitado a `max_file_bytes + 1`, teto, texto (NUL ou
 /// UTF-8 inválido em qualquer posição), segredo no conteúdo, e só então os tetos de aborto (só
-/// arquivo permitido conta). `size` e contadores usam os **bytes lidos**, não o `stat`.
+/// arquivo permitido conta). O tamanho mostrado é o dos bytes lidos no permitido, o do descritor
+/// quando cresceu na leitura, ou o do `fstat` quando já chegava acima do teto; os tetos de
+/// permitidos e de bytes contam os **bytes lidos**.
 fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Result<(), Ceiling> {
     if is_secret_path(&path) {
         ctx.ignore(path, item.size, Reason::Secret);
@@ -694,9 +710,9 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
     }
     let len = u64::try_from(content.len()).unwrap_or(u64::MAX);
     if len > max {
-        // Cresceu entre o `fstat` e a leitura: o tamanho mostrado é o do descritor agora, não o
-        // número truncado que a leitura limitada parou de ver.
-        let shown = file.metadata().map_or(len, |m| m.len());
+        // Cresceu entre o `fstat` e a leitura: o tamanho mostrado é o do descritor agora, nunca
+        // menor que o que a leitura limitada já viu.
+        let shown = file.metadata().map_or(len, |m| m.len()).max(len);
         ctx.ignore(path, shown, Reason::AboveCeiling);
         return Ok(());
     }
@@ -1860,6 +1876,19 @@ mod tests {
         assert_eq!(
             c.contents().iter().map(|f| f.path()).collect::<Vec<_>>(),
             vec![b"package.json".as_slice()]
+        );
+    }
+
+    #[test]
+    fn debug_of_a_collected_redacts_the_text() {
+        let t = Tree::new();
+        t.write("README.md", b"conteudo privado do repositorio");
+        let c = collect_run(&t);
+        let debug = format!("{c:?}");
+        assert!(debug.contains("<redigido>"), "{debug}");
+        assert!(
+            !debug.contains("conteudo privado"),
+            "o texto do arquivo vazou no Debug: {debug}"
         );
     }
 }

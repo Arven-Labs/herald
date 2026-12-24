@@ -1,12 +1,16 @@
 //! Exclusão de nomes que parecem segredo (ADR 0005, T2). **Nega primeiro**: roda antes da lista de
 //! permissão, e o que ela nega nunca vai ao prompt.
 //!
-//! Os padrões são os da ADR 0005, sem diferenciar maiúsculas. Valem para **cada pasta do caminho**
-//! e para **cada prefixo do nome separado por ponto** (`README.env.md` tem o prefixo `README.env`,
-//! que casa `*.env`), porque o nome de uma pasta ou de um segmento também é dado.
+//! Os padrões de **nome** são os da ADR 0005, sem diferenciar maiúsculas. Valem para **cada pasta do
+//! caminho** e para **cada prefixo do nome separado por ponto** (`README.env.md` tem o prefixo
+//! `README.env`, que casa `*.env`), porque o nome de uma pasta ou de um segmento também é dado.
 //!
 //! A fatia 4a acrescenta a varredura **por conteúdo** (`contains_secret_content`): um token dentro de
-//! um `build.gradle` ou `README.md` não é pego pelo nome.
+//! um `build.gradle` ou `README.md` não é pego pelo nome. Os padrões de conteúdo têm prefixos de
+//! token sensíveis a caixa (AWS, GitHub...) e palavras-chave sem caixa (`(?i)`). **O filtro de
+//! placeholder só libera referência a variável (`process.env`, `os.environ`, `os.getenv`), caminho
+//! comum e marcador de exemplo** (`<...>`, palavras como `your`/`example`); o que não casa ainda
+//! pode conter segredo (limite conhecido da ADR 0005).
 
 use std::sync::LazyLock;
 
@@ -21,8 +25,9 @@ pub fn is_secret_path(relative: &[u8]) -> bool {
 
 /// O **conteúdo** (texto UTF-8 já validado) casa um padrão de segredo (ADR 0005, T2; fatia 4a)?
 ///
-/// A lista é heurística e erra para o lado de excluir: um arquivo que casa nunca vai ao provedor, e
-/// o usuário vê o motivo. O que não casa pode ainda conter segredo (limite conhecido da ADR 0005).
+/// A lista é heurística: um arquivo que casa nunca vai ao provedor e o usuário vê o motivo, mas o
+/// filtro de placeholder (`plausible_value`) deixa passar referência a variável e marcador de
+/// exemplo, e o que não casa pode ainda conter segredo (limites na ADR 0005 e no PENDING P-15).
 #[must_use]
 pub fn contains_secret_content(text: &str) -> bool {
     RAW_CONTENT.iter().any(|pattern| pattern.is_match(text))
@@ -52,46 +57,32 @@ const RAW_CONTENT_PATTERNS: &[&str] = &[
     r"\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\b",
     // JWT (três segmentos base64url).
     r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
-    // URL com usuário e senha embutidos (`--index-url https://__token__:x@...`, `.git-credentials`).
-    r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@",
 ];
 
 /// Padrões em que o **valor** (grupo 1) só conta se parecer um segredo de verdade
 /// (`plausible_value`): `Authorization: Bearer <seu-token>` e `api_key = process.env.X` passam.
 /// O segundo item é o tamanho mínimo do valor, o mesmo do `{N,}` do padrão.
 const CAPTURED_CONTENT_PATTERNS: &[(&str, usize)] = &[
-    // Cabeçalho Authorization com esquema e token.
+    // URL com usuário e senha embutidos (`--index-url https://__token__:x@...`, `.git-credentials`).
+    // O grupo 1 é a senha; placeholder como `<password>` em documentação é filtrado em
+    // `plausible_value`.
+    (r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:([^\s/@]+)@", 1),
+    // Cabeçalho Authorization com esquema e token (também como chave entre aspas em JSON/dict).
     (
-        r#"(?i)\bauthorization\b\s*[:=]\s*["']?(?:bearer|basic|token|digest)\s+([A-Za-z0-9._~+/=-]{8,})"#,
+        r#"(?i)\bauthorization\b["']?\s*[:=]\s*["']?(?:bearer|basic|token|digest)\s+([A-Za-z0-9._~+/=-]{8,})"#,
         8,
     ),
-    // Cabeçalho ou campo de API key / access key (`x-api-key: ...`, `api_key = ...`).
+    // Cabeçalho ou campo de API key / access key (`x-api-key: ...`, `api_key = ...`, `MY_API_KEY=...`).
     (
-        r#"(?i)\b(?:x-api-key|api[_-]?key|access[_-]?key)\b\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{8,})"#,
+        r#"(?i)\b(?:[a-z0-9]+[_-])*(?:x-api-key|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{8,})"#,
         8,
     ),
-    // Atribuição genérica (senha, token, segredo) com valor literal.
+    // Atribuição genérica (senha, token, segredo) com valor literal, inclusive com prefixo
+    // (`access_token`, `db_password`, `AWS_SECRET_ACCESS_KEY`) e chave entre aspas.
     (
-        r#"(?i)\b(?:password|passwd|pwd|secret(?:[_-][a-z]+)?|token|client[_-]?secret|auth[_-]?token|private[_-]?key)\b["']?\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{16,})"#,
+        r#"(?i)\b(?:[a-z0-9]+[_-])*(?:password|passwd|pwd|secret(?:[_-][a-z0-9]+)*|token|private[_-]?key|client[_-]?secret|auth[_-]?token)["']?\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{16,})"#,
         16,
     ),
-];
-
-/// Palavras que denunciam exemplo ou placeholder em vez de segredo.
-const PLACEHOLDER_WORDS: &[&str] = &[
-    "your",
-    "example",
-    "sample",
-    "placeholder",
-    "changeme",
-    "change-me",
-    "change_me",
-    "dummy",
-    "redacted",
-    "xxxx",
-    "here",
-    "fake",
-    "insert",
 ];
 
 static RAW_CONTENT: LazyLock<Vec<Regex>> = LazyLock::new(|| {
@@ -113,30 +104,63 @@ static CAPTURED_CONTENT: LazyLock<Vec<(Regex, usize)>> = LazyLock::new(|| {
         .collect()
 });
 
-/// O valor capturado parece um segredo literal e não um exemplo ou variável de ambiente?
+/// O valor capturado parece um segredo literal e não um exemplo ou referência a variável?
+/// **Nunca** descarta valor por caixa/underscore: um token literal em maiúsculas é segredo.
 fn plausible_value(value: &str, min_len: usize) -> bool {
     if value.len() < min_len {
         return false;
     }
     let lower = value.to_ascii_lowercase();
-    if PLACEHOLDER_WORDS.iter().any(|word| lower.contains(*word)) {
-        return false;
-    }
-    if lower.starts_with("process.env")
-        || lower.starts_with("os.environ")
-        || lower.starts_with("env.")
+    // Referência a variável de ambiente (o capturado é o começo da expressão, não um literal).
+    if ["process.env", "os.environ", "os.getenv"]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
     {
         return false;
     }
-    // Nome de variável de ambiente: maiúsculas, dígitos e `_`, com pelo menos um `_`.
-    if value.contains('_')
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    // Caminho absoluto comum (`pwd=/home/...`, `private_key = /home/.../.ssh/id_ed25519`).
+    if [
+        "/home/", "/Users/", "/etc/", "/var/", "/tmp/", "/opt/", "/usr/", "/root/", "/mnt/",
+        "/srv/", "./", "../", "~/",
+    ]
+    .iter()
+    .any(|prefix| value.starts_with(prefix))
     {
         return false;
     }
-    true
+    // Marcador de documentação (`<password>`, `<seu-token>`).
+    if value.contains('<') || value.contains('>') {
+        return false;
+    }
+    !is_placeholder(&lower)
+}
+
+/// Algum segmento do valor (separado por `-`, `_`, `.` ou outro não alfanumérico) é palavra de
+/// exemplo/placeholder, um segmento começa com `xxxx`, ou o valor sem separadores contém
+/// `changeme`? Casa por segmento, não por substring: `thereisnothing` não tem `here`.
+fn is_placeholder(lower: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "your",
+        "example",
+        "sample",
+        "placeholder",
+        "dummy",
+        "redacted",
+        "here",
+        "fake",
+        "insert",
+    ];
+    let segments: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    if segments
+        .iter()
+        .any(|segment| WORDS.contains(segment) || segment.starts_with("xxxx"))
+    {
+        return true;
+    }
+    segments.concat().contains("changeme")
 }
 
 /// Algum prefixo do componente, cortado em cada ponto (e o componente inteiro), casa um padrão?
@@ -293,22 +317,46 @@ mod tests {
         "index --index-url https://__token__:abc123@gitlab.example/simple",
         "db postgres://app:s3cr3tpw@db.internal/x",
         "Authorization: Bearer abcdef123456",
+        "{\"Authorization\": \"Bearer abcdef123456\"}",
         "authorization: basic dXNlcjpwYXNz",
         "x-api-key: 9f8e7d6c5b4a",
+        "{\"x-api-key\": \"9f8e7d6c5b4a\"}",
+        "\"api_key\": \"abcdef1234567890\"",
         "password = \"hunter2-and-more\"",
         "api_key: abcdef1234567890",
         "client_secret = 'a1b2c3d4e5f6g7h8'",
+        "Authorization: Bearer OPENAI_TOKEN_VALUE_2",
+        "Authorization: Bearer API_KEY_9F8E7D6C",
+        "password = \"thereisnothingtosee\"",
+        "password = \"sphere1234567890\"",
+        "password = \"resamplekey123456\"",
+        "password = \"env.SECRETVALUE1234\"",
+        "password = \"MY_REAL_PASSWORD_2024\"",
+        "api_key = \"PROD_KEY_12345678\"",
+        "MY_TOKEN=abcdef1234567890",
+        "access_token = \"ya29a0AfH6SMBx1234567890\"",
+        "refresh_token = \"1//0gabcdefghijklmnop\"",
+        "db_password = \"abcdefghijklmnop\"",
+        "DB_PASSWORD=abcdefghijklmnop",
+        "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI7K7MDENGbPxRfiCYzAbCdEfGh",
+        "OPENAI_API_KEY=abcdefghijklmnopqrstuvwxyz",
     ];
 
-    /// Controles: documentação comum e placeholders. Cada um é o caso em que **só** o padrão
-    /// correspondente o deixaria de fora (o valor curto, o esquema, a variável de ambiente).
+    /// Controles: documentação comum, referência a variável e placeholders. Cada um exercita o
+    /// filtro ou o padrão que o deixa passar: valor curto, `<...>`/`$VAR` fora da classe, prefixo de
+    /// variável (`process.env`, `os.environ`, `os.getenv`), caminho absoluto comum (`pwd`,
+    /// `private_key`) e cada palavra de `is_placeholder` (uma por linha, com valor de 16+).
     const ORDINARY_CONTENT: &[&str] = &[
         "# Projeto\n\nInstale com `cargo build` e veja https://github.com/org/repo.",
         "Authorization: Bearer <seu-token>",
         "Authorization: Bearer $OPENAI_API_KEY",
         "Authorization: Bearer YOUR_TOKEN_HERE",
         "api_key = process.env.OPENAI_API_KEY",
-        "Authorization: Bearer OPENAI_TOKEN_VALUE_2",
+        "api_key = os.getenv(\"OPENAI_API_KEY\")",
+        "api_key = os.environ.get(\"OPENAI_API_KEY\")",
+        "pwd=/home/user/projects/myapp",
+        "private_key = /home/user/.ssh/id_ed25519",
+        "https://<user>:<password>@example.com",
         "password = \"your-secret-value-1234\"",
         "password = \"changeme12345678\"",
         "password = \"change-me-123456\"",
@@ -318,13 +366,12 @@ mod tests {
         "password = \"placeholder-123456\"",
         "password = \"dummy-secret-1234\"",
         "password = \"redacted-12345678\"",
-        "password = \"xxxx1234567890\"",
+        "password = \"xxxx-123456789012\"",
         "password = \"fake-secret-123457\"",
         "password = \"insert-secret-1234\"",
         "secret = \"here-is-a-value-1\"",
         "secret = \"your-secret-value-here\"",
         "token: short",
-        "OPENAI_API_KEY=abcdefghijklmnopqrstuvwxyz",
         "AKIA1234",
         "ghp_abc",
         "sk-short",
@@ -357,6 +404,10 @@ mod tests {
 
     #[test]
     fn ordinary_content_and_placeholders_are_not_secret() {
+        assert!(
+            contains_secret_content("Authorization: Bearer abcdef123456"),
+            "premissa: a varredura reconhece algum segredo nesta compilação"
+        );
         let w = wrong_content(ORDINARY_CONTENT, false);
         assert!(w.is_empty(), "{w:#?}");
     }
