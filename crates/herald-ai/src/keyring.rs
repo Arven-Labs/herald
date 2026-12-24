@@ -104,7 +104,7 @@ impl Keyring {
 /// Traduz os erros do `keyring-core` para os três textos fixos do herald.
 fn map_error(error: &CoreError) -> Error {
     match error {
-        CoreError::NoStorageAccess(_) => Error::Locked,
+        CoreError::NoStorageAccess(_) => Error::Failed,
         CoreError::PlatformFailure(_) => Error::Unavailable,
         _ => Error::Failed,
     }
