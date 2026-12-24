@@ -229,11 +229,14 @@ fn fingerprint_is_stable_and_changes_with_content_and_path() {
 
 fn parse_payload(user: &str, delimiter: &str) -> Value {
     let prefixo = format!("{delimiter}\n");
-    assert!(user.starts_with(&prefixo), "abre com delimitador: {user}");
+    assert!(
+        user.starts_with(prefixo.as_str()),
+        "abre com delimitador: {user}"
+    );
     let resto = &user[prefixo.len()..];
     let sufixo = format!("\n{delimiter}");
     let corpo = resto
-        .strip_suffix(&sufixo)
+        .strip_suffix(sufixo.as_str())
         .unwrap_or_else(|| panic!("fecha com o mesmo delimitador: {user}"));
     serde_json::from_str(corpo).expect("corpo JSON")
 }
@@ -248,7 +251,7 @@ fn request_has_random_delimiter_json_files_and_json_object_format() {
     let config = provider("https://exemplo.test/v1");
 
     let delimiter = format!("HERALD_DATA_{}", "ab".repeat(16));
-    let request = build_request_with(&collected, &config, |_| Ok([0xab; 16])).expect("pedido");
+    let request = build_request_with(&collected, &config, || Ok([0xab; 16])).expect("pedido");
     assert_eq!(request.model, "modelo-teste");
     assert_eq!(
         request.response_format,
@@ -280,7 +283,7 @@ fn delimiter_collision_is_redrawn_and_errors_are_fixed() {
     let config = provider("https://exemplo.test/v1");
 
     let chamadas = Cell::new(0_usize);
-    let request = build_request_with(&collected, &config, |_| {
+    let request = build_request_with(&collected, &config, || {
         let n = chamadas.get();
         chamadas.set(n + 1);
         if n == 0 {
@@ -293,16 +296,16 @@ fn delimiter_collision_is_redrawn_and_errors_are_fixed() {
     assert_eq!(chamadas.get(), 2, "o 1º delimitador colidiu e foi trocado");
     let user = &request.messages[1].content;
     assert!(
-        user.starts_with(&format!("HERALD_DATA_{}\n", "02".repeat(16))),
+        user.starts_with(format!("HERALD_DATA_{}\n", "02".repeat(16)).as_str()),
         "{user}"
     );
     assert!(
-        user.contains(&colide),
+        user.contains(colide.as_str()),
         "o conteúdo com o token antigo continua"
     );
 
     let chamadas = Cell::new(0_usize);
-    let err = build_request_with(&collected, &config, |_| {
+    let err = build_request_with(&collected, &config, || {
         chamadas.set(chamadas.get() + 1);
         Ok([0x01; 16])
     })
@@ -314,7 +317,7 @@ fn delimiter_collision_is_redrawn_and_errors_are_fixed() {
         "não foi possível gerar o delimitador aleatório; nada foi enviado"
     );
 
-    let err = build_request_with(&collected, &config, |_| Err(Error::Random)).unwrap_err();
+    let err = build_request_with(&collected, &config, || Err(Error::Random)).unwrap_err();
     assert_eq!(err, Error::Random);
 }
 
@@ -324,7 +327,7 @@ fn request_refuses_incomplete_empty_and_ceiling_scans() {
     let config = provider("https://exemplo.test/v1");
     let collected = collect_dir(&empty, &Limits::default());
     assert_eq!(
-        build_request_with(&collected, &config, |_| Ok([0xab; 16])).unwrap_err(),
+        build_request_with(&collected, &config, || Ok([0xab; 16])).unwrap_err(),
         Error::NoAllowedFiles
     );
 
@@ -339,7 +342,7 @@ fn request_refuses_incomplete_empty_and_ceiling_scans() {
         }),
     );
     assert_eq!(
-        build_request_with(&collected, &config, |_| Ok([0xab; 16])).unwrap_err(),
+        build_request_with(&collected, &config, || Ok([0xab; 16])).unwrap_err(),
         Error::CeilingExceeded
     );
 
@@ -348,7 +351,7 @@ fn request_refuses_incomplete_empty_and_ceiling_scans() {
     symlink("nao-existe", incompleto.path().join(".gitignore")).expect("link no .gitignore");
     let collected = collect_dir(&incompleto, &Limits::default());
     assert_eq!(
-        build_request_with(&collected, &config, |_| Ok([0xab; 16])).unwrap_err(),
+        build_request_with(&collected, &config, || Ok([0xab; 16])).unwrap_err(),
         Error::IncompleteScan
     );
 }
@@ -567,7 +570,7 @@ fn serve_once(status: &'static str, body: String) -> (String, JoinHandle<Capture
     let addr = listener.local_addr().expect("addr");
     let handle = thread::spawn(move || {
         let prazo = Instant::now() + Duration::from_millis(800);
-        let stream = loop {
+        loop {
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     let _ = stream.set_nonblocking(false);
@@ -588,7 +591,7 @@ fn serve_once(status: &'static str, body: String) -> (String, JoinHandle<Capture
                 }
                 Err(_) => return Captured::default(),
             }
-        };
+        }
     });
     (format!("http://{addr}"), handle)
 }

@@ -1,5 +1,5 @@
 //! Casca Tauri do herald (ADR 0006, fatias 2a e 3b; ADR 0010, fatia 4c). A lógica fica em
-//! `import_with`, `import_registering`, `open_with` e em `ai::*`, sem janela: o seletor de pasta, a
+//! `import_with`, `import_registering`, `open_with` e em `ai::*`, sem janela: o seletor de pasta, o
 //! chaveiro e a pasta de dados são injetados, para os testes rodarem no CI sem ambiente gráfico.
 //! `run` e os comandos (`import_folder`, `list_projects`, `open_project`, `remove_project` e os da
 //! análise) só ligam a janela a elas.

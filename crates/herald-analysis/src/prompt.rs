@@ -17,12 +17,13 @@ use herald_core::escape::escape;
 use herald_core::scan::{Collected, Status};
 use serde::Serialize;
 
-use crate::profile::{parse_reply, ProductProfile, ProfileError};
+use crate::profile::{parse_reply, ProductProfile};
 use crate::provider::{validate_provider, ProviderConfig, ProviderError};
 
 /// Tentativas de sortear um delimitador que não apareça no conteúdo.
 const DELIMITER_ATTEMPTS: usize = 16;
-const DELIMITER_BYTES: usize = 16;
+/// Tamanho em bytes do delimitador aleatório por requisição (T1).
+pub const DELIMITER_BYTES: usize = 16;
 const DELIMITER_PREFIX: &str = "HERALD_DATA_";
 
 const SYSTEM_PROMPT: &str = r#"Você analisa um repositório de software e devolve um perfil do produto em JSON, em português do Brasil.
@@ -268,7 +269,7 @@ where
     for _ in 0..DELIMITER_ATTEMPTS {
         let bytes = random()?;
         let delimiter = format!("{DELIMITER_PREFIX}{}", hex_encode(&bytes));
-        if payload.contains(&delimiter) {
+        if payload.contains(delimiter.as_str()) {
             continue;
         }
         let user = format!("{delimiter}\n{payload}\n{delimiter}");
@@ -307,5 +308,5 @@ pub async fn complete_profile(
         .complete(&request, api_key)
         .await
         .map_err(GenerateError::Provider)?;
-    parse_reply(&reply.content).map_err(|_: ProfileError| GenerateError::InvalidReply)
+    parse_reply(&reply.content).map_err(|_| GenerateError::InvalidReply)
 }

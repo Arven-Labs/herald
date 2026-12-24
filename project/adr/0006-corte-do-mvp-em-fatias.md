@@ -134,3 +134,6 @@ Cada linha vira teste; os de segurança também passam por mutação (AGENTS.md 
 - **`collect`:** refaz a varredura e devolve `Scan` fresco + `Content { path, text }` dos permitidos, na ordem de caminho; `Debug` de `Content`/`Collected` redige o texto. O conteúdo de arquivo que só passa a ser recusado depois da listagem (ex.: recebeu segredo) fica fora de `contents`.
 - **Dependência:** `regex = "=1.13.2"` (só esta crate nova; as transitivas já estavam no lock via `ignore`).
 - **Limites abertos:** P-15 (custo de leitura/varredura fora do teto de bytes permitidos, heurística de conteúdo e `Status::Incomplete` no `collect`).
+
+## Atualização da fatia 4c (PR #203, 2026-12-24): backend do perfil, persistência e confirmação
+A fatia 4 foi quebrada em 4a/4b (ADRs 0009 e 0005), 4c (esta: `herald-analysis`, `herald-store` v2 e comandos de provedor/prévia/geração/perfil) e 4d (tela). A 4c entrega o perfil do produto do SPEC §5.2 com `confirmed`/`inferred`/`assumption`, edição via `save_profile`, persistência e a confirmação do 1º envio (T2) — detalhes na ADR 0010. Continua fora da 4c: a tela React, regenerar uma seção sem repetir a análise, imagem (`/images/generations`, fatia 6), captura, clone GitHub e export.

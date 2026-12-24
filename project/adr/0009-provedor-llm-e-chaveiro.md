@@ -30,3 +30,8 @@ A ADR 0006 define a fatia 4 como "provedor de LLM, keyring e perfil do produto e
 
 ## Riscos e limites registrados
 Os limites abertos desta fatia ficam em `project/PENDING.md` (P-16): keyring real não exercido, chave em memória, timeouts/teto hipótese, dependência de OpenSSL no Linux, chamada bloqueante fora do executor, `http://` remoto, HTTP/2 e compressão desligados, proxy de ambiente/do sistema ignorado (`.no_proxy()`), sem retry/rate-limit próprio, mapas de erro do keyring (WSL sem coleção `default`, prompt cancelado).
+
+## Atualização da fatia 4c (PR #203, 2026-12-24): `http` só em loopback e a casca usa o cliente/chaveiro
+- **P-16 (4), decisão do dono em 2026-12-24:** `http://` passou a ser aceito só para loopback (`localhost`, `127.0.0.0/8`, `::1`); host remoto exige `https` e recusa com `Error::Insecure` ("o provedor remoto precisa de https; http só é aceito em localhost"). `Endpoint` continua para forma inválida e userinfo/query/fragmento.
+- `src-tauri` passou a depender de `herald-ai` e `herald-analysis`; o `src-tauri/Cargo.lock` ganhou os crates já presentes no lock da raiz (reqwest/native-tls/OpenSSL, keyring-core/zbus), mantendo o mesmo `libsqlite3-sys`. O keyring é chamado dentro de `spawn_blocking` nos comandos; sem Secret Service (ou bloqueado/falha ao gravar) a chave fica só na memória da sessão com aviso fixo, e a tela futura recebe só o estado (`keyring`/`session`/`none`), nunca a chave. `Keyring::from_store` virou público para os testes da casca usarem o mock do `keyring-core`.
+- Limites atualizados: P-16 (3), (4) e (6); o restante segue em P-16 e P-17. Endpoint real OpenAI/Ollama, `response_format` no Ollama e `Keyring::system()` positivo continuam não medidos.

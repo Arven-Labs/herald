@@ -106,7 +106,7 @@ impl AiState {
     fn lock(&self) -> MutexGuard<'_, Option<SessionKey>> {
         self.session
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn session_key(&self, provider: ProviderKind) -> Option<String> {
@@ -194,7 +194,7 @@ pub fn save_provider_with(dir: &DataDir, config: &ProviderConfig) -> Result<(), 
 }
 
 fn valid_key(key: &str) -> bool {
-    !key.trim().is_empty() && key.len() <= MAX_API_KEY_BYTES && !key.chars().any(char::is_control)
+    !key.trim().is_empty() && key.len() <= MAX_API_KEY_BYTES && !key.chars().any(|c| c.is_control())
 }
 
 /// Resolve a chave do provedor: chaveiro do sistema primeiro, depois a chave de sessão.
