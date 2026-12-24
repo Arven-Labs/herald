@@ -744,7 +744,7 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
     if ctx.total_bytes > ctx.limits.max_total_bytes() {
         return Err(Ceiling::TotalBytes);
     }
-    if ctx.collect {
+    if !ctx.collect {
         ctx.contents.push(Content {
             path: path.clone(),
             text: text.to_owned(),
