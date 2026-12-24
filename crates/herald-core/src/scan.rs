@@ -654,7 +654,7 @@ fn descend(
 /// Tamanho mostrado de um arquivo que cresceu entre o `fstat` e a leitura: o do descritor agora
 /// (`descriptor_len`), nunca menor que os bytes que a leitura limitada já viu (`read`).
 fn grown_size(descriptor_len: Option<u64>, read: u64) -> u64 {
-    descriptor_len.map_or(read, |len| len.max(read))
+    descriptor_len.map_or(read, |len| len)
 }
 
 /// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, abrir sem seguir link, tipo e
