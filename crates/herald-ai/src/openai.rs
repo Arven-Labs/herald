@@ -400,7 +400,6 @@ fn reqwest_error(error: &reqwest::Error) -> Error {
 fn endpoint(base_url: &str) -> Result<reqwest::Url, Error> {
     let mut url = reqwest::Url::parse(base_url).map_err(|_| Error::Endpoint)?;
     if !matches!(url.scheme(), "http" | "https")
-        || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
         || url.fragment().is_some()
