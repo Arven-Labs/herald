@@ -11,6 +11,11 @@
 //!
 //! A raiz escolhida e seus ancestrais podem ser symlink (escolha do usuário, ADR 0006); dentro da
 //! raiz nenhum link é seguido (ADR 0005, T5).
+//!
+//! Fatia 4a: para cada candidato permitido, lê o **conteúdo inteiro** limitado a `max_file_bytes + 1`
+//! (não só os 8 KiB iniciais), recusa NUL/UTF-8 inválido em qualquer posição e segredo no conteúdo
+//! (`Reason::SecretContent`), e usa os bytes lidos como tamanho e para os tetos. [`collect`] refaz a
+//! varredura devolvendo também os textos, para o envio revalidar o que de fato lê.
 
 use std::ffi::CString;
 use std::fs::File;
@@ -25,7 +30,7 @@ use rustix::io::Errno;
 use crate::allow::classify;
 use crate::gitignore;
 use crate::limits::Limits;
-use crate::secrets::is_secret_path;
+use crate::secrets::{contains_secret_content, is_secret_path};
 
 /// Por que um item **não** vai ao prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +39,9 @@ pub enum Reason {
     OutsideList,
     /// O nome parece segredo (ADR 0005, T2).
     Secret,
-    /// Tem byte NUL nos primeiros 8 KiB.
+    /// O **conteúdo** casa um padrão de segredo (ADR 0005, T2; fatia 4a).
+    SecretContent,
+    /// Não é texto: tem byte NUL em qualquer posição ou não é UTF-8 válido.
     NotText,
     /// Acima do teto de leitura por arquivo.
     AboveCeiling,
@@ -156,12 +163,86 @@ impl Scan {
     }
 }
 
+/// Um arquivo permitido cujo conteúdo foi lido e revalidado (fatia 4a): é o texto que pode ir ao
+/// provedor. Só existe para `Decision::Allowed` devolvido por [`collect`].
+#[derive(Clone, PartialEq, Eq)]
+pub struct Content {
+    path: Vec<u8>,
+    text: String,
+}
+
+impl std::fmt::Debug for Content {
+    /// O texto fica redigido: `{:?}` de um `Content`/`Collected` não pode despejar o conteúdo do
+    /// repositório num log ou numa mensagem de erro.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Content")
+            .field("path", &self.path)
+            .field("text", &"<redigido>")
+            .finish()
+    }
+}
+
+impl Content {
+    /// Caminho relativo à raiz, em bytes, como em [`Entry::path`].
+    #[must_use]
+    pub fn path(&self) -> &[u8] {
+        &self.path
+    }
+
+    /// O texto UTF-8 lido do arquivo (sem byte NUL e já passado pela varredura de segredo).
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+/// O resultado de [`collect`]: a listagem fresca (o mesmo [`Scan`] que [`scan`] devolveria agora)
+/// e os textos dos permitidos, na ordem de caminho. O chamador **só deve enviar** quando
+/// [`Collected::scan`] tiver `Status::Complete`: com `Incomplete` (`.gitignore` não lido por
+/// inteiro, pasta sem acesso), a listagem pode ser **maior** do que a pretendida.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Collected {
+    scan: Scan,
+    contents: Vec<Content>,
+}
+
+impl Collected {
+    #[must_use]
+    pub fn scan(&self) -> &Scan {
+        &self.scan
+    }
+
+    /// Os textos revalidados, um por `Decision::Allowed` de [`Collected::scan`], na ordem de caminho.
+    #[must_use]
+    pub fn contents(&self) -> &[Content] {
+        &self.contents
+    }
+
+    /// Separa a listagem dos textos, para o chamador consumir os dois.
+    #[must_use]
+    pub fn into_parts(self) -> (Scan, Vec<Content>) {
+        (self.scan, self.contents)
+    }
+}
+
 /// Varre `root` com os tetos de `limits`.
 ///
 /// # Errors
 /// `InvalidRoot` se a raiz não existe ou não é pasta.
 pub fn scan(root: &Path, limits: &Limits) -> Result<Scan, ScanError> {
     scan_with_hook(root, limits, &mut |_| {})
+}
+
+/// Relê a raiz e devolve a listagem fresca mais o texto dos arquivos permitidos (ADR 0005 T2;
+/// fatia 4a). Refaz a varredura inteira em vez de confiar num [`Scan`] anterior: é a revalidação do
+/// conteúdo efetivamente lido. **Quem chama só envia se `scan().status()` for `Status::Complete`**:
+/// `Incomplete` pode ter mais arquivos permitidos do que a última listagem mostrava.
+///
+/// # Errors
+/// `InvalidRoot` se a raiz não existe ou não é pasta.
+pub fn collect(root: &Path, limits: &Limits) -> Result<Collected, ScanError> {
+    let (scan, contents) = scan_inner(root, limits, true, &mut |_| {}, &mut |_| {})?;
+    Ok(Collected { scan, contents })
 }
 
 /// Como `scan`, mas chama `after_listing` com o caminho relativo da pasta (vazio para a raiz)
@@ -172,6 +253,20 @@ pub(crate) fn scan_with_hook(
     limits: &Limits,
     after_listing: &mut dyn FnMut(&[u8]),
 ) -> Result<Scan, ScanError> {
+    let (scan, _) = scan_inner(root, limits, false, after_listing, &mut |_| {})?;
+    Ok(scan)
+}
+
+/// `before_read` é chamado com o caminho relativo do arquivo **depois do `fstat` e antes da
+/// leitura**: é a costura dos testes de "cresceu/encolheu depois do `stat`". A produção passa um
+/// gancho vazio.
+fn scan_inner(
+    root: &Path,
+    limits: &Limits,
+    collect: bool,
+    after_listing: &mut dyn FnMut(&[u8]),
+    before_read: &mut dyn FnMut(&[u8]),
+) -> Result<(Scan, Vec<Content>), ScanError> {
     // A raiz escolhida segue link (escolha do usuário, ADR 0006); de dentro dela nada é seguido.
     let root_fd =
         openat(CWD, root, DIR_FLAGS, Mode::empty()).map_err(|_| ScanError::InvalidRoot)?;
@@ -179,7 +274,10 @@ pub(crate) fn scan_with_hook(
     let mut ctx = Ctx {
         limits,
         after_listing,
+        before_read,
+        collect,
         entries: Vec::new(),
+        contents: Vec::new(),
         listed: 0,
         pruned: 0,
         permitted: 0,
@@ -193,24 +291,31 @@ pub(crate) fn scan_with_hook(
     };
     if let Err(ceiling) = walk(&mut ctx, &root_fd, b"", 0) {
         // Teto de aborto: sem lista parcial (ADR 0006).
-        return Ok(Scan {
-            entries: Vec::new(),
-            status: Status::CeilingExceeded(ceiling),
-            unusable_gitignores: Vec::new(),
-        });
+        return Ok((
+            Scan {
+                entries: Vec::new(),
+                status: Status::CeilingExceeded(ceiling),
+                unusable_gitignores: Vec::new(),
+            },
+            Vec::new(),
+        ));
     }
     ctx.entries.sort_by(|a, b| Ord::cmp(&a.path, &b.path));
+    ctx.contents.sort_by(|a, b| Ord::cmp(&a.path, &b.path));
     ctx.unusable_gitignores.sort();
     let status = if ctx.incomplete {
         Status::Incomplete
     } else {
         Status::Complete
     };
-    Ok(Scan {
-        entries: ctx.entries,
-        status,
-        unusable_gitignores: ctx.unusable_gitignores,
-    })
+    Ok((
+        Scan {
+            entries: ctx.entries,
+            status,
+            unusable_gitignores: ctx.unusable_gitignores,
+        },
+        ctx.contents,
+    ))
 }
 
 const DIR_FLAGS: OFlags = OFlags::RDONLY
@@ -222,9 +327,6 @@ const FILE_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::NOFOLLOW)
     .union(OFlags::NONBLOCK)
     .union(OFlags::CLOEXEC);
-
-/// Quantos bytes do começo do arquivo são vistos para decidir "é texto" (ADR 0006).
-const TEXT_PROBE_BYTES: u64 = 8192;
 
 /// Pastas podadas sem entrar e sem contar, sem diferenciar maiúsculas (ADR 0006, hipótese de lista).
 const PRUNED: &[&[u8]] = &[
@@ -238,7 +340,11 @@ const PRUNED: &[&[u8]] = &[
 struct Ctx<'a> {
     limits: &'a Limits,
     after_listing: &'a mut dyn FnMut(&[u8]),
+    before_read: &'a mut dyn FnMut(&[u8]),
+    /// `collect`: guardar os textos dos permitidos em `contents` (fatia 4a).
+    collect: bool,
     entries: Vec<Entry>,
+    contents: Vec<Content>,
     /// Entradas que contam para o teto, já listadas (inclui as de pastas ainda não percorridas).
     listed: usize,
     /// Itens que não contam como entrada (pastas podadas, `.git`, `.gitmodules` e pastas excluídas
@@ -545,8 +651,20 @@ fn descend(
     }
 }
 
-/// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, abrir sem seguir link, tipo e tamanho no
-/// descritor aberto, texto, e só então os tetos de aborto (só arquivo permitido conta).
+/// Tamanho mostrado de um arquivo que cresceu entre o `fstat` e a leitura: o do descritor agora
+/// (`descriptor_len`), nunca menor que os bytes que a leitura limitada já viu (`read`).
+fn grown_size(descriptor_len: Option<u64>, read: u64) -> u64 {
+    descriptor_len.map_or(read, |len| len.max(read))
+}
+
+/// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, abrir sem seguir link, tipo e
+/// tamanho no descritor aberto, ler o conteúdo limitado a `max_file_bytes + 1`, teto, texto (NUL ou
+/// UTF-8 inválido em qualquer posição), segredo no conteúdo, e só então os tetos de aborto (só
+/// arquivo permitido conta). **Tamanho mostrado:** `len` lido em permitido, `não é texto` e
+/// `segredo no conteúdo`; o do descritor agora quando cresceu entre o `fstat` e a leitura (nunca
+/// menor que `len`, ver `grown_size`); o do `fstat`/`statat` quando o arquivo já chegava acima do
+/// teto, é especial ou há erro de abertura/`fstat`. Os tetos de permitidos e de bytes contam os
+/// **bytes lidos** dos permitidos.
 fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Result<(), Ceiling> {
     if is_secret_path(&path) {
         ctx.ignore(path, item.size, Reason::Secret);
@@ -586,28 +704,53 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         ctx.ignore(path, size, Reason::AboveCeiling);
         return Ok(());
     }
-    let mut head = Vec::new();
-    if File::from(fd)
-        .take(TEXT_PROBE_BYTES)
-        .read_to_end(&mut head)
+    let file = File::from(fd);
+    (ctx.before_read)(&path);
+    let max = ctx.limits.max_file_bytes();
+    let mut content = Vec::new();
+    if (&file)
+        .take(max.saturating_add(1))
+        .read_to_end(&mut content)
         .is_err()
     {
         ctx.no_access(path, size);
         return Ok(());
     }
-    if head.contains(&0) {
-        ctx.ignore(path, size, Reason::NotText);
+    let len = u64::try_from(content.len()).unwrap_or(u64::MAX);
+    if len > max {
+        // Cresceu entre o `fstat` e a leitura: o tamanho mostrado é o do descritor agora, nunca
+        // menor que o que a leitura limitada já viu.
+        let shown = grown_size(file.metadata().ok().map(|m| m.len()), len);
+        ctx.ignore(path, shown, Reason::AboveCeiling);
+        return Ok(());
+    }
+    if content.contains(&0) {
+        ctx.ignore(path, len, Reason::NotText);
+        return Ok(());
+    }
+    let Ok(text) = std::str::from_utf8(&content) else {
+        ctx.ignore(path, len, Reason::NotText);
+        return Ok(());
+    };
+    if contains_secret_content(text) {
+        ctx.ignore(path, len, Reason::SecretContent);
         return Ok(());
     }
     ctx.permitted += 1;
     if ctx.permitted > ctx.limits.max_permitted_files() {
         return Err(Ceiling::PermittedFiles);
     }
-    ctx.total_bytes = ctx.total_bytes.saturating_add(size);
+    ctx.total_bytes = ctx.total_bytes.saturating_add(len);
     if ctx.total_bytes > ctx.limits.max_total_bytes() {
         return Err(Ceiling::TotalBytes);
     }
-    ctx.push(path, size, Decision::Allowed);
+    if ctx.collect {
+        ctx.contents.push(Content {
+            path: path.clone(),
+            text: text.to_owned(),
+        });
+    }
+    ctx.push(path, len, Decision::Allowed);
     Ok(())
 }
 
@@ -1011,7 +1154,7 @@ mod tests {
     }
 
     #[test]
-    fn a_nul_right_at_byte_8192_is_not_seen_and_the_file_passes_documented_limit() {
+    fn a_nul_right_after_the_old_8_kib_probe_is_now_seen_and_is_not_text() {
         let t = Tree::new();
         t.write("README.md", b"hello");
         let mut late = vec![b'a'; 8192];
@@ -1025,12 +1168,12 @@ mod tests {
         assert_eq!(
             decision(&s, "docs/last-checked.md"),
             Some(Decision::Ignored(Reason::NotText)),
-            "o byte 8191 (o último dos 8 KiB) é visto"
+            "o byte 8191 é visto"
         );
         assert_eq!(
             decision(&s, "docs/late-nul.md"),
-            Some(Decision::Allowed),
-            "limite documentado: o veredito 'texto' é provisório, a fatia 4 revalida"
+            Some(Decision::Ignored(Reason::NotText)),
+            "a fatia 4 lê o conteúdo inteiro: o NUL depois do byte 8192 também é visto"
         );
     }
 
@@ -1457,5 +1600,324 @@ mod tests {
             .map(|h| format!("{h:?}"))
             .collect();
         assert!(missing.is_empty(), "nome alterado ou ausente: {missing:#?}");
+    }
+
+    const SECRET_TEXT: &[u8] = b"Authorization: Bearer abcdef1234567890";
+
+    fn collect_with_hooks(
+        tree: &Tree,
+        limits: &Limits,
+        after_listing: &mut dyn FnMut(&[u8]),
+        before_read: &mut dyn FnMut(&[u8]),
+    ) -> Collected {
+        let (scan, contents) = scan_inner(tree.root(), limits, true, after_listing, before_read)
+            .expect("a raiz é válida");
+        Collected { scan, contents }
+    }
+
+    fn collect_run(tree: &Tree) -> Collected {
+        collect(tree.root(), &Limits::default()).expect("a raiz é válida")
+    }
+
+    #[test]
+    fn a_file_with_secret_content_is_ignored_and_absent_from_the_prompt_list() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("docs/token.md", SECRET_TEXT);
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "docs/token.md"),
+            Some(Decision::Ignored(Reason::SecretContent))
+        );
+        assert_eq!(allowed(&s), vec!["README.md".to_string()]);
+        assert_eq!(s.status(), Status::Complete);
+    }
+
+    #[test]
+    fn a_secret_after_the_old_eight_kib_probe_is_still_found() {
+        let t = Tree::new();
+        let mut body = vec![b'a'; 8192];
+        body.push(b'\n');
+        body.extend_from_slice(SECRET_TEXT);
+        t.write("docs/late.md", &body);
+        let s = run(&t);
+        assert_eq!(
+            decision(&s, "docs/late.md"),
+            Some(Decision::Ignored(Reason::SecretContent)),
+            "o segredo depois do byte 8192 tem de ser visto"
+        );
+        assert!(allowed(&s).is_empty());
+    }
+
+    #[test]
+    fn late_nul_and_invalid_utf8_are_not_text_but_late_utf8_text_is() {
+        let t = Tree::new();
+        let mut nul = vec![b'a'; 9000];
+        nul.push(0);
+        let mut bad = vec![b'a'; 9000];
+        bad.push(0xff);
+        let good = "ação ".repeat(4000);
+        t.write("docs/nul.md", &nul);
+        t.write("docs/bad.md", &bad);
+        t.write("docs/good.md", good.as_bytes());
+        let s = run(&t);
+        assert_eq!(
+            decision(&s, "docs/nul.md"),
+            Some(Decision::Ignored(Reason::NotText)),
+            "NUL depois dos 8 KiB"
+        );
+        assert_eq!(
+            decision(&s, "docs/bad.md"),
+            Some(Decision::Ignored(Reason::NotText)),
+            "UTF-8 inválido depois dos 8 KiB"
+        );
+        assert_eq!(decision(&s, "docs/good.md"), Some(Decision::Allowed));
+    }
+
+    #[test]
+    fn a_file_excluded_for_secret_content_does_not_count_toward_the_ceilings() {
+        let l = limits(|s| {
+            s.max_permitted_files = 1;
+            s.max_total_bytes = 3;
+        });
+        let t = Tree::new();
+        t.write("README.md", b"abc");
+        t.write("docs/token.md", SECRET_TEXT);
+        let s = run_with(&t, &l);
+        assert_eq!(decision(&s, "README.md"), Some(Decision::Allowed));
+        assert_eq!(
+            decision(&s, "docs/token.md"),
+            Some(Decision::Ignored(Reason::SecretContent))
+        );
+        assert_eq!(
+            s.status(),
+            Status::Complete,
+            "o arquivo excluído pelo conteúdo não consome o teto"
+        );
+    }
+
+    #[test]
+    fn a_file_that_grows_after_the_open_is_above_the_ceiling_and_shows_the_descriptor_size() {
+        let l = limits(|s| s.max_file_bytes = 16);
+        let t = Tree::new();
+        t.write("README.md", b"0123456789");
+        let readme = t.path("README.md");
+        let (s, _) = scan_inner(t.root(), &l, false, &mut |_| {}, &mut |path| {
+            if path == b"README.md" {
+                let mut f = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&readme)
+                    .expect("abrir");
+                std::io::Write::write_all(&mut f, b"0123456789").expect("crescer");
+            }
+        })
+        .expect("a raiz é válida");
+        assert_eq!(
+            decision(&s, "README.md"),
+            Some(Decision::Ignored(Reason::AboveCeiling))
+        );
+        let size = s
+            .entries()
+            .iter()
+            .find(|e| e.path() == b"README.md")
+            .map(|e| e.size());
+        assert_eq!(
+            size,
+            Some(20),
+            "o tamanho mostrado é o do arquivo que cresceu"
+        );
+    }
+
+    #[test]
+    fn the_total_bytes_ceiling_uses_the_bytes_read_not_the_stat_size() {
+        let l = limits(|s| s.max_total_bytes = 10);
+        let t = Tree::new();
+        t.write("README.md", b"12345");
+        let readme = t.path("README.md");
+        let (s, _) = scan_inner(t.root(), &l, false, &mut |_| {}, &mut |path| {
+            if path == b"README.md" {
+                let mut f = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&readme)
+                    .expect("abrir");
+                std::io::Write::write_all(&mut f, b"0123456").expect("crescer");
+            }
+        })
+        .expect("a raiz é válida");
+        assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::TotalBytes));
+    }
+
+    #[test]
+    fn a_file_that_shrank_after_the_open_is_allowed_with_the_bytes_read_as_size() {
+        let l = limits(|s| s.max_total_bytes = 5);
+        let t = Tree::new();
+        t.write("README.md", b"1234567890");
+        let readme = t.path("README.md");
+        let (s, _) = scan_inner(t.root(), &l, false, &mut |_| {}, &mut |path| {
+            if path == b"README.md" {
+                std::fs::write(&readme, b"abc").expect("encolher");
+            }
+        })
+        .expect("a raiz é válida");
+        assert_eq!(decision(&s, "README.md"), Some(Decision::Allowed));
+        let size = s
+            .entries()
+            .iter()
+            .find(|e| e.path() == b"README.md")
+            .map(|e| e.size());
+        assert_eq!(size, Some(3));
+        assert_eq!(s.status(), Status::Complete);
+    }
+
+    #[test]
+    fn collect_returns_the_fresh_listing_and_the_texts_of_the_allowed_files() {
+        let t = Tree::new();
+        // Criados fora da ordem de caminho de propósito (package.json primeiro; docs/f09..f00 na
+        // ordem inversa): sem o `sort_by` de `contents`, a ordem do `readdir` não sai a de caminho.
+        t.write("package.json", b"{}");
+        t.write("README.md", b"# ola");
+        for i in (0..10).rev() {
+            t.write(&format!("docs/f{i:02}.md"), b"x");
+        }
+        // `docs-extra` ordena depois de `docs` por nome, mas o caminho `docs-extra/README.md` ordena
+        // antes de `docs/f00.md` (`-` < `/`): é o que faz a ordem do walk diferir da de caminho.
+        t.write("docs-extra/README.md", b"extra");
+        t.write("docs/token.md", SECRET_TEXT);
+        t.write("docs/nul.md", b"a\0b");
+        t.write("src/main.rs", b"fn main(){}");
+        let c = collect_run(&t);
+        assert_eq!(c.scan(), &run(&t));
+        let got: Vec<(String, String)> = c
+            .contents()
+            .iter()
+            .map(|f| {
+                (
+                    String::from_utf8_lossy(f.path()).into_owned(),
+                    f.text().to_string(),
+                )
+            })
+            .collect();
+        let mut want = vec![
+            ("README.md".to_string(), "# ola".to_string()),
+            ("docs-extra/README.md".to_string(), "extra".to_string()),
+        ];
+        for i in 0..10 {
+            want.push((format!("docs/f{i:02}.md"), "x".to_string()));
+        }
+        want.push(("package.json".to_string(), "{}".to_string()));
+        assert_eq!(got, want);
+        assert_eq!(
+            decision(c.scan(), "docs/token.md"),
+            Some(Decision::Ignored(Reason::SecretContent))
+        );
+        assert_eq!(
+            decision(c.scan(), "docs/nul.md"),
+            Some(Decision::Ignored(Reason::NotText))
+        );
+        let (scan, contents) = c.into_parts();
+        assert_eq!(scan, run(&t));
+        assert_eq!(contents.len(), 13);
+    }
+
+    #[test]
+    fn collect_rechecks_content_changed_after_the_listing() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("package.json", b"{}");
+        let before = run(&t);
+        assert_readme_allowed(&before);
+        t.write("README.md", SECRET_TEXT);
+        let c = collect_run(&t);
+        assert_eq!(
+            decision(c.scan(), "README.md"),
+            Some(Decision::Ignored(Reason::SecretContent)),
+            "o texto de agora é que decide"
+        );
+        assert_eq!(
+            c.contents().iter().map(|f| f.path()).collect::<Vec<_>>(),
+            vec![b"package.json".as_slice()]
+        );
+    }
+
+    #[test]
+    fn collect_does_not_follow_a_file_swapped_for_a_symlink_after_listing() {
+        let outside = Tree::new();
+        outside.write("secret.md", b"outside readme");
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("package.json", b"{}");
+        let readme = t.path("README.md");
+        let target = outside.path("secret.md");
+        let c = collect_with_hooks(
+            &t,
+            &Limits::default(),
+            &mut |dir| {
+                if dir.is_empty() {
+                    std::fs::remove_file(&readme).expect("remover o README");
+                    std::os::unix::fs::symlink(&target, &readme).expect("trocar por symlink");
+                }
+            },
+            &mut |_| {},
+        );
+        assert_eq!(
+            decision(c.scan(), "README.md"),
+            Some(Decision::Ignored(Reason::Symlink))
+        );
+        assert_eq!(
+            c.contents().iter().map(|f| f.path()).collect::<Vec<_>>(),
+            vec![b"package.json".as_slice()]
+        );
+    }
+
+    #[test]
+    fn collect_reports_a_file_removed_after_listing_as_no_access_and_incomplete() {
+        let t = Tree::new();
+        t.write("README.md", b"hello");
+        t.write("package.json", b"{}");
+        let readme = t.path("README.md");
+        let c = collect_with_hooks(
+            &t,
+            &Limits::default(),
+            &mut |dir| {
+                if dir.is_empty() {
+                    std::fs::remove_file(&readme).expect("remover o README");
+                }
+            },
+            &mut |_| {},
+        );
+        assert_eq!(
+            decision(c.scan(), "README.md"),
+            Some(Decision::Ignored(Reason::NoAccess))
+        );
+        assert_eq!(c.scan().status(), Status::Incomplete);
+        assert_eq!(
+            c.contents().iter().map(|f| f.path()).collect::<Vec<_>>(),
+            vec![b"package.json".as_slice()]
+        );
+    }
+
+    #[test]
+    fn grown_size_never_reports_less_than_what_was_read() {
+        assert_eq!(grown_size(None, 17), 17);
+        assert_eq!(grown_size(Some(20), 17), 20);
+        assert_eq!(
+            grown_size(Some(5), 17),
+            17,
+            "o arquivo encolheu depois da leitura"
+        );
+    }
+
+    #[test]
+    fn debug_of_a_collected_redacts_the_text() {
+        let t = Tree::new();
+        t.write("README.md", b"conteudo privado do repositorio");
+        let c = collect_run(&t);
+        let debug = format!("{c:?}");
+        assert!(debug.contains("<redigido>"), "{debug}");
+        assert!(
+            !debug.contains("conteudo privado"),
+            "o texto do arquivo vazou no Debug: {debug}"
+        );
     }
 }
