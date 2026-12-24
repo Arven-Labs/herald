@@ -651,12 +651,20 @@ fn descend(
     }
 }
 
+/// Tamanho mostrado de um arquivo que cresceu entre o `fstat` e a leitura: o do descritor agora
+/// (`descriptor_len`), nunca menor que os bytes que a leitura limitada já viu (`read`).
+fn grown_size(descriptor_len: Option<u64>, read: u64) -> u64 {
+    descriptor_len.map_or(read, |len| len.max(read))
+}
+
 /// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, abrir sem seguir link, tipo e
 /// tamanho no descritor aberto, ler o conteúdo limitado a `max_file_bytes + 1`, teto, texto (NUL ou
 /// UTF-8 inválido em qualquer posição), segredo no conteúdo, e só então os tetos de aborto (só
-/// arquivo permitido conta). O tamanho mostrado é o dos bytes lidos no permitido, o do descritor
-/// quando cresceu na leitura, ou o do `fstat` quando já chegava acima do teto; os tetos de
-/// permitidos e de bytes contam os **bytes lidos**.
+/// arquivo permitido conta). **Tamanho mostrado:** `len` lido em permitido, `não é texto` e
+/// `segredo no conteúdo`; o do descritor agora quando cresceu entre o `fstat` e a leitura (nunca
+/// menor que `len`, ver `grown_size`); o do `fstat`/`statat` quando o arquivo já chegava acima do
+/// teto, é especial ou há erro de abertura/`fstat`. Os tetos de permitidos e de bytes contam os
+/// **bytes lidos** dos permitidos.
 fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Result<(), Ceiling> {
     if is_secret_path(&path) {
         ctx.ignore(path, item.size, Reason::Secret);
@@ -712,7 +720,7 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
     if len > max {
         // Cresceu entre o `fstat` e a leitura: o tamanho mostrado é o do descritor agora, nunca
         // menor que o que a leitura limitada já viu.
-        let shown = file.metadata().map_or(len, |m| m.len()).max(len);
+        let shown = grown_size(file.metadata().ok().map(|m| m.len()), len);
         ctx.ignore(path, shown, Reason::AboveCeiling);
         return Ok(());
     }
@@ -1690,7 +1698,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_grows_after_the_open_is_above_the_ceiling_by_the_bytes_read() {
+    fn a_file_that_grows_after_the_open_is_above_the_ceiling_and_shows_the_descriptor_size() {
         let l = limits(|s| s.max_file_bytes = 16);
         let t = Tree::new();
         t.write("README.md", b"0123456789");
@@ -1765,8 +1773,10 @@ mod tests {
     #[test]
     fn collect_returns_the_fresh_listing_and_the_texts_of_the_allowed_files() {
         let t = Tree::new();
-        t.write("README.md", b"# ola");
+        // Criado fora da ordem de caminho de propósito: sem ordenar `contents`, a ordem do `readdir`
+        // (criação em tmpfs/ext4 pequeno) sai `package.json` antes de `README.md` e o teste cai.
         t.write("package.json", b"{}");
+        t.write("README.md", b"# ola");
         t.write("docs/token.md", SECRET_TEXT);
         t.write("docs/nul.md", b"a\0b");
         t.write("src/main.rs", b"fn main(){}");
@@ -1876,6 +1886,17 @@ mod tests {
         assert_eq!(
             c.contents().iter().map(|f| f.path()).collect::<Vec<_>>(),
             vec![b"package.json".as_slice()]
+        );
+    }
+
+    #[test]
+    fn grown_size_never_reports_less_than_what_was_read() {
+        assert_eq!(grown_size(None, 17), 17);
+        assert_eq!(grown_size(Some(20), 17), 20);
+        assert_eq!(
+            grown_size(Some(5), 17),
+            17,
+            "o arquivo encolheu depois da leitura"
         );
     }
 

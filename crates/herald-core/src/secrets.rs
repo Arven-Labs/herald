@@ -80,7 +80,7 @@ const CAPTURED_CONTENT_PATTERNS: &[(&str, usize)] = &[
     // Atribuição genérica (senha, token, segredo) com valor literal, inclusive com prefixo
     // (`access_token`, `db_password`, `AWS_SECRET_ACCESS_KEY`) e chave entre aspas.
     (
-        r#"(?i)\b(?:[a-z0-9]+[_-])*(?:password|passwd|pwd|secret(?:[_-][a-z0-9]+)*|token|private[_-]?key|client[_-]?secret|auth[_-]?token)["']?\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{16,})"#,
+        r#"(?i)\b(?:[a-z0-9]+[_-])*(?:password|passwd|pwd|secret(?:[_-][a-z0-9]+)*|access[_-]?token|refresh[_-]?token|token|private[_-]?key|client[_-]?secret|auth[_-]?token)["']?\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{16,})"#,
         16,
     ),
 ];
@@ -120,12 +120,16 @@ fn plausible_value(value: &str, min_len: usize) -> bool {
     }
     // Caminho absoluto comum (`pwd=/home/...`, `private_key = /home/.../.ssh/id_ed25519`).
     if [
-        "/home/", "/Users/", "/etc/", "/var/", "/tmp/", "/opt/", "/usr/", "/root/", "/mnt/",
-        "/srv/", "./", "../", "~/",
+        "/home/", "/Users/", "/users/", "/etc/", "/var/", "/tmp/", "/opt/", "/usr/", "/root/",
+        "/mnt/", "/srv/", "/data/", "./", "../", "~/",
     ]
     .iter()
     .any(|prefix| value.starts_with(prefix))
     {
+        return false;
+    }
+    // Referência a variável em shell/template (`${PASSWORD}`, `$PASSWORD`).
+    if value.starts_with('$') {
         return false;
     }
     // Marcador de documentação (`<password>`, `<seu-token>`).
@@ -154,10 +158,20 @@ fn is_placeholder(lower: &str) -> bool {
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|segment| !segment.is_empty())
         .collect();
-    if segments
-        .iter()
-        .any(|segment| WORDS.contains(segment) || segment.starts_with("xxxx"))
-    {
+    const PREFIX_WORDS: &[&str] = &[
+        "your",
+        "example",
+        "sample",
+        "placeholder",
+        "dummy",
+        "redacted",
+        "insert",
+    ];
+    if segments.iter().any(|segment| {
+        WORDS.contains(segment)
+            || PREFIX_WORDS.iter().any(|word| segment.starts_with(word))
+            || segment.starts_with("xxxx")
+    }) {
         return true;
     }
     segments.concat().contains("changeme")
@@ -334,6 +348,8 @@ mod tests {
         "password = \"MY_REAL_PASSWORD_2024\"",
         "api_key = \"PROD_KEY_12345678\"",
         "MY_TOKEN=abcdef1234567890",
+        "accessToken = \"abcdefghijklmnop\"",
+        "refreshToken = \"abcdefghijklmnop\"",
         "access_token = \"ya29a0AfH6SMBx1234567890\"",
         "refresh_token = \"1//0gabcdefghijklmnop\"",
         "db_password = \"abcdefghijklmnop\"",
@@ -355,9 +371,16 @@ mod tests {
         "api_key = os.getenv(\"OPENAI_API_KEY\")",
         "api_key = os.environ.get(\"OPENAI_API_KEY\")",
         "pwd=/home/user/projects/myapp",
+        "pwd=/data/projects/myapp",
         "private_key = /home/user/.ssh/id_ed25519",
         "https://<user>:<password>@example.com",
+        "https://user:your-token@host",
+        "postgres://user:${DB_PASSWORD}@host/db",
         "password = \"your-secret-value-1234\"",
+        "password = \"yourpassword1234\"",
+        "password = \"example1234567890\"",
+        "password = \"placeholder123456\"",
+        "password = \"dummysecret123456\"",
         "password = \"changeme12345678\"",
         "password = \"change-me-123456\"",
         "password = \"change_me_123456\"",
@@ -400,6 +423,33 @@ mod tests {
     fn content_with_a_secret_pattern_is_a_secret() {
         let w = wrong_content(SECRET_CONTENT, true);
         assert!(w.is_empty(), "{w:#?}");
+    }
+
+    #[test]
+    fn path_and_variable_references_are_not_plausible_values() {
+        let paths = [
+            "/home/", "/Users/", "/users/", "/etc/", "/var/", "/tmp/", "/opt/", "/usr/", "/root/",
+            "/mnt/", "/srv/", "/data/", "./", "../", "~/",
+        ];
+        let wrong: Vec<String> = paths
+            .iter()
+            .filter(|prefix| plausible_value(&format!("{prefix}user/projects/app"), 8))
+            .map(|prefix| format!("{prefix} passou como valor plausível"))
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        let refs = [
+            "process.env.OPENAI_API_KEY",
+            "os.environ.X",
+            "os.getenv",
+            "$TOKEN",
+            "${TOKEN}",
+        ];
+        let wrong: Vec<String> = refs
+            .iter()
+            .filter(|value| plausible_value(value, 1))
+            .map(|value| format!("{value} passou como valor plausível"))
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]
