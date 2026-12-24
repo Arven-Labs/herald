@@ -34,8 +34,6 @@ use crate::{
 pub const PROVIDER_SETTING: &str = "provider";
 /// Maior chave de API aceita, em bytes. Hipótese de folga; chaves reais são menores.
 pub const MAX_API_KEY_BYTES: usize = 4096;
-/// Maior token de prévia aceito, em bytes (o token gerado tem 16 caracteres hexadecimais).
-pub const MAX_PREVIEW_TOKEN_BYTES: usize = 64;
 
 /// Texto fixo quando a análise precisa de um provedor configurado.
 pub const PROVIDER_REQUIRED: &str =
@@ -401,9 +399,7 @@ where
         .map_err(store_error_text)?;
     match (confirmed, token) {
         (false, None) => return Err(PREVIEW_REQUIRED.to_string()),
-        (_, Some(token))
-            if token.len() > MAX_PREVIEW_TOKEN_BYTES || token != current.token.as_str() =>
-        {
+        (_, Some(token)) if token != current.token.as_str() => {
             return Err(PREVIEW_STALE.to_string())
         }
         _ => {}
