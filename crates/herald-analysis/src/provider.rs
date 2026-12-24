@@ -96,7 +96,8 @@ pub fn validate_provider(config: &ProviderConfig) -> Result<(), ProviderError> {
     if config.model.trim().is_empty() || config.model.len() > MAX_MODEL_BYTES {
         return Err(ProviderError::EmptyOrLongModel);
     }
-    config.key_account().map(|_| ())
+    config.key_account()?;
+    Ok(())
 }
 
 /// Valida e serializa a configuração para o registro.

@@ -49,7 +49,8 @@ pub const PROVIDER_REQUIRED_KEY_CLEAR: &str =
 /// Texto fixo quando a chave não pôde ir ao chaveiro e vale só nesta sessão.
 pub const NOTICE_KEY_SESSION: &str = "a chave não pôde ser guardada no chaveiro do sistema: ela vale só nesta sessão do herald; verifique o Secret Service para guardá-la";
 /// Texto fixo para chave vazia, longa demais ou com caractere de controle.
-pub const KEY_REJECTED: &str = "a chave de API está vazia ou tem caracteres inválidos";
+pub const KEY_REJECTED: &str =
+    "a chave de API está vazia, é longa demais ou tem caracteres inválidos";
 /// Texto fixo quando o primeiro envio do projeto ainda não tem prévia confirmada.
 pub const PREVIEW_REQUIRED: &str =
     "antes do primeiro envio deste projeto, veja e confirme o que vai sair";
@@ -228,7 +229,7 @@ where
 {
     let session = state.session_key(account).is_some();
     match open() {
-        Ok(keyring) if session => (true, KeyStorage::Session, true),
+        Ok(_) if session => (true, KeyStorage::Session, true),
         Ok(keyring) => match keyring.get(account) {
             Ok(Some(_)) => (true, KeyStorage::Keyring, true),
             Ok(None) => (false, KeyStorage::None, true),

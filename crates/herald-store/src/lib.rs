@@ -231,7 +231,7 @@ impl Store {
                 .map_err(unavailable)?
                 .collect::<Result<_, _>>()
                 .map_err(unavailable)?;
-            if colunas != ["id", "root"] {
+            if colunas.len() != 2 || colunas[0] != "id" || colunas[1] != "root" {
                 return Err(Error::NotADatabase);
             }
             conn.execute_batch(&format!(

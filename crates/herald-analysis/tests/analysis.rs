@@ -15,8 +15,9 @@ use std::time::{Duration, Instant};
 use herald_analysis::{
     build_request_with, complete_profile, parse_reply, preview, profile_from_bytes,
     profile_from_value, profile_to_bytes, provider_from_bytes, provider_to_bytes,
-    validate_provider, Basis, Error, GenerateError, Preview, ProfileError, ProviderConfig,
-    ProviderError, ProviderKind, MAX_BASE_URL_BYTES, MAX_MODEL_BYTES, MAX_PROFILE_BYTES,
+    validate_provider, Basis, Error, GenerateError, Preview, ProductProfile, ProfileError,
+    ProviderConfig, ProviderError, ProviderKind, MAX_BASE_URL_BYTES, MAX_MODEL_BYTES,
+    MAX_PROFILE_BYTES,
 };
 use herald_core::limits::{Limits, LimitsSpec};
 use herald_core::scan::collect;

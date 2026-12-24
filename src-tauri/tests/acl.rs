@@ -153,7 +153,11 @@ fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() 
     let mut wrong = Vec::new();
     for (cmd, body, esperado) in [
         ("get_provider", serde_json::json!({}), None),
-        ("load_profile", serde_json::json!({ "id": 1 }), None),
+        (
+            "load_profile",
+            serde_json::json!({ "id": 1 }),
+            Some("esse projeto não está no registro"),
+        ),
         (
             "save_provider",
             serde_json::json!({
