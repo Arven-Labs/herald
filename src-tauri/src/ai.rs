@@ -6,7 +6,9 @@
 //! estas funções dentro de `spawn_blocking` porque o chaveiro e o SQLite são síncronos.
 //!
 //! A chave de API nunca volta à webview depois de guardada: [`ProviderView`] diz só se há chave e
-//! onde ela está. Em erro ou `Debug`, a chave não aparece.
+//! onde ela está. Em erro ou `Debug`, a chave não aparece. A chave é amarrada ao provedor **e** à
+//! origem da URL base (`ProviderConfig::key_account`): apontar o provedor para outro host não
+//! reutiliza a chave guardada nem a de sessão.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -32,10 +34,18 @@ use crate::{
 pub const PROVIDER_SETTING: &str = "provider";
 /// Maior chave de API aceita, em bytes. Hipótese de folga; chaves reais são menores.
 pub const MAX_API_KEY_BYTES: usize = 4096;
+/// Maior token de prévia aceito, em bytes (o token gerado tem 16 caracteres hexadecimais).
+pub const MAX_PREVIEW_TOKEN_BYTES: usize = 64;
 
 /// Texto fixo quando a análise precisa de um provedor configurado.
 pub const PROVIDER_REQUIRED: &str =
     "configure o provedor (endereço e modelo) antes de gerar o perfil";
+/// Texto fixo quando guardar a chave precisa de um provedor configurado.
+pub const PROVIDER_REQUIRED_KEY_SET: &str =
+    "configure o provedor (endereço e modelo) antes de guardar a chave";
+/// Texto fixo quando apagar a chave precisa de um provedor configurado.
+pub const PROVIDER_REQUIRED_KEY_CLEAR: &str =
+    "configure o provedor (endereço e modelo) antes de apagar a chave";
 /// Texto fixo quando a chave não pôde ir ao chaveiro e vale só nesta sessão.
 pub const NOTICE_KEY_SESSION: &str = "a chave não pôde ser guardada no chaveiro do sistema: ela vale só nesta sessão do herald; verifique o Secret Service para guardá-la";
 /// Texto fixo para chave vazia, longa demais ou com caractere de controle.
@@ -77,9 +87,9 @@ pub struct ProviderView {
     pub keyring_available: bool,
 }
 
-/// A chave de sessão (só memória), por provedor. `Debug` redige a chave.
+/// A chave de sessão (só memória), amarrada à conta `provedor@origem`. `Debug` não é derivado.
 struct SessionKey {
-    provider: ProviderKind,
+    account: String,
     key: String,
 }
 
@@ -109,26 +119,26 @@ impl AiState {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn session_key(&self, provider: ProviderKind) -> Option<String> {
+    fn session_key(&self, account: &str) -> Option<String> {
         let guard = self.lock();
         guard
             .as_ref()
-            .filter(|session| session.provider == provider)
+            .filter(|session| session.account == account)
             .map(|session| session.key.clone())
     }
 
-    fn set_session(&self, provider: ProviderKind, key: &str) {
+    fn set_session(&self, account: &str, key: &str) {
         *self.lock() = Some(SessionKey {
-            provider,
+            account: account.to_string(),
             key: key.to_string(),
         });
     }
 
-    fn clear_session(&self, provider: ProviderKind) {
+    fn clear_session(&self, account: &str) {
         let mut guard = self.lock();
         if guard
             .as_ref()
-            .is_some_and(|session| session.provider == provider)
+            .is_some_and(|session| session.account == account)
         {
             *guard = None;
         }
@@ -197,28 +207,29 @@ fn valid_key(key: &str) -> bool {
     !key.trim().is_empty() && key.len() <= MAX_API_KEY_BYTES && !key.chars().any(|c| c.is_control())
 }
 
-/// Resolve a chave do provedor: a chave de sessão (último `set_api_key` quando o chaveiro falhou)
-/// vem antes do chaveiro; o `set_api_key` bem-sucedido no chaveiro limpa a de sessão.
-pub fn resolve_key_with<F>(provider: ProviderKind, state: &AiState, open: F) -> Option<String>
+/// Resolve a chave da conta do provedor: a chave de sessão (último `set_api_key` quando o
+/// chaveiro falhou) vem antes do chaveiro; o `set_api_key` bem-sucedido no chaveiro limpa a de
+/// sessão.
+pub fn resolve_key_with<F>(account: &str, state: &AiState, open: F) -> Option<String>
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
-    if let Some(key) = state.session_key(provider) {
+    if let Some(key) = state.session_key(account) {
         return Some(key);
     }
     open()
         .ok()
-        .and_then(|keyring| keyring.get(provider.as_str()).ok().flatten())
+        .and_then(|keyring| keyring.get(account).ok().flatten())
 }
 
-fn key_status_with<F>(provider: ProviderKind, state: &AiState, open: F) -> (bool, KeyStorage, bool)
+fn key_status_with<F>(account: &str, state: &AiState, open: F) -> (bool, KeyStorage, bool)
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
-    let session = state.session_key(provider).is_some();
+    let session = state.session_key(account).is_some();
     match open() {
-        Ok(_keyring) if session => (true, KeyStorage::Session, true),
-        Ok(keyring) => match keyring.get(provider.as_str()) {
+        Ok(keyring) if session => (true, KeyStorage::Session, true),
+        Ok(keyring) => match keyring.get(account) {
             Ok(Some(_)) => (true, KeyStorage::Keyring, true),
             Ok(None) => (false, KeyStorage::None, true),
             Err(_) => (false, KeyStorage::None, false),
@@ -250,7 +261,8 @@ where
     let Some(config) = load_provider(dir)? else {
         return Ok(None);
     };
-    let (has_key, key_storage, keyring_available) = key_status_with(config.provider, state, open);
+    let account = config.key_account().map_err(|error| error.to_string())?;
+    let (has_key, key_storage, keyring_available) = key_status_with(&account, state, open);
     Ok(Some(ProviderView {
         provider: config.provider,
         base_url: config.base_url,
@@ -261,7 +273,8 @@ where
     }))
 }
 
-/// Guarda a chave do provedor configurado no chaveiro; sem ele, só na memória da sessão.
+/// Guarda a chave do provedor configurado no chaveiro; sem ele, só na memória da sessão. A conta
+/// é provedor + origem da URL base.
 ///
 /// # Errors
 /// Chave inválida, provedor não configurado ou falha ao ler o registro.
@@ -278,43 +291,42 @@ where
         return Err(KEY_REJECTED.to_string());
     }
     let Some(config) = load_provider(dir)? else {
-        return Err(PROVIDER_REQUIRED.to_string());
+        return Err(PROVIDER_REQUIRED_KEY_SET.to_string());
     };
-    let provider = config.provider;
+    let account = config.key_account().map_err(|error| error.to_string())?;
     if let Ok(keyring) = open() {
-        if keyring.set(provider.as_str(), key).is_ok() {
-            state.clear_session(provider);
+        if keyring.set(&account, key).is_ok() {
+            state.clear_session(&account);
             return Ok(ApiKeyReply {
                 storage: KeyStorage::Keyring,
                 notice: None,
             });
         }
     }
-    state.set_session(provider, key);
+    state.set_session(&account, key);
     Ok(ApiKeyReply {
         storage: KeyStorage::Session,
         notice: Some(NOTICE_KEY_SESSION),
     })
 }
 
-/// Apaga a chave do provedor configurado do chaveiro e da sessão.
+/// Apaga a chave da conta do provedor configurado do chaveiro e da sessão. Se o chaveiro não
+/// abre ou não apaga, devolve erro (a sessão já foi limpa); sucesso só quando a remoção do
+/// chaveiro também terminou.
 ///
 /// # Errors
-/// Provedor não configurado, registro indisponível ou erro do chaveiro ao apagar.
+/// Provedor não configurado, registro indisponível ou erro do chaveiro ao abrir ou apagar.
 pub fn clear_api_key_with<F>(dir: &DataDir, state: &AiState, open: F) -> Result<(), String>
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
     let Some(config) = load_provider(dir)? else {
-        return Err(PROVIDER_REQUIRED.to_string());
+        return Err(PROVIDER_REQUIRED_KEY_CLEAR.to_string());
     };
-    state.clear_session(config.provider);
-    if let Ok(keyring) = open() {
-        keyring
-            .remove(config.provider.as_str())
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(())
+    let account = config.key_account().map_err(|error| error.to_string())?;
+    state.clear_session(&account);
+    let keyring = open().map_err(|error| error.to_string())?;
+    keyring.remove(&account).map_err(|error| error.to_string())
 }
 
 fn registered_root(dir: &DataDir, id: i64) -> Result<PathBuf, String> {
@@ -362,8 +374,9 @@ pub fn preview_registered_with(
     preview(&collected).map_err(|error| error.to_string())
 }
 
-/// Prepara o envio: valida a raiz, coleta o conteúdo permitido, exige a prévia no primeiro envio
-/// (T2), carrega o provedor e resolve a chave.
+/// Prepara o envio: valida a raiz, coleta o conteúdo permitido, exige a prévia enquanto o primeiro
+/// envio do projeto não foi confirmado e gravado (T2), carrega o provedor e resolve a chave da
+/// conta (provedor + origem da URL base).
 ///
 /// # Errors
 /// Erros fixos de projeto, limites, varredura, prévia ausente/vencida, provedor e registro.
@@ -382,12 +395,14 @@ where
     let (_root, collected) = collect_registered(dir, guard, id, input)?;
     let current = preview(&collected).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
-    let existing = store
-        .profile(ProjectId::new(id))
+    let confirmed = store
+        .first_send_done(ProjectId::new(id))
         .map_err(store_error_text)?;
-    match (existing.is_some(), token) {
+    match (confirmed, token) {
         (false, None) => return Err(PREVIEW_REQUIRED.to_string()),
-        (_, Some(token)) if token != current.token.as_str() => {
+        (_, Some(token))
+            if token.len() > MAX_PREVIEW_TOKEN_BYTES || token != current.token.as_str() =>
+        {
             return Err(PREVIEW_STALE.to_string())
         }
         _ => {}
@@ -395,7 +410,8 @@ where
     let Some(provider) = provider_from_store(&store)? else {
         return Err(PROVIDER_REQUIRED.to_string());
     };
-    let api_key = resolve_key_with(provider.provider, state, open);
+    let account = provider.key_account().map_err(|error| error.to_string())?;
+    let api_key = resolve_key_with(&account, state, open);
     Ok(PreparedSend {
         provider,
         collected,
@@ -403,7 +419,8 @@ where
     })
 }
 
-/// Grava o perfil validado do projeto (substitui o anterior, se houver).
+/// Grava o perfil validado devolvido por uma geração que passou pela confirmação do 1º envio e
+/// marca o projeto como confirmado.
 ///
 /// # Errors
 /// Perfil inválido/grande demais, projeto inexistente ou registro indisponível.
@@ -411,7 +428,7 @@ pub fn save_generated_with(dir: &DataDir, id: i64, profile: &ProductProfile) -> 
     let bytes = profile_to_bytes(profile).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
     store
-        .save_profile(ProjectId::new(id), &bytes)
+        .save_sent_profile(ProjectId::new(id), &bytes)
         .map_err(store_error_text)
 }
 
@@ -432,11 +449,16 @@ pub fn load_profile_with(dir: &DataDir, id: i64) -> Result<Option<ProductProfile
         .map_err(|error| error.to_string())
 }
 
-/// Valida e grava um perfil editado vindo da tela.
+/// Valida e grava um perfil editado vindo da tela, **sem** marcar o primeiro envio como
+/// confirmado (T2).
 ///
 /// # Errors
 /// Perfil inválido, projeto inexistente ou registro indisponível.
 pub fn save_profile_input_with(dir: &DataDir, id: i64, value: Value) -> Result<(), String> {
     let profile = profile_from_value(value).map_err(|error| error.to_string())?;
-    save_generated_with(dir, id, &profile)
+    let bytes = profile_to_bytes(&profile).map_err(|error| error.to_string())?;
+    let store = open_store(dir)?;
+    store
+        .save_profile(ProjectId::new(id), &bytes)
+        .map_err(store_error_text)
 }

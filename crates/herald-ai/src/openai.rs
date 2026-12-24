@@ -401,9 +401,10 @@ fn reqwest_error(error: &reqwest::Error) -> Error {
     }
 }
 
-/// Monta `<base>/chat/completions`; valida o que a URL base pode ter (ADR 0009).
-fn endpoint(base_url: &str) -> Result<reqwest::Url, Error> {
-    let mut url = reqwest::Url::parse(base_url).map_err(|_| Error::Endpoint)?;
+/// Valida a URL base (só `http`/`https`, sem usuário, senha, query ou fragmento; `http` só em
+/// loopback) e devolve a URL sem o sufixo do endpoint.
+fn base_url(base_url: &str) -> Result<reqwest::Url, Error> {
+    let url = reqwest::Url::parse(base_url).map_err(|_| Error::Endpoint)?;
     if !matches!(url.scheme(), "http" | "https")
         || !url.username().is_empty()
         || url.password().is_some()
@@ -417,6 +418,26 @@ fn endpoint(base_url: &str) -> Result<reqwest::Url, Error> {
     if url.scheme() == "http" && !url.host_str().is_some_and(is_loopback_host) {
         return Err(Error::Insecure);
     }
+    Ok(url)
+}
+
+/// Origem da URL base validada: `<esquema>://<host>[:<porta>]`, sem caminho. É a identidade do
+/// destino que a chave do provedor pode alcançar (o chaveiro indexa por provedor + esta origem).
+///
+/// # Errors
+/// As mesmas de [`Client::new`] (`Endpoint` ou `Insecure`).
+pub fn endpoint_origin(base_url: &str) -> Result<String, Error> {
+    let url = base_url(base_url)?;
+    let host = url.host_str().ok_or(Error::Endpoint)?;
+    Ok(match url.port() {
+        Some(port) => format!("{}://{host}:{port}", url.scheme()),
+        None => format!("{}://{host}", url.scheme()),
+    })
+}
+
+/// Monta `<base>/chat/completions`; valida o que a URL base pode ter (ADR 0009).
+fn endpoint(base_url: &str) -> Result<reqwest::Url, Error> {
+    let mut url = base_url(base_url)?;
     url.path_segments_mut()
         .map_err(|_| Error::Endpoint)?
         .pop_if_empty()

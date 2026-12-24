@@ -329,6 +329,50 @@ fn endpoint_http_is_accepted_only_for_loopback_and_https_for_any_host() {
 }
 
 #[test]
+fn endpoint_origin_is_the_validated_origin_used_by_the_keyring_account() {
+    use herald_ai::openai::endpoint_origin;
+
+    let casos = [
+        ("https://api.openai.com/v1/", "https://api.openai.com"),
+        ("https://API.OpenAI.com:443/v1", "https://api.openai.com"),
+        (
+            "https://exemplo.test:8443/v1/x",
+            "https://exemplo.test:8443",
+        ),
+        ("https://exemplo.test/v1", "https://exemplo.test"),
+        ("https://exemplo.test/v2", "https://exemplo.test"),
+        ("http://localhost:11434/v1", "http://localhost:11434"),
+        ("http://127.0.0.1:11434/v1", "http://127.0.0.1:11434"),
+        ("http://[::1]:11434/v1", "http://[::1]:11434"),
+    ];
+    let mut erradas = Vec::new();
+    for (url, esperado) in casos {
+        match endpoint_origin(url) {
+            Ok(origin) if origin == esperado => {}
+            outro => erradas.push(format!("{url}: {outro:?}, esperava {esperado}")),
+        }
+    }
+    for url in [
+        "http://exemplo.test/v1",
+        "http://localhost.evil/v1",
+        "ftp://exemplo.test/v1",
+        "https://usuario:segredo@exemplo.test/v1",
+        "https://exemplo.test/v1?x=1",
+    ] {
+        let esperado = if url.starts_with("http://") {
+            Error::Insecure
+        } else {
+            Error::Endpoint
+        };
+        match endpoint_origin(url) {
+            Err(e) if e == esperado => {}
+            outro => erradas.push(format!("{url}: {outro:?}, esperava {esperado:?}")),
+        }
+    }
+    assert!(erradas.is_empty(), "{erradas:#?}");
+}
+
+#[test]
 fn request_is_json_with_model_roles_and_optional_format() {
     let formatos = [
         (

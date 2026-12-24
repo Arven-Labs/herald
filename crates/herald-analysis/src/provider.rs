@@ -71,6 +71,25 @@ impl fmt::Display for ProviderError {
 
 impl std::error::Error for ProviderError {}
 
+impl ProviderConfig {
+    /// Conta da chave no chaveiro: provedor + origem (`esquema://host[:porta]`) da URL base. Trocar
+    /// o host/porta/esquema muda a conta e a chave guardada deixa de ser enviada ao destino novo.
+    ///
+    /// # Errors
+    /// `Endpoint` ou `Insecure` se a URL base não passar na validação do cliente.
+    pub fn key_account(&self) -> Result<String, ProviderError> {
+        if self.base_url.len() > MAX_BASE_URL_BYTES {
+            return Err(ProviderError::Endpoint);
+        }
+        let origin =
+            herald_ai::openai::endpoint_origin(&self.base_url).map_err(|error| match error {
+                herald_ai::openai::Error::Insecure => ProviderError::Insecure,
+                _ => ProviderError::Endpoint,
+            })?;
+        Ok(format!("{}@{origin}", self.provider.as_str()))
+    }
+}
+
 /// Valida modelo, tamanho da URL e a regra de `http` do cliente (`herald-ai`).
 ///
 /// # Errors
@@ -79,14 +98,7 @@ pub fn validate_provider(config: &ProviderConfig) -> Result<(), ProviderError> {
     if config.model.trim().is_empty() || config.model.len() > MAX_MODEL_BYTES {
         return Err(ProviderError::EmptyOrLongModel);
     }
-    if config.base_url.len() > MAX_BASE_URL_BYTES {
-        return Err(ProviderError::Endpoint);
-    }
-    match herald_ai::openai::Client::new(&config.base_url) {
-        Ok(_) => Ok(()),
-        Err(herald_ai::openai::Error::Insecure) => Err(ProviderError::Insecure),
-        Err(_) => Err(ProviderError::Endpoint),
-    }
+    config.key_account().map(|_| ())
 }
 
 /// Valida e serializa a configuração para o registro.

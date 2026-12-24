@@ -484,18 +484,35 @@ fn profiles_and_settings_survive_closing_and_reopening() {
     store
         .save_profile(id, br#"{"identity":"x"}"#)
         .expect("salvar perfil");
+    assert!(
+        !store.first_send_done(id).expect("estado"),
+        "perfil editado sozinho não confirma o 1º envio"
+    );
+    store
+        .save_sent_profile(id, b"perfil enviado")
+        .expect("salvar perfil enviado");
+    assert!(store.first_send_done(id).expect("estado"));
+    store
+        .save_profile(id, b"perfil editado depois")
+        .expect("editar depois do envio");
+    assert!(
+        store.first_send_done(id).expect("estado"),
+        "editar o perfil não desfaz o 1º envio confirmado"
+    );
     store
         .save_setting("provider", b"bytes do provedor")
         .expect("salvar setting");
     assert_eq!(
         store.profile(id).expect("profile"),
-        Some(br#"{"identity":"x"}"#.to_vec())
+        Some(b"perfil editado depois".to_vec())
     );
     assert_eq!(
         store.setting("provider").expect("setting"),
         Some(b"bytes do provedor".to_vec())
     );
-    store.save_profile(id, b"novo").expect("substituir perfil");
+    store
+        .save_sent_profile(id, b"novo")
+        .expect("substituir perfil");
     store
         .save_setting("provider", &[0, 255, 1])
         .expect("substituir setting");
@@ -506,6 +523,7 @@ fn profiles_and_settings_survive_closing_and_reopening() {
         reopened.profile(id).expect("profile"),
         Some(b"novo".to_vec())
     );
+    assert!(reopened.first_send_done(id).expect("estado"));
     assert_eq!(
         reopened.setting("provider").expect("setting"),
         Some(vec![0, 255, 1])
@@ -576,6 +594,11 @@ fn a_version_1_database_migrates_without_losing_projects() {
     assert_eq!(roots, vec![PathBuf::from("/p/a"), PathBuf::from("/p/b")]);
     let id = store.list().expect("list")[0].id;
     store.save_profile(id, b"perfil migrado").expect("salvar");
+    assert!(!store.first_send_done(id).expect("estado"));
+    store
+        .save_sent_profile(id, b"perfil enviado")
+        .expect("salvar enviado");
+    assert!(store.first_send_done(id).expect("estado"));
     store.save_setting("chave", b"valor").expect("setting");
     drop(store);
 
@@ -589,8 +612,9 @@ fn a_version_1_database_migrates_without_losing_projects() {
     let reopened = open(&dir);
     assert_eq!(
         reopened.profile(id).expect("profile"),
-        Some(b"perfil migrado".to_vec())
+        Some(b"perfil enviado".to_vec())
     );
+    assert!(reopened.first_send_done(id).expect("estado"));
     assert_eq!(
         reopened.setting("chave").expect("setting"),
         Some(b"valor".to_vec())

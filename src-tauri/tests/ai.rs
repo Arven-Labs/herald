@@ -10,12 +10,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use herald_ai::keyring::{Error as KeyringError, Keyring};
-use herald_analysis::{profile_from_value, ProductProfile, ProviderConfig, ProviderKind};
+use herald_analysis::{
+    profile_from_value, ProductProfile, ProviderConfig, ProviderKind, MAX_PROFILE_BYTES,
+};
 use herald_app_lib::ai::{
     clear_api_key_with, load_profile_with, prepare_send_with, preview_registered_with,
     provider_view_with, resolve_key_with, save_generated_with, save_profile_input_with,
     save_provider_with, set_api_key_with, AiState, KeyStorage, KEY_REJECTED, NOTICE_KEY_SESSION,
-    PREVIEW_REQUIRED, PREVIEW_STALE, PROVIDER_REQUIRED,
+    PREVIEW_REQUIRED, PREVIEW_STALE, PROVIDER_REQUIRED_KEY_CLEAR, PROVIDER_REQUIRED_KEY_SET,
 };
 use herald_app_lib::projects::DataDir;
 use herald_app_lib::{ImportGuard, LimitsInput, BUSY, PROJECT_NOT_FOUND, ROOT_CHANGED};
@@ -92,6 +94,10 @@ fn provider(base_url: &str) -> ProviderConfig {
         base_url: base_url.to_string(),
         model: "modelo-teste".to_string(),
     }
+}
+
+fn account(base_url: &str) -> String {
+    provider(base_url).key_account().expect("conta do provedor")
 }
 
 fn mock_store() -> Arc<keyring_core::mock::Store> {
@@ -210,6 +216,7 @@ fn keyring_stores_resolves_shows_and_clears_the_key_without_leaking_it() {
     let dir = data_dir(&base);
     let state = AiState::new();
     save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
+    let conta = account("http://127.0.0.1:9/v1");
     let mock = mock_store();
     let sentinel = "chave-segredo-SENTINELA-1";
 
@@ -230,13 +237,13 @@ fn keyring_stores_resolves_shows_and_clears_the_key_without_leaking_it() {
         .expect("JSON")
         .contains(sentinel));
     assert_eq!(
-        resolve_key_with(ProviderKind::Ollama, &state, || Ok(keyring_of(&mock))).as_deref(),
+        resolve_key_with(&conta, &state, || Ok(keyring_of(&mock))).as_deref(),
         Some(sentinel)
     );
 
     clear_api_key_with(&dir, &state, || Ok(keyring_of(&mock))).expect("apagar do chaveiro");
     assert_eq!(
-        resolve_key_with(ProviderKind::Ollama, &state, || Ok(keyring_of(&mock))),
+        resolve_key_with(&conta, &state, || Ok(keyring_of(&mock))),
         None
     );
     let view = provider_view_with(&dir, &state, || Ok(keyring_of(&mock)))
@@ -252,6 +259,7 @@ fn without_keyring_the_key_stays_in_session_memory_and_never_on_disk() {
     let dir = data_dir(&base);
     let state = AiState::new();
     save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
+    let conta = account("http://127.0.0.1:9/v1");
     let sentinel = "chave-sessao-SENTINELA-2";
 
     let reply = set_api_key_with(&dir, &state, sentinel, || Err(KeyringError::Unavailable))
@@ -268,10 +276,7 @@ fn without_keyring_the_key_stays_in_session_memory_and_never_on_disk() {
     assert!(!format!("{state:?}").contains(sentinel), "{state:?}");
 
     assert_eq!(
-        resolve_key_with(ProviderKind::Ollama, &state, || Err(
-            KeyringError::Unavailable
-        ))
-        .as_deref(),
+        resolve_key_with(&conta, &state, || Err(KeyringError::Unavailable)).as_deref(),
         Some(sentinel)
     );
     let view = provider_view_with(&dir, &state, || Err(KeyringError::Unavailable))
@@ -292,12 +297,15 @@ fn without_keyring_the_key_stays_in_session_memory_and_never_on_disk() {
         );
     }
 
-    clear_api_key_with(&dir, &state, || Err(KeyringError::Locked)).expect("limpar sessão");
+    let err = clear_api_key_with(&dir, &state, || Err(KeyringError::Locked)).unwrap_err();
     assert_eq!(
-        resolve_key_with(ProviderKind::Ollama, &state, || Err(
-            KeyringError::Unavailable
-        )),
-        None
+        err, "o chaveiro do sistema está bloqueado ou recusou o acesso",
+        "chaveiro inacessível tem de devolver erro, não sucesso"
+    );
+    assert_eq!(
+        resolve_key_with(&conta, &state, || Err(KeyringError::Unavailable)),
+        None,
+        "a sessão foi limpa mesmo com o erro do chaveiro"
     );
 }
 
@@ -307,9 +315,10 @@ fn session_key_takes_precedence_over_a_key_left_in_the_keyring() {
     let dir = data_dir(&base);
     let state = AiState::new();
     save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
+    let conta = account("http://127.0.0.1:9/v1");
     let mock = mock_store();
     keyring_of(&mock)
-        .set("ollama", "chave-antiga-do-chaveiro")
+        .set(&conta, "chave-antiga-do-chaveiro")
         .expect("chave antiga no chaveiro");
 
     let reply = set_api_key_with(&dir, &state, "chave-nova-da-sessao", || {
@@ -318,7 +327,7 @@ fn session_key_takes_precedence_over_a_key_left_in_the_keyring() {
     .expect("sessão");
     assert_eq!(reply.storage, KeyStorage::Session);
     assert_eq!(
-        resolve_key_with(ProviderKind::Ollama, &state, || Ok(keyring_of(&mock))).as_deref(),
+        resolve_key_with(&conta, &state, || Ok(keyring_of(&mock))).as_deref(),
         Some("chave-nova-da-sessao")
     );
     let view = provider_view_with(&dir, &state, || Ok(keyring_of(&mock)))
@@ -330,8 +339,70 @@ fn session_key_takes_precedence_over_a_key_left_in_the_keyring() {
 
     clear_api_key_with(&dir, &state, || Ok(keyring_of(&mock))).expect("limpar");
     assert_eq!(
-        resolve_key_with(ProviderKind::Ollama, &state, || Ok(keyring_of(&mock))),
+        resolve_key_with(&conta, &state, || Ok(keyring_of(&mock))),
         None
+    );
+}
+
+#[test]
+fn changing_the_provider_origin_does_not_reuse_the_key() {
+    let base = Dir::new();
+    let dir = data_dir(&base);
+    let state = AiState::new();
+    let primeiro = "http://127.0.0.1:9/v1";
+    let outro = "http://127.0.0.1:10/v1";
+    let conta_primeiro = account(primeiro);
+    let conta_outro = account(outro);
+    assert_ne!(conta_primeiro, conta_outro);
+
+    save_provider_with(&dir, &provider(primeiro)).expect("provedor A");
+    let mock = mock_store();
+    set_api_key_with(&dir, &state, "chave-do-destino-A", || Ok(keyring_of(&mock)))
+        .expect("chave no chaveiro");
+    assert_eq!(
+        resolve_key_with(&conta_primeiro, &state, || Ok(keyring_of(&mock))).as_deref(),
+        Some("chave-do-destino-A")
+    );
+
+    save_provider_with(&dir, &provider(outro)).expect("provedor B");
+    assert_eq!(
+        resolve_key_with(&conta_outro, &state, || Ok(keyring_of(&mock))),
+        None,
+        "trocar a origem não pode reutilizar a chave do destino antigo"
+    );
+    let view = provider_view_with(&dir, &state, || Ok(keyring_of(&mock)))
+        .expect("view")
+        .expect("provedor");
+    assert!(!view.has_key, "a chave não vale para a origem nova");
+
+    save_provider_with(&dir, &provider(primeiro)).expect("volta ao provedor A");
+    assert_eq!(
+        resolve_key_with(&conta_primeiro, &state, || Ok(keyring_of(&mock))).as_deref(),
+        Some("chave-do-destino-A"),
+        "voltar à origem original acha a chave dela"
+    );
+
+    // O mesmo vale para a chave de sessão (chaveiro indisponível): fica amarrada à conta.
+    let state_sessao = AiState::new();
+    save_provider_with(&dir, &provider(outro)).expect("provedor B");
+    set_api_key_with(&dir, &state_sessao, "chave-sessao-B", || {
+        Err(KeyringError::Unavailable)
+    })
+    .expect("sessão em B");
+    assert_eq!(
+        resolve_key_with(&conta_outro, &state_sessao, || Err(
+            KeyringError::Unavailable
+        ))
+        .as_deref(),
+        Some("chave-sessao-B")
+    );
+    save_provider_with(&dir, &provider(primeiro)).expect("provedor A de novo");
+    assert_eq!(
+        resolve_key_with(&conta_primeiro, &state_sessao, || Err(
+            KeyringError::Unavailable
+        )),
+        None,
+        "a chave de sessão de B não vale para A"
     );
 }
 
@@ -373,8 +444,28 @@ fn invalid_key_is_refused_before_opening_the_keyring() {
         Err(KeyringError::Unavailable)
     })
     .unwrap_err();
-    assert_eq!(err, PROVIDER_REQUIRED);
+    assert_eq!(err, PROVIDER_REQUIRED_KEY_SET);
+    assert_eq!(
+        PROVIDER_REQUIRED_KEY_SET,
+        "configure o provedor (endereço e modelo) antes de guardar a chave"
+    );
     assert_eq!(opened.get(), 0, "sem provedor não abre o chaveiro");
+
+    let err = clear_api_key_with(&sem_provedor, &state, || {
+        opened.set(opened.get() + 1);
+        Err(KeyringError::Unavailable)
+    })
+    .unwrap_err();
+    assert_eq!(err, PROVIDER_REQUIRED_KEY_CLEAR);
+    assert_eq!(
+        PROVIDER_REQUIRED_KEY_CLEAR,
+        "configure o provedor (endereço e modelo) antes de apagar a chave"
+    );
+    assert_eq!(
+        opened.get(),
+        0,
+        "sem provedor não abre o chaveiro ao apagar"
+    );
 }
 
 #[test]
@@ -518,6 +609,83 @@ fn first_send_needs_a_matching_preview_and_later_sends_do_not() {
 }
 
 #[test]
+fn saving_an_edited_profile_does_not_confirm_the_first_send() {
+    let base = Dir::new();
+    let dir = data_dir(&base);
+    let project = project(&base);
+    let id = register(&dir, &project);
+    let guard = ImportGuard::new();
+    let state = AiState::new();
+    save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
+
+    let profile = sample_profile();
+    save_profile_input_with(
+        &dir,
+        id,
+        serde_json::to_value(&profile).expect("valor do perfil"),
+    )
+    .expect("perfil editado salvo sem envio");
+    let preview =
+        preview_registered_with(&dir, &guard, id, &LimitsInput::default()).expect("prévia");
+
+    let err = prepare_send_with(
+        &dir,
+        &guard,
+        &state,
+        id,
+        &LimitsInput::default(),
+        None,
+        || Err(KeyringError::Unavailable),
+    )
+    .unwrap_err();
+    assert_eq!(
+        err, PREVIEW_REQUIRED,
+        "salvar perfil editado não pode marcar o 1º envio como confirmado"
+    );
+    prepare_send_with(
+        &dir,
+        &guard,
+        &state,
+        id,
+        &LimitsInput::default(),
+        Some(&preview.token),
+        || Err(KeyringError::Unavailable),
+    )
+    .expect("com a prévia, o 1º envio prepara");
+
+    save_generated_with(&dir, id, &profile).expect("marca o 1º envio confirmado");
+    prepare_send_with(
+        &dir,
+        &guard,
+        &state,
+        id,
+        &LimitsInput::default(),
+        None,
+        || Err(KeyringError::Unavailable),
+    )
+    .expect("depois do 1º envio confirmado, não pede prévia");
+
+    let mut editado = profile;
+    editado.identity.product_name.text = "Herald editado".to_string();
+    save_profile_input_with(
+        &dir,
+        id,
+        serde_json::to_value(&editado).expect("valor do perfil editado"),
+    )
+    .expect("salvar edição depois do 1º envio");
+    prepare_send_with(
+        &dir,
+        &guard,
+        &state,
+        id,
+        &LimitsInput::default(),
+        None,
+        || Err(KeyringError::Unavailable),
+    )
+    .expect("editar o perfil não desfaz a confirmação do 1º envio");
+}
+
+#[test]
 fn without_key_the_prepared_send_has_no_key_and_writes_no_repo_content() {
     let base = Dir::new();
     let dir = data_dir(&base);
@@ -567,6 +735,16 @@ fn edited_profile_is_validated_replaced_and_tied_to_an_existing_project() {
     let err = save_profile_input_with(&dir, id, serde_json::json!({})).unwrap_err();
     assert_eq!(err, "o perfil do produto não está no formato esperado");
     assert_eq!(load_profile_with(&dir, id).expect("ler"), None);
+
+    let mut grande = serde_json::to_value(sample_profile()).expect("valor do perfil");
+    grande["identity"]["product_name"]["text"] = serde_json::json!("x".repeat(MAX_PROFILE_BYTES));
+    let err = save_profile_input_with(&dir, id, grande).unwrap_err();
+    assert_eq!(err, "o perfil do produto não está no formato esperado");
+    assert_eq!(
+        load_profile_with(&dir, id).expect("ler"),
+        None,
+        "perfil acima do teto não pode ser gravado"
+    );
 
     let mut profile = sample_profile();
     save_generated_with(&dir, id, &profile).expect("perfil inicial");

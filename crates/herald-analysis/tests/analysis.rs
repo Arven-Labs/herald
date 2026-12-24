@@ -360,6 +360,50 @@ fn request_refuses_incomplete_empty_and_ceiling_scans() {
 fn provider_config_is_validated_and_roundtrips() {
     let valid = provider("https://exemplo.test/v1");
     assert!(validate_provider(&valid).is_ok());
+    let conta = valid.key_account().expect("conta da chave");
+    assert_eq!(conta, "ollama@https://exemplo.test");
+    assert_eq!(
+        provider("https://exemplo.test:443/v1")
+            .key_account()
+            .expect("porta padrão normalizada"),
+        conta
+    );
+    assert_eq!(
+        provider("https://exemplo.test/v2")
+            .key_account()
+            .expect("mesmo host e porta"),
+        conta,
+        "o caminho não muda a conta"
+    );
+    assert_ne!(
+        provider("https://exemplo.test:8443/v1")
+            .key_account()
+            .expect("outra porta"),
+        conta
+    );
+    let outro_provedor = ProviderConfig {
+        provider: ProviderKind::Openai,
+        ..valid.clone()
+    };
+    assert_ne!(outro_provedor.key_account().expect("outro provedor"), conta);
+    assert_eq!(
+        provider("http://127.0.0.1:11434/v1")
+            .key_account()
+            .expect("loopback"),
+        "ollama@http://127.0.0.1:11434"
+    );
+    assert_eq!(
+        provider("http://[::1]:11434/v1")
+            .key_account()
+            .expect("loopback IPv6"),
+        "ollama@http://[::1]:11434"
+    );
+    assert_eq!(
+        provider("http://exemplo.test/v1")
+            .key_account()
+            .unwrap_err(),
+        ProviderError::Insecure
+    );
     for url in [
         "http://localhost:11434/v1",
         "http://127.0.0.1:11434/v1",
@@ -498,6 +542,10 @@ fn reply_parsing_accepts_the_exact_schema_and_rejects_the_rest() {
     let mut profile = perfil;
     profile.identity.product_name.text = " ".into();
     assert_eq!(profile_to_bytes(&profile).unwrap_err(), ProfileError);
+
+    let mut grande = valid_profile_value();
+    grande["identity"]["product_name"]["text"] = json!("x".repeat(MAX_PROFILE_BYTES));
+    assert_eq!(profile_from_value(grande).unwrap_err(), ProfileError);
 }
 
 fn block_on<F: Future>(future: F) -> F::Output {

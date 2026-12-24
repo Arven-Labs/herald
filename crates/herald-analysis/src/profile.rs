@@ -195,11 +195,44 @@ pub fn profile_from_bytes(bytes: &[u8]) -> Result<ProductProfile, ProfileError> 
     Ok(profile)
 }
 
+/// Para o teto de [`profile_from_value`] sem alocar uma cópia do JSON: conta bytes escritos e
+/// falha assim que passa do limite.
+struct LimitedWriter {
+    count: usize,
+    max: usize,
+}
+
+impl std::io::Write for LimitedWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.count = self.count.saturating_add(buf.len());
+        if self.count > self.max {
+            return Err(std::io::Error::other("perfil acima do teto"));
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn value_within_limit(value: &Value) -> bool {
+    let mut writer = LimitedWriter {
+        count: 0,
+        max: MAX_PROFILE_BYTES,
+    };
+    serde_json::to_writer(&mut writer, value).is_ok()
+}
+
 /// Valida um perfil recebido como JSON genérico da tela.
 ///
 /// # Errors
-/// `ProfileError` se a forma ou a semântica não forem as do perfil.
+/// `ProfileError` se o tamanho passar de `MAX_PROFILE_BYTES` ou a forma/semântica não forem as do
+/// perfil.
 pub fn profile_from_value(value: Value) -> Result<ProductProfile, ProfileError> {
+    if !value_within_limit(&value) {
+        return Err(ProfileError);
+    }
     let profile: ProductProfile = serde_json::from_value(value).map_err(|_| ProfileError)?;
     validate_profile(&profile)?;
     Ok(profile)

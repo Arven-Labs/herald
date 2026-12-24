@@ -207,7 +207,8 @@ impl Store {
             conn.execute_batch(&format!(
                 "CREATE TABLE profiles(\
                      project_id INTEGER PRIMARY KEY, \
-                     data BLOB NOT NULL\
+                     data BLOB NOT NULL, \
+                     first_send INTEGER NOT NULL DEFAULT 0\
                  ); \
                  CREATE TABLE settings(\
                      key TEXT PRIMARY KEY, \
@@ -239,7 +240,8 @@ impl Store {
              ); \
              CREATE TABLE profiles(\
                  project_id INTEGER PRIMARY KEY, \
-                 data BLOB NOT NULL\
+                 data BLOB NOT NULL, \
+                 first_send INTEGER NOT NULL DEFAULT 0\
              ); \
              CREATE TABLE settings(\
                  key TEXT PRIMARY KEY, \
@@ -354,29 +356,40 @@ impl Store {
             .map_err(unavailable)
     }
 
-    /// Grava (ou substitui) o perfil do projeto. Projeto que não existe é `NotFound`.
+    /// Grava (ou substitui) o perfil editado do projeto, **sem** marcar o primeiro envio. Projeto
+    /// que não existe é `NotFound`.
     ///
     /// # Errors
     /// `NotFound` ou `Unavailable`.
     pub fn save_profile(&self, id: ProjectId, data: &[u8]) -> Result<(), Error> {
-        immediate(&self.conn, |conn| {
-            let exists: Option<i64> = conn
-                .query_row("SELECT 1 FROM projects WHERE id = ?1", [id.0], |row| {
-                    row.get(0)
-                })
-                .optional()
-                .map_err(unavailable)?;
-            if exists.is_none() {
-                return Err(Error::NotFound);
-            }
-            conn.execute(
-                "INSERT INTO profiles(project_id, data) VALUES (?1, ?2) \
-                 ON CONFLICT(project_id) DO UPDATE SET data = excluded.data",
-                params![id.0, data],
+        save_profile_inner(&self.conn, id, data, false)
+    }
+
+    /// Grava o perfil devolvido por uma geração que já passou pela confirmação do 1º envio (`T2`) e
+    /// marca o projeto como confirmado. Projeto que não existe é `NotFound`.
+    ///
+    /// # Errors
+    /// `NotFound` ou `Unavailable`.
+    pub fn save_sent_profile(&self, id: ProjectId, data: &[u8]) -> Result<(), Error> {
+        save_profile_inner(&self.conn, id, data, true)
+    }
+
+    /// O projeto já teve um primeiro envio confirmado e gravado? Existir perfil editado salvo por
+    /// [`Store::save_profile`] não conta.
+    ///
+    /// # Errors
+    /// `Unavailable`.
+    pub fn first_send_done(&self, id: ProjectId) -> Result<bool, Error> {
+        let done: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT first_send FROM profiles WHERE project_id = ?1",
+                [id.0],
+                |row| row.get(0),
             )
+            .optional()
             .map_err(unavailable)?;
-            Ok(())
-        })
+        Ok(done.is_some_and(|value| value != 0))
     }
 
     /// Um valor de configuração (por exemplo, o provedor) pelo nome.
@@ -406,6 +419,41 @@ impl Store {
             .map_err(unavailable)?;
         Ok(())
     }
+}
+
+fn save_profile_inner(
+    conn: &Connection,
+    id: ProjectId,
+    data: &[u8],
+    sent: bool,
+) -> Result<(), Error> {
+    immediate(conn, |conn| {
+        let exists: Option<i64> = conn
+            .query_row("SELECT 1 FROM projects WHERE id = ?1", [id.0], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(unavailable)?;
+        if exists.is_none() {
+            return Err(Error::NotFound);
+        }
+        if sent {
+            conn.execute(
+                "INSERT INTO profiles(project_id, data, first_send) VALUES (?1, ?2, 1) \
+                 ON CONFLICT(project_id) DO UPDATE SET data = excluded.data, first_send = 1",
+                params![id.0, data],
+            )
+            .map_err(unavailable)?;
+        } else {
+            conn.execute(
+                "INSERT INTO profiles(project_id, data) VALUES (?1, ?2) \
+                 ON CONFLICT(project_id) DO UPDATE SET data = excluded.data",
+                params![id.0, data],
+            )
+            .map_err(unavailable)?;
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]

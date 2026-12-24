@@ -54,7 +54,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
-# Só os testes leem o `tauri.conf.json`, as capabilities reais e o mock do chaveiro (`from_store`).
+# Só os testes leem o `tauri.conf.json`, as capabilities reais e o mock do chaveiro (`from_store`);
+# a feature `testing` fica fora do binário normal.
+herald-ai = { path = "../crates/herald-ai", features = ["testing"] }
 keyring-core = "=1.1.0"
 # Só para o teste de ACL (`tauri::test`): a feature `test` não puxa crate novo.
 tauri = { version = "2", features = ["test"] }
