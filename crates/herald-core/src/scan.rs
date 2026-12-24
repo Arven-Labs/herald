@@ -733,7 +733,7 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         return Ok(());
     };
     if contains_secret_content(text) {
-        ctx.ignore(path, len, Reason::SecretContent);
+        ctx.ignore(path, len, Reason::Secret);
         return Ok(());
     }
     ctx.permitted += 1;
