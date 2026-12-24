@@ -14,11 +14,11 @@ use herald_analysis::{profile_from_value, ProductProfile, ProviderConfig, Provid
 use herald_app_lib::ai::{
     clear_api_key_with, load_profile_with, prepare_send_with, preview_registered_with,
     provider_view_with, resolve_key_with, save_generated_with, save_profile_input_with,
-    save_provider_with, set_api_key_with, AiState, KeyStorage, BUSY, KEY_REJECTED,
-    NOTICE_KEY_SESSION, PREVIEW_REQUIRED, PREVIEW_STALE, PROVIDER_REQUIRED,
+    save_provider_with, set_api_key_with, AiState, KeyStorage, KEY_REJECTED, NOTICE_KEY_SESSION,
+    PREVIEW_REQUIRED, PREVIEW_STALE, PROVIDER_REQUIRED,
 };
 use herald_app_lib::projects::DataDir;
-use herald_app_lib::{ImportGuard, LimitsInput, PROJECT_NOT_FOUND, ROOT_CHANGED};
+use herald_app_lib::{ImportGuard, LimitsInput, BUSY, PROJECT_NOT_FOUND, ROOT_CHANGED};
 use herald_store::{ProjectId, Store};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -332,7 +332,8 @@ fn invalid_key_is_refused_before_opening_the_keyring() {
         "a chave de API está vazia ou tem caracteres inválidos"
     );
 
-    let sem_provedor = data_dir(&Dir::new());
+    let sem_provedor_base = Dir::new();
+    let sem_provedor = data_dir(&sem_provedor_base);
     let err = set_api_key_with(&sem_provedor, &state, "chave-valida", || {
         opened.set(opened.get() + 1);
         Err(KeyringError::Unavailable)
