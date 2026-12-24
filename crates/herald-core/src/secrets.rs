@@ -168,7 +168,6 @@ fn is_placeholder(lower: &str) -> bool {
         "placeholder",
         "dummy",
         "redacted",
-        "here",
         "fake",
         "insert",
     ];
