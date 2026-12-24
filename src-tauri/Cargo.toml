@@ -36,17 +36,25 @@ tauri-build = "2"
 
 [dependencies]
 herald-core = { path = "../crates/herald-core" }
-# Registro de projetos (fatia 3, ADR 0008): SQLite embutido (`rusqlite` `bundled`, aprovado pelo dono em 2026-12-13).
+# Registro de projetos, perfis e configurações (fatia 3, ADR 0008; fatia 4c, ADR 0010): SQLite
+# embutido (`rusqlite` `bundled`, aprovado pelo dono em 2026-12-13).
 herald-store = { path = "../crates/herald-store" }
+# Cliente do provedor e chaveiro (fatia 4b, ADR 0009); os locks de dependências externas já
+# estavam no lock da raiz, e o da casca passa a incluí-los (consequência da ADR 0009).
+herald-ai = { path = "../crates/herald-ai" }
+# Perfil do produto e pedido de análise (fatia 4c, ADR 0010): lógica de negócio fora do Tauri.
+herald-analysis = { path = "../crates/herald-analysis" }
 # Dependências novas aprovadas pelo dono em 2026-12-12 (project/SESSIONS.md, Sessão 9): tauri 2.13.0,
 # tauri-build 2.8.0, tauri-plugin-dialog 2.9.0, serde 1.0.230 e serde_json 1.0.157, sem vulnerabilidade
 # conhecida no osv.dev; o lock fixa as versões. Sem features extras: nada de `updater`, `shell`, `fs`.
 tauri = "2"
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
+# JSON do perfil editado da tela (fatia 4c); já estava em dev-dependencies.
+serde_json = "1"
 
 [dev-dependencies]
-# Só os testes leem o `tauri.conf.json` e as capabilities reais.
-serde_json = "1"
+# Só os testes leem o `tauri.conf.json`, as capabilities reais e o mock do chaveiro (`from_store`).
+keyring-core = "=1.1.0"
 # Só para o teste de ACL (`tauri::test`): a feature `test` não puxa crate novo.
 tauri = { version = "2", features = ["test"] }

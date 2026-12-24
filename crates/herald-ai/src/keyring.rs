@@ -95,8 +95,10 @@ impl Keyring {
         }
     }
 
-    #[cfg(test)]
-    fn from_store(store: Arc<CredentialStore>) -> Self {
+    /// Chaveiro sobre uma store já aberta. Existe para testes e stores customizadas; a produção
+    /// usa [`Keyring::system`], que abre o Secret Service.
+    #[must_use]
+    pub fn from_store(store: Arc<CredentialStore>) -> Self {
         Self { store }
     }
 }

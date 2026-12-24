@@ -1,9 +1,11 @@
-//! Registro de projetos do herald em SQLite (ADR 0006, fatia 3; ADR 0008).
+//! Registro de projetos, perfis e configurações do herald em SQLite (ADR 0006, ADR 0008, ADR 0010).
 //!
-//! Guarda só o caminho da raiz de cada projeto (bytes), nada de conteúdo nem de nome de arquivo (ADR 0005,
-//! T13). Não conhece o Tauri nem o `herald-core`: a casca canonicaliza o caminho antes de chamar `add` e
-//! deriva e escapa o nome de exibição depois de `list`. Nenhum tipo do `rusqlite` aparece na API, e o texto
-//! de erro do SQLite nunca sai daqui.
+//! Guarda o caminho da raiz de cada projeto (bytes), o perfil do produto validado (JSON opaco) e
+//! configurações chave-valor (como o provedor). Nada de conteúdo de arquivo do repositório, prompt
+//! nem resposta bruta da IA (T13). Não conhece o Tauri nem o `herald-core`: a casca canonicaliza o
+//! caminho antes de chamar `add`, deriva e escapa o nome de exibição depois de `list`, e valida o
+//! JSON antes de gravar. Nenhum tipo do `rusqlite` aparece na API, e o texto de erro do SQLite
+//! nunca sai daqui.
 
 #[cfg(not(unix))]
 compile_error!("herald-store só suporta Unix (permissões 0700 e 0600; ADR 0006: Linux)");
@@ -17,7 +19,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 /// Quantos projetos o registro aceita.
 pub const MAX_PROJECTS: usize = 1_000;
@@ -26,7 +28,7 @@ pub const MAX_PROJECTS: usize = 1_000;
 pub const DB_FILE: &str = "projects.db";
 
 /// Versão do esquema gravada em `PRAGMA user_version`.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 /// Quanto uma escrita espera outra conexão soltar o banco antes de desistir.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
@@ -191,7 +193,8 @@ impl Store {
     }
 
     /// Dentro da transação: rele a versão (outro processo pode ter criado o esquema entre a leitura
-    /// e o `BEGIN`) e recusa um banco que já tem tabelas e não é nosso.
+    /// e o `BEGIN`) e recusa um banco que já tem tabelas e não é nosso. Um banco v1 (só `projects`)
+    /// ganha `profiles` e `settings` sem tocar nos projetos.
     fn create_schema(conn: &Connection) -> Result<(), Error> {
         let version = user_version(conn).map_err(|e| header_error(&e))?;
         if version > SCHEMA_VERSION {
@@ -199,6 +202,24 @@ impl Store {
         }
         if version == SCHEMA_VERSION {
             return Ok(());
+        }
+        if version == 1 {
+            conn.execute_batch(&format!(
+                "CREATE TABLE profiles(\
+                     project_id INTEGER PRIMARY KEY, \
+                     data BLOB NOT NULL\
+                 ); \
+                 CREATE TABLE settings(\
+                     key TEXT PRIMARY KEY, \
+                     value BLOB NOT NULL\
+                 ); \
+                 PRAGMA user_version = {SCHEMA_VERSION};"
+            ))
+            .map_err(unavailable)?;
+            return Ok(());
+        }
+        if version != 0 {
+            return Err(Error::NotADatabase);
         }
         let foreign_tables: i64 = conn
             .query_row(
@@ -215,6 +236,14 @@ impl Store {
             "CREATE TABLE projects(\
                  id INTEGER PRIMARY KEY AUTOINCREMENT, \
                  root BLOB NOT NULL UNIQUE\
+             ); \
+             CREATE TABLE profiles(\
+                 project_id INTEGER PRIMARY KEY, \
+                 data BLOB NOT NULL\
+             ); \
+             CREATE TABLE settings(\
+                 key TEXT PRIMARY KEY, \
+                 value BLOB NOT NULL\
              ); \
              PRAGMA user_version = {SCHEMA_VERSION};"
         ))
@@ -291,18 +320,90 @@ impl Store {
         .ok_or(Error::NotFound)
     }
 
-    /// Apaga só a linha do registro; nunca toca na pasta do usuário.
+    /// Apaga só a linha do registro (e o perfil do projeto, se houver) na mesma transação; nunca
+    /// toca na pasta do usuário.
     ///
     /// # Errors
     /// `NotFound` ou `Unavailable`.
     pub fn remove(&self, id: ProjectId) -> Result<(), Error> {
-        let removed = self
-            .conn
-            .execute("DELETE FROM projects WHERE id = ?1", [id.0])
+        immediate(&self.conn, |conn| {
+            let removed = conn
+                .execute("DELETE FROM projects WHERE id = ?1", [id.0])
+                .map_err(unavailable)?;
+            if removed == 0 {
+                return Err(Error::NotFound);
+            }
+            conn.execute("DELETE FROM profiles WHERE project_id = ?1", [id.0])
+                .map_err(unavailable)?;
+            Ok(())
+        })
+    }
+
+    /// O perfil do produto gravado do projeto, se houver. O JSON já foi validado pela casca.
+    ///
+    /// # Errors
+    /// `Unavailable`.
+    pub fn profile(&self, id: ProjectId) -> Result<Option<Vec<u8>>, Error> {
+        self.conn
+            .query_row(
+                "SELECT data FROM profiles WHERE project_id = ?1",
+                [id.0],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(unavailable)
+    }
+
+    /// Grava (ou substitui) o perfil do projeto. Projeto que não existe é `NotFound`.
+    ///
+    /// # Errors
+    /// `NotFound` ou `Unavailable`.
+    pub fn save_profile(&self, id: ProjectId, data: &[u8]) -> Result<(), Error> {
+        immediate(&self.conn, |conn| {
+            let exists: Option<i64> = conn
+                .query_row("SELECT 1 FROM projects WHERE id = ?1", [id.0], |row| {
+                    row.get(0)
+                })
+                .optional()
+                .map_err(unavailable)?;
+            if exists.is_none() {
+                return Err(Error::NotFound);
+            }
+            conn.execute(
+                "INSERT INTO profiles(project_id, data) VALUES (?1, ?2) \
+                 ON CONFLICT(project_id) DO UPDATE SET data = excluded.data",
+                params![id.0, data],
+            )
             .map_err(unavailable)?;
-        if removed == 0 {
-            return Err(Error::NotFound);
-        }
+            Ok(())
+        })
+    }
+
+    /// Um valor de configuração (por exemplo, o provedor) pelo nome.
+    ///
+    /// # Errors
+    /// `Unavailable`.
+    pub fn setting(&self, key: &str) -> Result<Option<Vec<u8>>, Error> {
+        self.conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(unavailable)
+    }
+
+    /// Grava (ou substitui) um valor de configuração.
+    ///
+    /// # Errors
+    /// `Unavailable`.
+    pub fn save_setting(&self, key: &str, value: &[u8]) -> Result<(), Error> {
+        self.conn
+            .execute(
+                "INSERT INTO settings(key, value) VALUES (?1, ?2) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )
+            .map_err(unavailable)?;
         Ok(())
     }
 }

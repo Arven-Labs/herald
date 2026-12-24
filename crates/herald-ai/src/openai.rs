@@ -140,6 +140,8 @@ impl Limits {
 pub enum Error {
     /// A URL base não é `http`/`https` válida, ou tem usuário, senha, query ou fragmento.
     Endpoint,
+    /// `http://` para host que não é loopback (`localhost`, `127.0.0.0/8`, `::1`).
+    Insecure,
     /// Não foi possível preparar o cliente HTTP.
     Client,
     /// A chave de API tem caractere inválido para o cabeçalho `Authorization`.
@@ -166,6 +168,9 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Endpoint => f.write_str("o endereço do provedor não é aceito"),
+            Self::Insecure => {
+                f.write_str("o provedor remoto precisa de https; http só é aceito em localhost")
+            }
             Self::Client => f.write_str("não foi possível preparar o cliente HTTP"),
             Self::InvalidKey => f.write_str("a chave de API contém caracteres inválidos"),
             Self::Transport => f.write_str("não foi possível falar com o provedor"),
@@ -407,10 +412,28 @@ fn endpoint(base_url: &str) -> Result<reqwest::Url, Error> {
     {
         return Err(Error::Endpoint);
     }
+    // P-16 (4), decisão do dono em 2026-12-24 (fatia 4c): http só no loopback; host remoto
+    // precisa de https, porque a chave e o conteúdo do repositório iriam em claro.
+    if url.scheme() == "http" && !url.host_str().is_some_and(is_loopback_host) {
+        return Err(Error::Insecure);
+    }
     url.path_segments_mut()
         .map_err(|_| Error::Endpoint)?
         .pop_if_empty()
         .push("chat")
         .push("completions");
     Ok(url)
+}
+
+/// `localhost` ou um IP de loopback (`127.0.0.0/8`, `::1`). `host_str` de IPv6 vem entre colchetes.
+fn is_loopback_host(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let host = host
+        .strip_prefix('[')
+        .and_then(|resto| resto.strip_suffix(']'))
+        .unwrap_or(host);
+    host.parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback())
 }

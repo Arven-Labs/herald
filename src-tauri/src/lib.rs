@@ -1,7 +1,8 @@
-//! Casca Tauri do herald (ADR 0006, fatias 2a e 3b). A lógica fica em `import_with`,
-//! `import_registering` e `open_with`, sem janela: o seletor de pasta e a pasta de dados são
-//! injetados, para os testes rodarem no CI sem ambiente gráfico. `run` e os quatro comandos
-//! (`import_folder`, `list_projects`, `open_project`, `remove_project`) só ligam a janela a elas.
+//! Casca Tauri do herald (ADR 0006, fatias 2a e 3b; ADR 0010, fatia 4c). A lógica fica em
+//! `import_with`, `import_registering`, `open_with` e em `ai::*`, sem janela: o seletor de pasta, a
+//! chaveiro e a pasta de dados são injetados, para os testes rodarem no CI sem ambiente gráfico.
+//! `run` e os comandos (`import_folder`, `list_projects`, `open_project`, `remove_project` e os da
+//! análise) só ligam a janela a elas.
 //!
 //! Fronteira de confiança (ADR 0005, T8; ADR 0007): a webview exibe nomes de arquivo de um
 //! repositório não confiável. Ela **não escolhe caminho**: o seletor abre no Rust, um projeto
@@ -9,6 +10,7 @@
 //! (`deny_unknown_fields` recusa qualquer outro campo, inclusive `path`). Todo caminho que volta a
 //! ela passa pelo `escape` do núcleo.
 
+pub mod ai;
 pub mod projects;
 
 use std::os::unix::ffi::OsStrExt;
@@ -16,6 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use herald_ai::keyring::Keyring;
+use herald_analysis::{complete_profile, Preview, ProductProfile, ProviderConfig};
 use herald_core::escape::escape;
 use herald_core::limits::{Limits, LimitsError, LimitsSpec};
 use herald_core::render::render;
@@ -26,6 +30,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use herald_store::Error as StoreError;
 
+use crate::ai::{AiState, ApiKeyReply, ProviderView};
 use crate::projects::{DataDir, ProjectList, RootError};
 
 /// Texto fixo quando o seletor foi cancelado ou não abriu (a API só devolve `None` nos dois casos).
@@ -194,13 +199,21 @@ impl Drop for Held<'_> {
     }
 }
 
-fn invalid_limits_text(error: LimitsError) -> String {
+pub(crate) fn invalid_limits_text(error: LimitsError) -> String {
     // Só o nome do campo (nosso) e um motivo fixo: o valor digitado nunca volta para a tela.
     let (field, why) = match error {
         LimitsError::Zero(field) => (field, "precisa ser maior que zero"),
         LimitsError::TooLarge(field) => (field, "passa do máximo permitido"),
     };
     format!("teto inválido ({field}): {why}")
+}
+
+/// Texto fixo da raiz que não abriu como pasta (a raiz e o caminho escolhido escapados).
+pub(crate) fn unreadable_root(chosen: &Path) -> String {
+    format!(
+        "a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem acesso): {}",
+        escape(chosen.as_os_str().as_bytes())
+    )
 }
 
 /// Uma importação: trava, valida os tetos, pede a pasta, varre e devolve o texto da CLI.
@@ -256,15 +269,7 @@ fn scan_chosen(
     max_reply_bytes: usize,
     must_resolve_to_itself: bool,
 ) -> Result<(PathBuf, ImportReply), ImportReply> {
-    let unreadable = || {
-        reply(
-            Kind::RootUnreadable,
-            format!(
-                "a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem acesso): {}",
-                escape(chosen.as_os_str().as_bytes())
-            ),
-        )
-    };
+    let unreadable = || reply(Kind::RootUnreadable, unreadable_root(chosen));
     // A raiz pode ser symlink (escolha do usuário, ADR 0006); o texto mostra o destino resolvido e é
     // ele que se varre, como na CLI.
     let Ok(root) = std::fs::canonicalize(chosen) else {
@@ -414,6 +419,147 @@ async fn remove_project(
         .map_err(|_| "a remoção falhou".to_string())
 }
 
+/// O provedor configurado e o estado da chave (nunca a chave).
+#[tauri::command]
+async fn get_provider(
+    dir: tauri::State<'_, Arc<DataDir>>,
+    state: tauri::State<'_, Arc<AiState>>,
+) -> Result<Option<ProviderView>, String> {
+    let dir = Arc::clone(dir.inner());
+    let state = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        ai::provider_view_with(&dir, &state, Keyring::system)
+    })
+    .await
+    .map_err(|_| "a leitura do provedor falhou".to_string())?
+}
+
+/// Valida e grava a configuração do provedor (sem chave).
+#[tauri::command]
+async fn save_provider(
+    dir: tauri::State<'_, Arc<DataDir>>,
+    config: ProviderConfig,
+) -> Result<(), String> {
+    let dir = Arc::clone(dir.inner());
+    tauri::async_runtime::spawn_blocking(move || ai::save_provider_with(&dir, &config))
+        .await
+        .map_err(|_| "a gravação do provedor falhou".to_string())?
+}
+
+/// Guarda a chave no chaveiro; sem ele, só na memória da sessão (com aviso fixo).
+#[tauri::command]
+async fn set_api_key(
+    dir: tauri::State<'_, Arc<DataDir>>,
+    state: tauri::State<'_, Arc<AiState>>,
+    key: String,
+) -> Result<ApiKeyReply, String> {
+    let dir = Arc::clone(dir.inner());
+    let state = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        ai::set_api_key_with(&dir, &state, &key, Keyring::system)
+    })
+    .await
+    .map_err(|_| "a gravação da chave falhou".to_string())?
+}
+
+/// Apaga a chave do provedor configurado do chaveiro e da sessão.
+#[tauri::command]
+async fn clear_api_key(
+    dir: tauri::State<'_, Arc<DataDir>>,
+    state: tauri::State<'_, Arc<AiState>>,
+) -> Result<(), String> {
+    let dir = Arc::clone(dir.inner());
+    let state = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        ai::clear_api_key_with(&dir, &state, Keyring::system)
+    })
+    .await
+    .map_err(|_| "a remoção da chave falhou".to_string())?
+}
+
+/// Revarre o projeto e devolve o que sairia ao provedor (lista permitida e token), sem enviar.
+#[tauri::command]
+async fn preview_profile(
+    guard: tauri::State<'_, Arc<ImportGuard>>,
+    dir: tauri::State<'_, Arc<DataDir>>,
+    id: i64,
+    limits: LimitsInput,
+) -> Result<Preview, String> {
+    let guard = Arc::clone(guard.inner());
+    let dir = Arc::clone(dir.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        ai::preview_registered_with(&dir, &guard, id, &limits)
+    })
+    .await
+    .map_err(|_| "a prévia do perfil falhou".to_string())?
+}
+
+/// Gera o perfil do projeto pelo provedor configurado e grava; exige a prévia no primeiro envio.
+#[tauri::command]
+async fn generate_profile(
+    dir: tauri::State<'_, Arc<DataDir>>,
+    guard: tauri::State<'_, Arc<ImportGuard>>,
+    state: tauri::State<'_, Arc<AiState>>,
+    id: i64,
+    limits: LimitsInput,
+    token: Option<String>,
+) -> Result<ProductProfile, String> {
+    let dir = Arc::clone(dir.inner());
+    let dir_save = Arc::clone(&dir);
+    let guard = Arc::clone(guard.inner());
+    let state = Arc::clone(state.inner());
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
+        ai::prepare_send_with(
+            &dir,
+            &guard,
+            &state,
+            id,
+            &limits,
+            token.as_deref(),
+            Keyring::system,
+        )
+    })
+    .await
+    .map_err(|_| "a preparação do envio falhou".to_string())??;
+    let profile = complete_profile(
+        &prepared.provider,
+        &prepared.collected,
+        prepared.api_key.as_deref(),
+    )
+    .await
+    .map_err(|error| error.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        ai::save_generated_with(&dir_save, id, &profile).map(|()| profile)
+    })
+    .await
+    .map_err(|_| "a gravação do perfil falhou".to_string())?
+}
+
+/// O perfil guardado do projeto, se houver.
+#[tauri::command]
+async fn load_profile(
+    dir: tauri::State<'_, Arc<DataDir>>,
+    id: i64,
+) -> Result<Option<ProductProfile>, String> {
+    let dir = Arc::clone(dir.inner());
+    tauri::async_runtime::spawn_blocking(move || ai::load_profile_with(&dir, id))
+        .await
+        .map_err(|_| "a leitura do perfil falhou".to_string())?
+}
+
+/// Valida e grava um perfil editado vindo da tela.
+#[tauri::command]
+async fn save_profile(
+    dir: tauri::State<'_, Arc<DataDir>>,
+    id: i64,
+    profile: serde_json::Value,
+) -> Result<(), String> {
+    let dir = Arc::clone(dir.inner());
+    tauri::async_runtime::spawn_blocking(move || ai::save_profile_input_with(&dir, id, profile))
+        .await
+        .map_err(|_| "a gravação do perfil falhou".to_string())?
+}
+
 /// Liga ao `builder` o plugin de diálogo (só o lado Rust o usa: nenhuma capability o expõe à webview),
 /// a trava e os comandos. Separada de `run` para o teste de ACL montar o mesmo app com o runtime de
 /// teste do Tauri. **O estado `Arc<DataDir>` não entra aqui:** quem monta o app o gerencia entre
@@ -422,11 +568,20 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(ImportGuard::new()))
+        .manage(Arc::new(AiState::new()))
         .invoke_handler(tauri::generate_handler![
             import_folder,
             list_projects,
             open_project,
-            remove_project
+            remove_project,
+            get_provider,
+            save_provider,
+            set_api_key,
+            clear_api_key,
+            preview_profile,
+            generate_profile,
+            load_profile,
+            save_profile
         ])
 }
 

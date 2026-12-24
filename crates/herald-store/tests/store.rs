@@ -473,6 +473,132 @@ fn a_write_blocked_by_another_connection_fails_with_unavailable_instead_of_hangi
 }
 
 #[test]
+fn profiles_and_settings_survive_closing_and_reopening() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    let store = open(&dir);
+    let id = store.add(Path::new("/p/loja")).expect("add");
+    assert_eq!(store.profile(id).expect("profile"), None);
+    assert_eq!(store.setting("provider").expect("setting"), None);
+
+    store
+        .save_profile(id, br#"{"identity":"x"}"#)
+        .expect("salvar perfil");
+    store
+        .save_setting("provider", b"bytes do provedor")
+        .expect("salvar setting");
+    assert_eq!(
+        store.profile(id).expect("profile"),
+        Some(br#"{"identity":"x"}"#.to_vec())
+    );
+    assert_eq!(
+        store.setting("provider").expect("setting"),
+        Some(b"bytes do provedor".to_vec())
+    );
+    store.save_profile(id, b"novo").expect("substituir perfil");
+    store
+        .save_setting("provider", &[0, 255, 1])
+        .expect("substituir setting");
+    drop(store);
+
+    let reopened = open(&dir);
+    assert_eq!(
+        reopened.profile(id).expect("profile"),
+        Some(b"novo".to_vec())
+    );
+    assert_eq!(
+        reopened.setting("provider").expect("setting"),
+        Some(vec![0, 255, 1])
+    );
+}
+
+#[test]
+fn saving_a_profile_for_an_unknown_project_is_not_found() {
+    let tmp = Tmp::new();
+    let store = open(&tmp.data());
+    let id = store.add(Path::new("/p/loja")).expect("add");
+    assert_eq!(
+        store.save_profile(ProjectId::new(999), b"x").unwrap_err(),
+        Error::NotFound
+    );
+    assert_eq!(store.profile(ProjectId::new(999)).expect("profile"), None);
+    assert_eq!(store.save_profile(id, b"x"), Ok(()));
+}
+
+#[test]
+fn removing_a_project_deletes_its_profile_and_keeps_the_other() {
+    let tmp = Tmp::new();
+    let store = open(&tmp.data());
+    let a = store.add(Path::new("/p/a")).expect("add a");
+    let b = store.add(Path::new("/p/b")).expect("add b");
+    store.save_profile(a, b"perfil a").expect("perfil a");
+    store.save_profile(b, b"perfil b").expect("perfil b");
+
+    store.remove(a).expect("remover a");
+
+    assert_eq!(store.profile(a).expect("perfil a"), None);
+    assert_eq!(
+        store.profile(b).expect("perfil b"),
+        Some(b"perfil b".to_vec())
+    );
+    assert_eq!(
+        store.remove(ProjectId::new(999)).unwrap_err(),
+        Error::NotFound
+    );
+    assert_eq!(
+        store.profile(b).expect("perfil b"),
+        Some(b"perfil b".to_vec())
+    );
+}
+
+#[test]
+fn a_version_1_database_migrates_without_losing_projects() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    {
+        let conn = raw(&dir);
+        conn.execute_batch(
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE); \
+             INSERT INTO projects(root) VALUES (X'2f702f61'), (X'2f702f62'); \
+             PRAGMA user_version = 1;",
+        )
+        .expect("banco da versão 1");
+    }
+
+    let store = open(&dir);
+    let roots: Vec<_> = store
+        .list()
+        .expect("list")
+        .into_iter()
+        .map(|p| p.root)
+        .collect();
+    assert_eq!(roots, vec![PathBuf::from("/p/a"), PathBuf::from("/p/b")]);
+    let id = store.list().expect("list")[0].id;
+    store.save_profile(id, b"perfil migrado").expect("salvar");
+    store.save_setting("chave", b"valor").expect("setting");
+    drop(store);
+
+    let conn = raw(&dir);
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("versão");
+    assert_eq!(version, 2, "a migração tem de gravar a versão 2");
+    drop(conn);
+
+    let reopened = open(&dir);
+    assert_eq!(
+        reopened.profile(id).expect("profile"),
+        Some(b"perfil migrado".to_vec())
+    );
+    assert_eq!(
+        reopened.setting("chave").expect("setting"),
+        Some(b"valor".to_vec())
+    );
+    assert_eq!(reopened.list().expect("list").len(), 2);
+}
+
+#[test]
 fn error_texts_never_carry_sqlite_wording() {
     for error in [
         Error::Unavailable,

@@ -149,6 +149,54 @@ fn the_id_commands_pass_the_acl_and_stop_at_their_arguments() {
 }
 
 #[test]
+fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() {
+    let mut wrong = Vec::new();
+    for (cmd, body, esperado) in [
+        ("get_provider", serde_json::json!({}), None),
+        ("load_profile", serde_json::json!({ "id": 1 }), None),
+        (
+            "save_provider",
+            serde_json::json!({
+                "config": { "provider": "ollama", "base_url": "http://exemplo.test/v1", "model": "m" }
+            }),
+            Some("o provedor remoto precisa de https; http só é aceito em localhost"),
+        ),
+        (
+            "set_api_key",
+            serde_json::json!({ "key": "chave-de-teste" }),
+            Some("configure o provedor"),
+        ),
+        (
+            "clear_api_key",
+            serde_json::json!({}),
+            Some("configure o provedor"),
+        ),
+        (
+            "preview_profile",
+            serde_json::json!({ "id": 1, "limits": {} }),
+            Some("esse projeto não está no registro"),
+        ),
+        (
+            "generate_profile",
+            serde_json::json!({ "id": 1, "limits": {} }),
+            Some("esse projeto não está no registro"),
+        ),
+        (
+            "save_profile",
+            serde_json::json!({ "id": 1, "profile": {} }),
+            Some("o perfil do produto não está no formato esperado"),
+        ),
+    ] {
+        match (ask(cmd, body), esperado) {
+            (Ok(()), None) => {}
+            (Err(e), Some(texto)) if !e.contains("not allowed") && e.contains(texto) => {}
+            (other, esperado) => wrong.push(format!("{cmd}: {other:?} (esperava {esperado:?})")),
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
 fn a_command_that_reads_the_data_dir_fails_when_nobody_managed_it() {
     // Prende a ordem `build()` → `manage()` → `run()` de `run`: o `setup` do Tauri só roda dentro de
     // `run` (tauri 2.13.0, `app.rs:1533`), então o estado tem de ser posto antes. Sem ele, o comando

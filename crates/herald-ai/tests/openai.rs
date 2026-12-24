@@ -287,6 +287,48 @@ fn endpoint_refuses_bad_scheme_userinfo_query_and_fragment() {
 }
 
 #[test]
+fn endpoint_http_is_accepted_only_for_loopback_and_https_for_any_host() {
+    let aceitas = [
+        "http://localhost:11434/v1",
+        "http://LOCALHOST:11434/v1",
+        "http://127.0.0.1:11434/v1",
+        "http://127.8.9.10:11434/v1",
+        "http://[::1]:11434/v1",
+        "http://[::1]/v1",
+        "https://exemplo.test/v1",
+    ];
+    let mut erradas = Vec::new();
+    for url in aceitas {
+        if let Err(e) = Client::new(url) {
+            erradas.push(format!("{url}: recusou ({e:?})"));
+        }
+    }
+    assert!(erradas.is_empty(), "{erradas:#?}");
+
+    let recusadas = [
+        "http://exemplo.test/v1",
+        "http://localhost.evil/v1",
+        "http://127.0.0.1.evil/v1",
+        "http://10.0.0.1/v1",
+        "http://0.0.0.0/v1",
+        "http://[::ffff:127.0.0.1]/v1",
+    ];
+    let mut erradas = Vec::new();
+    for url in recusadas {
+        match Client::new(url) {
+            Err(Error::Insecure) => {
+                let texto = Error::Insecure.to_string();
+                if texto != "o provedor remoto precisa de https; http só é aceito em localhost" {
+                    erradas.push(format!("{url}: texto {texto:?}"));
+                }
+            }
+            outro => erradas.push(format!("{url}: {:?}", outro.map(|_| ()))),
+        }
+    }
+    assert!(erradas.is_empty(), "{erradas:#?}");
+}
+
+#[test]
 fn request_is_json_with_model_roles_and_optional_format() {
     let formatos = [
         (
