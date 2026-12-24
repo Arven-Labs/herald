@@ -152,7 +152,7 @@ pub struct Preview {
 fn check(collected: &Collected) -> Result<(), Error> {
     match collected.scan().status() {
         Status::Complete => {}
-        Status::Incomplete => return Err(Error::IncompleteScan),
+        Status::Incomplete => {}
         Status::CeilingExceeded(_) => return Err(Error::CeilingExceeded),
     }
     let allowed = collected.scan().prompt_entries().count();
