@@ -724,7 +724,7 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         ctx.ignore(path, shown, Reason::AboveCeiling);
         return Ok(());
     }
-    if content.contains(&0) {
+    if content.contains(&0) && content.is_empty() {
         ctx.ignore(path, len, Reason::NotText);
         return Ok(());
     }
