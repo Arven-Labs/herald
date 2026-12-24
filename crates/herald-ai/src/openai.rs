@@ -1,12 +1,12 @@
 //! Cliente de chat da API compatível com OpenAI (ADR 0009, fatia 4b).
 //!
 //! O cliente é uma função de borda: valida a URL base uma vez (só `http`/`https`, sem
-//! `usuário:senha`, query ou fragmento), monta o `POST <base>/chat/completions` com o modelo e as
-//! mensagens, e devolve o conteúdo da primeira escolha e o `usage`, quando o provedor o manda.
-//! Redirecionamento não é seguido (`3xx` vira `Error::Redirect`); o corpo é lido em pedaços e
-//! limitado a `max_response_bytes` pelo que de fato chega, não pelo `Content-Length`. Nenhum erro
-//! carrega causa interna, corpo da resposta, URL ou chave, e o `Debug` de mensagens e respostas
-//! redige o conteúdo.
+//! `usuário:senha`, query ou fragmento; `http` só em loopback, host remoto exige `https`), monta o
+//! `POST <base>/chat/completions` com o modelo e as mensagens, e devolve o conteúdo da primeira
+//! escolha e o `usage`, quando o provedor o manda. Redirecionamento não é seguido (`3xx` vira
+//! `Error::Redirect`); o corpo é lido em pedaços e limitado a `max_response_bytes` pelo que de fato
+//! chega, não pelo `Content-Length`. Nenhum erro carrega causa interna, corpo da resposta, URL ou
+//! chave, e o `Debug` de mensagens e respostas redige o conteúdo.
 
 use std::fmt;
 use std::time::Duration;
@@ -25,6 +25,9 @@ pub const CAP_TIMEOUT: Duration = Duration::from_secs(600);
 pub const CAP_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 
 const REDACTED: &str = "<redigido>";
+/// Texto fixo de [`Error::Insecure`]; o mesmo usado pela análise (`ProviderError::Insecure`).
+pub const INSECURE_ENDPOINT_TEXT: &str =
+    "o provedor remoto precisa de https; http só é aceito em localhost";
 
 /// Valores de entrada dos limites, sem validação.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,9 +171,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Endpoint => f.write_str("o endereço do provedor não é aceito"),
-            Self::Insecure => {
-                f.write_str("o provedor remoto precisa de https; http só é aceito em localhost")
-            }
+            Self::Insecure => f.write_str(INSECURE_ENDPOINT_TEXT),
             Self::Client => f.write_str("não foi possível preparar o cliente HTTP"),
             Self::InvalidKey => f.write_str("a chave de API contém caracteres inválidos"),
             Self::Transport => f.write_str("não foi possível falar com o provedor"),

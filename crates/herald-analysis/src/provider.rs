@@ -60,11 +60,9 @@ impl fmt::Display for ProviderError {
             Self::InvalidConfig => {
                 f.write_str("provedor inválido: confira o nome, o endereço e o modelo")
             }
-            Self::EmptyOrLongModel => f.write_str("o modelo precisa ter de 1 a 256 caracteres"),
+            Self::EmptyOrLongModel => f.write_str("o modelo precisa ter de 1 a 256 bytes"),
             Self::Endpoint => f.write_str("o endereço do provedor não é aceito"),
-            Self::Insecure => {
-                f.write_str("o provedor remoto precisa de https; http só é aceito em localhost")
-            }
+            Self::Insecure => f.write_str(herald_ai::openai::INSECURE_ENDPOINT_TEXT),
         }
     }
 }

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Teto de tamanho do perfil em bytes. Igual ao teto padrão da resposta do provedor (ADR 0009).
-pub const MAX_PROFILE_BYTES: usize = 1024 * 1024;
+pub const MAX_PROFILE_BYTES: usize = herald_ai::openai::DEFAULT_MAX_RESPONSE_BYTES as usize;
 
 /// De onde veio a afirmação (SPEC §5.2: nunca apresentar inferida como implementada).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

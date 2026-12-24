@@ -350,13 +350,13 @@ fn collect_registered(
     guard: &ImportGuard,
     id: i64,
     input: &LimitsInput,
-) -> Result<(PathBuf, Collected), String> {
+) -> Result<Collected, String> {
     let limits = input.to_limits().map_err(invalid_limits_text)?;
     let root = registered_root(dir, id)?;
     let held = guard.try_acquire().ok_or_else(|| BUSY.to_string())?;
     let collected = herald_core::collect(&root, &limits).map_err(|_| unreadable_root(&root))?;
     drop(held);
-    Ok((root, collected))
+    Ok(collected)
 }
 
 /// Revarre a raiz do projeto e devolve a prévia do que sairia ao provedor.
@@ -370,7 +370,7 @@ pub fn preview_registered_with(
     id: i64,
     input: &LimitsInput,
 ) -> Result<Preview, String> {
-    let (_root, collected) = collect_registered(dir, guard, id, input)?;
+    let collected = collect_registered(dir, guard, id, input)?;
     preview(&collected).map_err(|error| error.to_string())
 }
 
@@ -392,7 +392,7 @@ pub fn prepare_send_with<F>(
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
-    let (_root, collected) = collect_registered(dir, guard, id, input)?;
+    let collected = collect_registered(dir, guard, id, input)?;
     let current = preview(&collected).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
     let confirmed = store
@@ -438,6 +438,7 @@ pub fn save_generated_with(dir: &DataDir, id: i64, profile: &ProductProfile) -> 
 /// Registro indisponível ou perfil guardado fora do formato (banco editado à mão).
 pub fn load_profile_with(dir: &DataDir, id: i64) -> Result<Option<ProductProfile>, String> {
     let store = open_store(dir)?;
+    store.get(ProjectId::new(id)).map_err(store_error_text)?;
     let Some(bytes) = store
         .profile(ProjectId::new(id))
         .map_err(store_error_text)?

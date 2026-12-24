@@ -204,6 +204,36 @@ impl Store {
             return Ok(());
         }
         if version == 1 {
+            let outras: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master \
+                     WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' \
+                     AND name <> 'projects'",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(|e| header_error(&e))?;
+            let projetos: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'projects'",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(|e| header_error(&e))?;
+            if outras > 0 || projetos != 1 {
+                return Err(Error::NotADatabase);
+            }
+            let mut stmt = conn
+                .prepare("PRAGMA table_info(projects)")
+                .map_err(unavailable)?;
+            let colunas: Vec<String> = stmt
+                .query_map([], |row| row.get(1))
+                .map_err(unavailable)?
+                .collect::<Result<_, _>>()
+                .map_err(unavailable)?;
+            if colunas != ["id", "root"] {
+                return Err(Error::NotADatabase);
+            }
             conn.execute_batch(&format!(
                 "CREATE TABLE profiles(\
                      project_id INTEGER PRIMARY KEY, \

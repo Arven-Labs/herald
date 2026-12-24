@@ -16,8 +16,9 @@ use herald_analysis::{
 use herald_app_lib::ai::{
     clear_api_key_with, load_profile_with, prepare_send_with, preview_registered_with,
     provider_view_with, resolve_key_with, save_generated_with, save_profile_input_with,
-    save_provider_with, set_api_key_with, AiState, KeyStorage, KEY_REJECTED, NOTICE_KEY_SESSION,
-    PREVIEW_REQUIRED, PREVIEW_STALE, PROVIDER_REQUIRED_KEY_CLEAR, PROVIDER_REQUIRED_KEY_SET,
+    save_provider_with, set_api_key_with, AiState, KeyStorage, KEY_REJECTED, MAX_API_KEY_BYTES,
+    NOTICE_KEY_SESSION, PREVIEW_REQUIRED, PREVIEW_STALE, PROVIDER_REQUIRED_KEY_CLEAR,
+    PROVIDER_REQUIRED_KEY_SET, PROVIDER_SETTING,
 };
 use herald_app_lib::projects::DataDir;
 use herald_app_lib::{ImportGuard, LimitsInput, BUSY, PROJECT_NOT_FOUND, ROOT_CHANGED};
@@ -107,6 +108,23 @@ fn mock_store() -> Arc<keyring_core::mock::Store> {
 fn keyring_of(store: &Arc<keyring_core::mock::Store>) -> Keyring {
     let trait_store: Arc<keyring_core::CredentialStore> = store.clone();
     Keyring::from_store(trait_store)
+}
+
+fn mock_cred(
+    store: &Arc<keyring_core::mock::Store>,
+    account: &str,
+) -> Arc<keyring_core::mock::Cred> {
+    let guard = store.inner.lock().expect("trava do mock");
+    let creds = guard.borrow();
+    creds
+        .iter()
+        .find(|cred| cred.specifiers.0.as_str() == "herald" && cred.specifiers.1 == account)
+        .cloned()
+        .expect("credencial do mock")
+}
+
+fn no_access() -> keyring_core::Error {
+    keyring_core::Error::NoStorageAccess(Box::new(std::io::Error::other("detalhe")))
 }
 
 fn sample_profile() -> ProductProfile {
@@ -296,6 +314,23 @@ fn without_keyring_the_key_stays_in_session_memory_and_never_on_disk() {
             path.display()
         );
     }
+    let arquivos = all_file_bytes(base.path().join("data").as_path());
+    assert!(
+        !arquivos.is_empty(),
+        "premissa: há arquivos na pasta de dados"
+    );
+    assert!(
+        arquivos
+            .iter()
+            .any(|(_, bytes)| contains_bytes(bytes, b"modelo-teste")),
+        "premissa: a varredura enxerga o projects.db (o provedor está gravado)"
+    );
+    assert!(
+        arquivos
+            .iter()
+            .all(|(_, bytes)| !contains_bytes(bytes, sentinel.as_bytes())),
+        "a chave de sessão não pode estar em nenhum arquivo"
+    );
 
     let err = clear_api_key_with(&dir, &state, || Err(KeyringError::Locked)).unwrap_err();
     assert_eq!(
@@ -413,20 +448,14 @@ fn invalid_key_is_refused_before_opening_the_keyring() {
     let state = AiState::new();
     save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
     let opened = Cell::new(0_u32);
-    let longa = "k".repeat(4097);
+    let longa = "k".repeat(MAX_API_KEY_BYTES + 1);
     let mut erros = Vec::new();
     for key in ["", "   ", "abc\ndef", longa.as_str()] {
         match set_api_key_with(&dir, &state, key, || {
             opened.set(opened.get() + 1);
             Err(KeyringError::Unavailable)
         }) {
-            Err(e) if e == KEY_REJECTED => {
-                if e == "a chave de API está vazia ou tem caracteres inválidos" {
-                    // texto esperado
-                } else {
-                    erros.push(format!("texto: {e}"));
-                }
-            }
+            Err(e) if e == KEY_REJECTED => {}
             outro => erros.push(format!("{:?} para chave {key:?}", outro.map(|_| ()))),
         }
     }
@@ -434,8 +463,18 @@ fn invalid_key_is_refused_before_opening_the_keyring() {
     assert_eq!(opened.get(), 0, "chave inválida não abre o chaveiro");
     assert_eq!(
         KEY_REJECTED,
-        "a chave de API está vazia ou tem caracteres inválidos"
+        "a chave de API está vazia, é longa demais ou tem caracteres inválidos"
     );
+
+    let no_limite = "k".repeat(MAX_API_KEY_BYTES);
+    let reply = set_api_key_with(&dir, &state, &no_limite, || {
+        opened.set(opened.get() + 1);
+        Err(KeyringError::Unavailable)
+    })
+    .expect("4096 bytes é o limite exato aceito");
+    assert_eq!(reply.storage, KeyStorage::Session);
+    assert_eq!(opened.get(), 1, "chave no limite exata abre o chaveiro");
+    opened.set(0);
 
     let sem_provedor_base = Dir::new();
     let sem_provedor = data_dir(&sem_provedor_base);
@@ -466,6 +505,188 @@ fn invalid_key_is_refused_before_opening_the_keyring() {
         0,
         "sem provedor não abre o chaveiro ao apagar"
     );
+}
+
+#[test]
+fn keyring_error_branches_and_session_transition() {
+    let base = Dir::new();
+    let dir = data_dir(&base);
+    let state = AiState::new();
+    save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
+    let conta = account("http://127.0.0.1:9/v1");
+    let mock = mock_store();
+
+    // Sessão existente; gravar no chaveiro com sucesso tem de limpá-la.
+    set_api_key_with(&dir, &state, "chave-sessao", || {
+        Err(KeyringError::Unavailable)
+    })
+    .expect("sessão");
+    assert_eq!(
+        resolve_key_with(&conta, &state, || Err(KeyringError::Unavailable)).as_deref(),
+        Some("chave-sessao")
+    );
+    let reply = set_api_key_with(&dir, &state, "chave-chaveiro", || Ok(keyring_of(&mock)))
+        .expect("chaveiro");
+    assert_eq!(reply.storage, KeyStorage::Keyring);
+    assert_eq!(
+        resolve_key_with(&conta, &state, || Err(KeyringError::Unavailable)),
+        None,
+        "gravar no chaveiro limpa a chave de sessão"
+    );
+    assert_eq!(
+        resolve_key_with(&conta, &state, || Ok(keyring_of(&mock))).as_deref(),
+        Some("chave-chaveiro")
+    );
+
+    // Chaveiro abre, mas a gravação falha: cai para a sessão.
+    let cred = mock_cred(&mock, &conta);
+    cred.set_error(no_access());
+    let reply = set_api_key_with(&dir, &state, "chave-fallback", || Ok(keyring_of(&mock)))
+        .expect("fallback de sessão");
+    assert_eq!(reply.storage, KeyStorage::Session);
+    assert_eq!(reply.notice, Some(NOTICE_KEY_SESSION));
+    assert_eq!(
+        resolve_key_with(&conta, &state, || Ok(keyring_of(&mock))).as_deref(),
+        Some("chave-fallback")
+    );
+
+    // Clear com o chaveiro inacessível: a sessão sai, o erro é devolvido e a chave antiga do
+    // chaveiro continua lá (o usuário foi avisado).
+    let err = clear_api_key_with(&dir, &state, || Err(KeyringError::Locked)).unwrap_err();
+    assert_eq!(
+        err,
+        "o chaveiro do sistema está bloqueado ou recusou o acesso"
+    );
+    assert_eq!(
+        resolve_key_with(&conta, &state, || Ok(keyring_of(&mock))).as_deref(),
+        Some("chave-chaveiro")
+    );
+
+    // Leitura do chaveiro falhando: status none/false e nenhuma chave resolvida.
+    cred.set_error(no_access());
+    let view = provider_view_with(&dir, &state, || Ok(keyring_of(&mock)))
+        .expect("view")
+        .expect("provedor");
+    assert!(!view.has_key);
+    assert_eq!(view.key_storage, KeyStorage::None);
+    assert!(!view.keyring_available);
+    cred.set_error(no_access());
+    assert_eq!(
+        resolve_key_with(&conta, &state, || Ok(keyring_of(&mock))),
+        None
+    );
+
+    // Remoção falhando no chaveiro: clear devolve erro.
+    cred.set_error(no_access());
+    let err = clear_api_key_with(&dir, &state, || Ok(keyring_of(&mock))).unwrap_err();
+    assert_eq!(
+        err,
+        "o chaveiro do sistema está bloqueado ou recusou o acesso"
+    );
+}
+
+#[test]
+fn providers_and_origins_have_separate_key_accounts() {
+    let base = Dir::new();
+    let dir = data_dir(&base);
+    let state = AiState::new();
+    let ollama = provider("http://127.0.0.1:9/v1");
+    let openai = ProviderConfig {
+        provider: ProviderKind::Openai,
+        ..ollama.clone()
+    };
+    let conta_ollama = ollama.key_account().expect("conta ollama");
+    let conta_openai = openai.key_account().expect("conta openai");
+    assert_ne!(conta_ollama, conta_openai);
+    assert!(conta_openai.starts_with("openai@"));
+    let mock = mock_store();
+
+    save_provider_with(&dir, &ollama).expect("provedor ollama");
+    set_api_key_with(&dir, &state, "chave-ollama-sessao", || {
+        Err(KeyringError::Unavailable)
+    })
+    .expect("sessão ollama");
+    assert_eq!(
+        resolve_key_with(&conta_ollama, &state, || Err(KeyringError::Unavailable)).as_deref(),
+        Some("chave-ollama-sessao")
+    );
+
+    save_provider_with(&dir, &openai).expect("provedor openai");
+    assert_eq!(
+        resolve_key_with(&conta_openai, &state, || Err(KeyringError::Unavailable)),
+        None,
+        "chave de sessão do Ollama não vale para o OpenAI"
+    );
+    let view = provider_view_with(&dir, &state, || Err(KeyringError::Unavailable))
+        .expect("view")
+        .expect("provedor");
+    assert!(!view.has_key);
+    assert_eq!(view.key_storage, KeyStorage::None);
+
+    clear_api_key_with(&dir, &state, || Ok(keyring_of(&mock))).expect("clear openai");
+    assert_eq!(
+        resolve_key_with(&conta_ollama, &state, || Err(KeyringError::Unavailable)).as_deref(),
+        Some("chave-ollama-sessao"),
+        "limpar a conta OpenAI não apaga a sessão do Ollama"
+    );
+
+    set_api_key_with(&dir, &state, "chave-openai", || Ok(keyring_of(&mock)))
+        .expect("chaveiro openai");
+    assert_eq!(
+        resolve_key_with(&conta_openai, &state, || Ok(keyring_of(&mock))).as_deref(),
+        Some("chave-openai")
+    );
+    save_provider_with(&dir, &ollama).expect("volta ao ollama");
+    set_api_key_with(&dir, &state, "chave-ollama-chaveiro", || {
+        Ok(keyring_of(&mock))
+    })
+    .expect("chaveiro ollama");
+    assert_eq!(
+        resolve_key_with(&conta_ollama, &state, || Ok(keyring_of(&mock))).as_deref(),
+        Some("chave-ollama-chaveiro")
+    );
+
+    clear_api_key_with(&dir, &state, || Ok(keyring_of(&mock))).expect("clear ollama");
+    assert_eq!(
+        resolve_key_with(&conta_ollama, &state, || Ok(keyring_of(&mock))),
+        None
+    );
+    assert_eq!(
+        resolve_key_with(&conta_openai, &state, || Ok(keyring_of(&mock))).as_deref(),
+        Some("chave-openai"),
+        "limpar o Ollama não apaga a chave do OpenAI"
+    );
+}
+
+#[test]
+fn a_corrupted_provider_setting_is_refused_with_a_fixed_text() {
+    let base = Dir::new();
+    let dir = data_dir(&base);
+    let state = AiState::new();
+    store_of(&dir)
+        .save_setting(PROVIDER_SETTING, b"nao-e-provider-json")
+        .expect("gravar lixo no settings");
+    let opened = Cell::new(0_u32);
+
+    let err = provider_view_with(&dir, &state, || {
+        opened.set(opened.get() + 1);
+        Err(KeyringError::Unavailable)
+    })
+    .unwrap_err();
+    assert_eq!(
+        err,
+        "provedor inválido: confira o nome, o endereço e o modelo"
+    );
+    let err = set_api_key_with(&dir, &state, "chave-valida", || {
+        opened.set(opened.get() + 1);
+        Err(KeyringError::Unavailable)
+    })
+    .unwrap_err();
+    assert_eq!(
+        err,
+        "provedor inválido: confira o nome, o endereço e o modelo"
+    );
+    assert_eq!(opened.get(), 0, "config inválida não abre o chaveiro");
 }
 
 #[test]
@@ -715,7 +936,18 @@ fn without_key_the_prepared_send_has_no_key_and_writes_no_repo_content() {
         .expect("perfil salvo");
     assert_eq!(loaded, profile);
 
-    for (path, bytes) in all_file_bytes(base.path().join("data").as_path()) {
+    let arquivos = all_file_bytes(base.path().join("data").as_path());
+    assert!(
+        !arquivos.is_empty(),
+        "premissa: há arquivos na pasta de dados"
+    );
+    assert!(
+        arquivos
+            .iter()
+            .any(|(_, bytes)| contains_bytes(bytes, b"Herald")),
+        "premissa: a varredura enxerga o perfil gravado no projects.db"
+    );
+    for (path, bytes) in arquivos {
         assert!(
             !contains_bytes(&bytes, b"SEGREDO_REPO_XYZ"),
             "conteúdo do repositório foi para o disco em {}",
@@ -735,6 +967,11 @@ fn edited_profile_is_validated_replaced_and_tied_to_an_existing_project() {
     let err = save_profile_input_with(&dir, id, serde_json::json!({})).unwrap_err();
     assert_eq!(err, "o perfil do produto não está no formato esperado");
     assert_eq!(load_profile_with(&dir, id).expect("ler"), None);
+    assert_eq!(
+        load_profile_with(&dir, 999).unwrap_err(),
+        PROJECT_NOT_FOUND,
+        "projeto inexistente é erro, não 'sem perfil'"
+    );
 
     let mut grande = serde_json::to_value(sample_profile()).expect("valor do perfil");
     grande["identity"]["product_name"]["text"] = serde_json::json!("x".repeat(MAX_PROFILE_BYTES));
@@ -769,7 +1006,11 @@ fn edited_profile_is_validated_replaced_and_tied_to_an_existing_project() {
     drop(stor);
     let err = save_generated_with(&dir, 999, &profile).unwrap_err();
     assert_eq!(err, PROJECT_NOT_FOUND);
-    assert_eq!(load_profile_with(&dir, 999).expect("ler"), None);
+    assert_eq!(
+        load_profile_with(&dir, 999).unwrap_err(),
+        PROJECT_NOT_FOUND,
+        "id que não está no registro não é o mesmo que projeto sem perfil"
+    );
 }
 
 #[test]
