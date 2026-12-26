@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   clearApiKey,
   errorText,
@@ -49,6 +49,10 @@ export function useProvider() {
       setError((current) => current ?? errorText(failure));
     }
   }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
 
   // Toda operação do provedor: nada dele em paralelo, e o estado é relido no fim, com ou sem erro.
   async function operate(action: () => Promise<void>) {
