@@ -116,8 +116,15 @@ async function window_(port) {
     openPanel: () => api.click("Perfil", "//button[@aria-label='Perfil de demo']"),
     async type(label, value) {
       const id = await element(`//label[span[normalize-space()='${label}']]/input`);
-      // Ctrl+A e apagar, pelo teclado, para o React ver a mudança.
-      await wd("POST", `${root}/element/${id}/value`, { text: "\uE009a\uE000\uE003" + value });
+      // Esvazia pelo setter nativo (com o evento que o React ouve) e digita pelo teclado.
+      const input = { "element-6066-11e4-a52e-4f735466cecf": id };
+      await js(
+        "const e = arguments[0]; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ''); e.dispatchEvent(new Event('input', { bubbles: true }));",
+        [input],
+      );
+      await wd("POST", `${root}/element/${id}/value`, { text: value });
+      const typed = await js("return arguments[0].value", [input]);
+      if (typed !== value) throw new Error(`o campo ${label} ficou com ${JSON.stringify(typed)}`);
     },
     async kind(value) {
       await api.click(value, `//label[span[normalize-space()='tipo']]/select/option[@value='${value}']`);
