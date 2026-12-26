@@ -34,7 +34,7 @@ export function ProfileProposal({ section, before, after, saving, error, onAccep
             Aceitar
           </button>
           {/* Nunca desabilitado: é a saída da trava que a proposta põe no `App`. */}
-          <button type="button" onClick={onCancel} className={BUTTON}>
+          <button type="button" disabled={saving} onClick={onCancel} className={BUTTON}>
             Cancelar
           </button>
         </div>
