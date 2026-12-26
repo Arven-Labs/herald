@@ -76,9 +76,12 @@ export function ProjectProfile(props: Props) {
   // Separado de `error`, que uma operação do provedor apaga.
   const [saveError, setSaveError] = useState<string | null>(null);
   const editing = edit !== null;
+  // Uma edição que começasse durante a releitura partiria do perfil velho.
+  const [reading, setReading] = useState(false);
 
   const read = useCallback(async () => {
     const turn = ++latest.current;
+    setReading(true);
     try {
       const stored = await loadProfile(id);
       if (turn !== latest.current) return;
@@ -88,7 +91,16 @@ export function ProjectProfile(props: Props) {
       if (turn !== latest.current) return;
       setLoadError(errorText(failure));
     }
+    setReading(false);
   }, [id]);
+
+  // O perfil que acaba de ser gravado passa à frente de qualquer leitura em voo.
+  function show(stored: ProductProfile) {
+    latest.current++;
+    setReading(false);
+    setLoadError(null);
+    setProfile(stored);
+  }
 
   useEffect(() => {
     void read();
@@ -111,9 +123,7 @@ export function ProjectProfile(props: Props) {
     setSaveError(null);
     try {
       await saveProfile(id, draft, base);
-      latest.current++;
-      setLoadError(null);
-      setProfile(draft);
+      show(draft);
       setEdit(null);
     } catch (failure) {
       // Depois de "Cancelar" não há rascunho, e o aviso só aparece dentro da edição.
@@ -123,8 +133,10 @@ export function ProjectProfile(props: Props) {
     }
   }
 
+  // O perfil que estava na tela pode não ser mais o salvo: só volta o que for relido.
   function cancel() {
     setEdit(null);
+    setProfile(undefined);
     void read();
   }
 
@@ -155,9 +167,7 @@ export function ProjectProfile(props: Props) {
     setError(null);
     try {
       const next = await generateProfile(id, shown.limits, shown.token, shown.provider);
-      latest.current++;
-      setLoadError(null);
-      setProfile(next);
+      show(next);
     } catch (failure) {
       setError(errorText(failure));
       // A recusa pode ser porque o provedor salvo é outro: o painel passa a mostrá-lo.
@@ -243,7 +253,7 @@ export function ProjectProfile(props: Props) {
             <p className="mt-2 text-zinc-400">Gerar de novo substitui o perfil guardado.</p>
             <button
               type="button"
-              disabled={sending || previewing || saving}
+              disabled={sending || previewing || saving || reading}
               onClick={() => startEdit(profile)}
               className={`${BUTTON} mt-2`}
             >
