@@ -39,7 +39,7 @@ A ADR 0006 define a fatia 4 ("provedor de LLM, keyring e perfil do produto edit�
 ## Atualização da 4d-3 (Sessão 20, PR #289): regenerar uma seção, como proposta a aceitar
 - Comando novo `regenerate_section(id, section, limits, token, expected)`, no `AppManifest` e na capability `default`. `section` é o enum das seis seções do perfil. Devolve só a seção, validada com os mesmos tipos do perfil (campo extra ou faltando, texto vazio ou NUL e outra seção são recusados com texto fixo).
 - **Não grava nada e não marca `first_send`.** A tela mostra "Antes" e "Proposta"; aceitar grava pelo `save_profile`, com o perfil que estava na tela quando o envio saiu como `expected`. Cancelar descarta e relê.
-- **O token da prévia é exigido sempre** (`token: String`), mais estrito que o `generate_profile`, que o dispensa depois do 1º envio. A tela mostra a mesma prévia (arquivos e destino) e a linha que diz a seção.
+- **O token da prévia é exigido sempre** (`token: String`), mais estrito que o `generate_profile`, que o dispensa depois do 1º envio. A tela mostra a mesma prévia (arquivos e destino) e a linha que diz a seção. A prévia, a proposta e a recusa de um pedido de seção recebem o foco, para a tela rolar até elas (os botões ficam ao lado de cada seção e o resultado aparece no topo).
 - Vai ao provedor só o conteúdo permitido, o mesmo da geração completa; **o texto do perfil não é enviado** (decisão do dono). O prompt de sistema é o da geração com o exemplo trocado pelo objeto da seção, mantidas as cláusulas de dado não confiável e de `basis`.
 - **Limite conhecido:** o da webview comprometida (abaixo) vale também para este comando, e por ele o envio não deixa rastro no perfil. A defesa nativa tem de cobrir `generate_profile` e `regenerate_section`.
 

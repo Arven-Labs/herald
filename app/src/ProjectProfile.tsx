@@ -154,6 +154,13 @@ export function ProjectProfile(props: Props) {
     void read();
   }
 
+  // Num efeito, e não num `ref`: a recusa repetida sem espera (teto inválido) não tira o aviso da
+  // tela, e cada recusa é um objeto novo.
+  const errorBox = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error?.focus) errorBox.current?.focus();
+  }, [error]);
+
   // O erro de uma prévia ou de um envio não sobrevive a um clique em "Perfil" nem a uma operação
   // do provedor, que é como se resolve a causa dele.
   useEffect(() => {
@@ -249,7 +256,7 @@ export function ProjectProfile(props: Props) {
       )}
       {sending && <p role="status" className="mt-2 text-zinc-400">enviando...</p>}
       {error !== null && (
-        <p role="status" tabIndex={-1} ref={error.focus ? takeFocus : undefined} className="mt-2 text-amber-400">
+        <p role="status" tabIndex={-1} ref={errorBox} className="mt-2 text-amber-400">
           {error.text}
         </p>
       )}
