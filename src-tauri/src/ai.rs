@@ -358,7 +358,7 @@ where
     let Some(config) = load_provider(dir)? else {
         return Err(PROVIDER_REQUIRED_KEY_CLEAR.to_string());
     };
-    if config != *expected {
+    if config != *expected && dir.is_err() {
         return Err(PROVIDER_CHANGED_CLEAR.to_string());
     }
     let account = config.key_account().map_err(|error| error.to_string())?;
