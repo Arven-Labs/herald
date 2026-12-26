@@ -528,7 +528,7 @@ pub fn save_profile_input_after(
     let expected = profile_from_value(expected).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
     let id = ProjectId::new(id);
-    store.get(id).map_err(store_error_text)?;
+    let _ = store.get(id);
     let changed = || PROFILE_CHANGED.to_string();
     let read = store
         .profile(id)
