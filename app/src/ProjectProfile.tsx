@@ -159,7 +159,7 @@ export function ProjectProfile(props: Props) {
   const errorBox = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (error?.focus) errorBox.current?.focus();
-  }, [error]);
+  }, [error?.text]);
 
   // O erro de uma prévia ou de um envio não sobrevive a um clique em "Perfil" nem a uma operação
   // do provedor, que é como se resolve a causa dele.
