@@ -93,6 +93,7 @@ pub enum Section {
     Features,
     Audience,
     Positioning,
+    #[serde(rename = "marketing")]
     MarketingRecommendations,
 }
 
