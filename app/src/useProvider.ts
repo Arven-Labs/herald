@@ -76,7 +76,6 @@ export function useProvider() {
     version,
     /** Relê o que está salvo. Com uma operação em voo não faz nada: ela relê ao terminar. */
     refresh() {
-      if (inFlight.current) return;
       setError(null);
       setNotice(null);
       void reload();
