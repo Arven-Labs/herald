@@ -108,7 +108,6 @@ export function ProjectProfile(props: Props) {
     setError(null);
     try {
       const next = await generateProfile(id, shown.limits, shown.token, shown.provider);
-      latest.current++;
       setLoadError(null);
       setProfile(next);
     } catch (failure) {
