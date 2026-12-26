@@ -7,9 +7,14 @@
 //! NÃO vale** (a janela abre o servidor do Vite, e o cabeçalho só sai do protocolo `tauri://`), e o CI
 //! nunca embute o `dist`: a CSP de produção só se prova num build com `custom-protocol` (P-12).
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use herald_analysis::profile::{
+    Audience, Features, Identity, MarketingRecommendations, Positioning, ProblemAndSolution,
+};
+use herald_analysis::{Basis, ProductProfile, Statement};
 use herald_app_lib::LimitsInput;
 use serde_json::Value;
 
@@ -304,6 +309,124 @@ fn the_screen_offers_exactly_the_limits_the_command_accepts() {
         refused.is_empty(),
         "nomes que o Rust não conhece: {refused:?}"
     );
+}
+
+/// Um perfil montado como literal: campo novo no Rust quebra a compilação aqui.
+fn sample_profile() -> ProductProfile {
+    let one = || Statement {
+        text: "x".to_string(),
+        basis: Basis::Confirmed,
+    };
+    ProductProfile {
+        identity: Identity {
+            product_name: one(),
+            short_description: one(),
+            detailed_description: one(),
+            product_category: one(),
+        },
+        problem_and_solution: ProblemAndSolution {
+            main_problem: one(),
+            proposed_solution: one(),
+            main_use_cases: Vec::new(),
+        },
+        features: Features {
+            main_features: Vec::new(),
+            secondary_features: Vec::new(),
+            most_marketable_features: Vec::new(),
+        },
+        audience: Audience {
+            target_audience: one(),
+            customer_profiles: Vec::new(),
+            user_pain_points: Vec::new(),
+        },
+        positioning: Positioning {
+            differentiators: Vec::new(),
+            evidenced_advantages: Vec::new(),
+            suggested_positioning: one(),
+            marketing_angles: Vec::new(),
+        },
+        marketing_recommendations: MarketingRecommendations {
+            advertising_approaches: Vec::new(),
+            content_themes: Vec::new(),
+            features_to_promote_first: Vec::new(),
+        },
+    }
+}
+
+/// Os pares `secao.campo` que o Rust serializa.
+fn rust_profile_fields() -> BTreeSet<String> {
+    let value = serde_json::to_value(sample_profile()).expect("serializa o perfil");
+    let sections = value.as_object().expect("objeto");
+    sections
+        .iter()
+        .flat_map(|(section, fields)| {
+            let fields = fields.as_object().expect("seção é objeto");
+            fields.keys().map(move |field| format!("{section}.{field}"))
+        })
+        .collect()
+}
+
+/// As três origens como o Rust as serializa. O `match` obriga a tratar uma variante nova.
+fn rust_bases() -> BTreeSet<String> {
+    fn next(basis: Basis) -> Option<Basis> {
+        match basis {
+            Basis::Confirmed => Some(Basis::Inferred),
+            Basis::Inferred => Some(Basis::Assumption),
+            Basis::Assumption => None,
+        }
+    }
+    std::iter::successors(Some(Basis::Confirmed), |basis| next(*basis))
+        .map(|basis| {
+            let value = serde_json::to_value(basis).expect("serializa a origem");
+            value.as_str().expect("texto").to_string()
+        })
+        .collect()
+}
+
+/// As linhas do objeto `name` de `app/src/profile.ts`, da abertura até o `};`.
+fn front_object(name: &str) -> Vec<String> {
+    let ts = read("../app/src/profile.ts");
+    let opening = format!("export const {name}");
+    ts.lines()
+        .skip_while(|line| !line.starts_with(&opening))
+        .skip(1)
+        .take_while(|line| *line != "};")
+        .map(str::to_string)
+        .collect()
+}
+
+/// A chave de uma linha `<recuo>chave: ...`, só com o recuo exato pedido.
+fn key_at(line: &str, indent: usize) -> Option<&str> {
+    let rest = line.get(indent..)?;
+    if !line[..indent].trim().is_empty() || rest.starts_with(' ') {
+        return None;
+    }
+    rest.split_once(':').map(|(key, _)| key)
+}
+
+#[test]
+fn the_screen_labels_exactly_the_profile_fields_and_bases_the_command_returns() {
+    let rust = rust_profile_fields();
+    assert_eq!(rust.len(), 20, "{rust:?}");
+    let mut section = "";
+    let lines = front_object("FIELD_LABELS");
+    let mut front = BTreeSet::new();
+    for line in &lines {
+        if let Some(name) = key_at(line, 2) {
+            section = name;
+        } else if let Some(field) = key_at(line, 4) {
+            front.insert(format!("{section}.{field}"));
+        }
+    }
+    assert_eq!(front, rust);
+
+    let bases: BTreeSet<String> = front_object("BASIS_LABELS")
+        .iter()
+        .filter_map(|line| key_at(line, 2))
+        .map(str::to_string)
+        .collect();
+    assert_eq!(rust_bases().len(), 3);
+    assert_eq!(bases, rust_bases());
 }
 
 #[test]
