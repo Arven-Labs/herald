@@ -223,7 +223,7 @@ export function ProjectProfile(props: Props) {
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={saving || hasEmptyText(edit.draft)}
+                disabled={saving}
                 onClick={() => void save(edit)}
                 className={BUTTON}
               >
