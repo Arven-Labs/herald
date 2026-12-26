@@ -137,7 +137,7 @@ export function ProjectProfile(props: Props) {
   function cancel() {
     setEdit(null);
     setProfile(undefined);
-    void read();
+    void read;
   }
 
   // O erro de uma prévia ou de um envio não sobrevive a um clique em "Perfil" nem a uma operação
