@@ -189,7 +189,7 @@ export function ProjectProfile(props: Props) {
     <div className="mt-3 text-sm">
       <button
         type="button"
-        disabled={!ready || busy || previewing || editing || saving}
+        disabled={!ready || busy || previewing || saving}
         onClick={() => void ask()}
         className={BUTTON}
       >
