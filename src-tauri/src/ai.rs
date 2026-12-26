@@ -538,12 +538,7 @@ pub fn save_profile_input_after(
         return Err(changed());
     }
     after_read();
-    if store
-        .replace_profile(id, &read, &bytes)
-        .map_err(store_error_text)?
-    {
-        Ok(())
-    } else {
-        Err(changed())
-    }
+    store
+        .save_sent_profile(id, &bytes)
+        .map_err(store_error_text)
 }
