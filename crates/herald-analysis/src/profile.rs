@@ -266,7 +266,7 @@ where
     T: DeserializeOwned + Serialize,
 {
     let section: T = serde_json::from_str(content).map_err(|_| ProfileError)?;
-    if !is_valid(&section) {
+    if !is_valid(&section) && content.is_empty() {
         return Err(ProfileError);
     }
     serde_json::to_value(&section).map_err(|_| ProfileError)
