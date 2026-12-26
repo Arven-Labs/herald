@@ -14,11 +14,12 @@ use herald_analysis::{
     profile_from_value, ProductProfile, ProviderConfig, ProviderKind, MAX_PROFILE_BYTES,
 };
 use herald_app_lib::ai::{
-    clear_api_key_with, load_profile_with, prepare_send_with, preview_registered_with,
-    provider_view_with, resolve_key_with, save_generated_with, save_profile_input_with,
-    save_provider_with, set_api_key_with, AiState, KeyStorage, KEY_REJECTED, MAX_API_KEY_BYTES,
-    NOTICE_KEY_SESSION, PREVIEW_REQUIRED, PREVIEW_STALE, PROVIDER_REQUIRED_KEY_CLEAR,
-    PROVIDER_REQUIRED_KEY_SET, PROVIDER_SETTING,
+    clear_api_key_with, load_profile_with, prepare_send_with as prepare_send_confirmed,
+    preview_registered_with, provider_view_with, resolve_key_with, save_generated_with,
+    save_profile_input_with, save_provider_with, set_api_key_with as set_api_key_confirmed,
+    AiState, ApiKeyReply, Confirmed, KeyStorage, PreparedSend, KEY_REJECTED, MAX_API_KEY_BYTES,
+    NOTICE_KEY_SESSION, PREVIEW_REQUIRED, PREVIEW_STALE, PROVIDER_CHANGED,
+    PROVIDER_REQUIRED_KEY_CLEAR, PROVIDER_REQUIRED_KEY_SET, PROVIDER_SETTING,
 };
 use herald_app_lib::projects::DataDir;
 use herald_app_lib::{ImportGuard, LimitsInput, BUSY, PROJECT_NOT_FOUND, ROOT_CHANGED};
@@ -99,6 +100,168 @@ fn provider(base_url: &str) -> ProviderConfig {
 
 fn account(base_url: &str) -> String {
     provider(base_url).key_account().expect("conta do provedor")
+}
+
+/// O provedor salvo, como a tela o mostraria. Sem um legível, um qualquer: os testes que caem
+/// aqui esperam o erro que vem antes da comparação.
+fn shown(dir: &DataDir) -> ProviderConfig {
+    dir.as_ref()
+        .ok()
+        .and_then(|path| Store::open(path).ok())
+        .and_then(|store| store.setting(PROVIDER_SETTING).ok().flatten())
+        .and_then(|bytes| herald_analysis::provider_from_bytes(&bytes).ok())
+        .unwrap_or_else(|| provider("http://127.0.0.1:9/v1"))
+}
+
+/// Os testes abaixo não tratam do destino: confirmam o que está salvo.
+fn set_api_key_with<F>(
+    dir: &DataDir,
+    state: &AiState,
+    key: &str,
+    open: F,
+) -> Result<ApiKeyReply, String>
+where
+    F: FnOnce() -> Result<Keyring, KeyringError>,
+{
+    set_api_key_confirmed(dir, state, key, &shown(dir), open)
+}
+
+fn prepare_send_with<F>(
+    dir: &DataDir,
+    guard: &ImportGuard,
+    state: &AiState,
+    id: i64,
+    input: &LimitsInput,
+    token: Option<&str>,
+    open: F,
+) -> Result<PreparedSend, String>
+where
+    F: FnOnce() -> Result<Keyring, KeyringError>,
+{
+    let provider = shown(dir);
+    let confirmed = Confirmed {
+        token,
+        provider: &provider,
+    };
+    prepare_send_confirmed(dir, guard, state, id, input, confirmed, open)
+}
+
+#[test]
+fn a_send_is_refused_when_the_saved_provider_is_not_the_one_shown() {
+    let base = Dir::new();
+    let dir = data_dir(&base);
+    let project = project(&base);
+    let id = register(&dir, &project);
+    let guard = ImportGuard::new();
+    let state = AiState::new();
+    let saved = provider("http://127.0.0.1:9/v1");
+    save_provider_with(&dir, &saved).expect("provedor");
+    let preview =
+        preview_registered_with(&dir, &guard, id, &LimitsInput::default()).expect("prévia");
+    let send = |shown: &ProviderConfig| {
+        let confirmed = Confirmed {
+            token: Some(&preview.token),
+            provider: shown,
+        };
+        prepare_send_confirmed(
+            &dir,
+            &guard,
+            &state,
+            id,
+            &LimitsInput::default(),
+            confirmed,
+            || Err(KeyringError::Unavailable),
+        )
+        .map(|prepared| prepared.provider)
+    };
+    assert_eq!(send(&saved), Ok(saved.clone()), "premissa: o salvo passa");
+
+    let others = [
+        provider("http://127.0.0.1:10/v1"),
+        ProviderConfig {
+            model: "outro-modelo".to_string(),
+            ..saved.clone()
+        },
+        ProviderConfig {
+            provider: ProviderKind::Openai,
+            ..saved.clone()
+        },
+    ];
+    let accepted: Vec<&ProviderConfig> = others
+        .iter()
+        .filter(|other| send(other) != Err(PROVIDER_CHANGED.to_string()))
+        .collect();
+    assert!(accepted.is_empty(), "{accepted:#?}");
+}
+
+#[test]
+fn a_key_is_not_stored_for_a_provider_other_than_the_one_shown() {
+    let base = Dir::new();
+    let dir = data_dir(&base);
+    let state = AiState::new();
+    let saved = provider("http://127.0.0.1:9/v1");
+    let other = provider("http://127.0.0.1:10/v1");
+    save_provider_with(&dir, &saved).expect("provedor");
+    let mock = mock_store();
+
+    let refused = set_api_key_confirmed(&dir, &state, "chave-de-outro", &other, || {
+        Ok(keyring_of(&mock))
+    });
+    assert_eq!(
+        refused.map(|reply| reply.storage),
+        Err(PROVIDER_CHANGED.to_string())
+    );
+    for url in ["http://127.0.0.1:9/v1", "http://127.0.0.1:10/v1"] {
+        assert_eq!(
+            resolve_key_with(&account(url), &state, || Ok(keyring_of(&mock))),
+            None,
+            "{url}"
+        );
+    }
+
+    set_api_key_confirmed(&dir, &state, "chave-certa", &saved, || {
+        Ok(keyring_of(&mock))
+    })
+    .expect("com o provedor mostrado, guarda");
+    assert_eq!(
+        resolve_key_with(&account("http://127.0.0.1:9/v1"), &state, || Ok(
+            keyring_of(&mock)
+        ))
+        .as_deref(),
+        Some("chave-certa")
+    );
+}
+
+#[test]
+fn the_view_shows_the_host_the_client_will_contact() {
+    let base = Dir::new();
+    let dir = data_dir(&base);
+    let state = AiState::new();
+    let cases = [
+        ("https://api.exemplo.test/v1", "https://api.exemplo.test"),
+        ("http://127.0.0.1:9/v1", "http://127.0.0.1:9"),
+        // A barra invertida vale como `/`: o host é o da esquerda, não o que vem depois do `@`.
+        (
+            "https://evil.example\\@api.openai.com/v1",
+            "https://evil.example",
+        ),
+        // Primeira letra cirílica: o host real é outro, e a forma ASCII o mostra.
+        (
+            "https://\u{430}pi.openai.com/v1",
+            "https://xn--pi-6kc.openai.com",
+        ),
+    ];
+    let wrong: Vec<(&str, String)> = cases
+        .iter()
+        .filter_map(|(url, origin)| {
+            save_provider_with(&dir, &provider(url)).expect("provedor");
+            let view = provider_view_with(&dir, &state, || Err(KeyringError::Unavailable))
+                .expect("view")
+                .expect("provedor salvo");
+            (view.origin != *origin).then_some((*url, view.origin))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 fn mock_store() -> Arc<keyring_core::mock::Store> {

@@ -452,11 +452,12 @@ async fn set_api_key(
     dir: tauri::State<'_, Arc<DataDir>>,
     state: tauri::State<'_, Arc<AiState>>,
     key: String,
+    expected: ProviderConfig,
 ) -> Result<ApiKeyReply, String> {
     let dir = Arc::clone(dir.inner());
     let state = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        ai::set_api_key_with(&dir, &state, &key, Keyring::system)
+        ai::set_api_key_with(&dir, &state, &key, &expected, Keyring::system)
     })
     .await
     .map_err(|_| "a gravação da chave falhou".to_string())?
@@ -503,6 +504,7 @@ async fn generate_profile(
     id: i64,
     limits: LimitsInput,
     token: Option<String>,
+    expected: ProviderConfig,
 ) -> Result<ProductProfile, String> {
     let dir = Arc::clone(dir.inner());
     let dir_save = Arc::clone(&dir);
@@ -515,7 +517,10 @@ async fn generate_profile(
             &state,
             id,
             &limits,
-            token.as_deref(),
+            ai::Confirmed {
+                token: token.as_deref(),
+                provider: &expected,
+            },
             Keyring::system,
         )
     })

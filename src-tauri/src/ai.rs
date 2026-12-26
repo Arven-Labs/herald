@@ -56,6 +56,19 @@ pub const PREVIEW_REQUIRED: &str =
 pub const PREVIEW_STALE: &str =
     "o conteúdo permitido mudou desde a prévia: veja de novo o que vai sair antes de enviar";
 
+/// Texto fixo quando o provedor salvo não é o que a tela mostrou ao usuário.
+pub const PROVIDER_CHANGED: &str =
+    "o provedor salvo mudou: nada foi enviado nem guardado; confira o endereço e o modelo";
+
+/// O que o usuário viu e confirmou antes do envio.
+#[derive(Debug, Clone, Copy)]
+pub struct Confirmed<'a> {
+    /// Token da prévia; obrigatório enquanto o primeiro envio não foi confirmado.
+    pub token: Option<&'a str>,
+    /// O provedor que a tela mostrou como destino.
+    pub provider: &'a ProviderConfig,
+}
+
 /// Onde a chave do provedor está agora.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -81,6 +94,8 @@ pub struct ProviderView {
     pub provider: ProviderKind,
     pub base_url: String,
     pub model: String,
+    /// `esquema://host[:porta]` que o cliente vai contatar, já interpretado.
+    pub origin: String,
     pub has_key: bool,
     pub key_storage: KeyStorage,
     pub keyring_available: bool,
@@ -266,6 +281,7 @@ where
         provider: config.provider,
         base_url: config.base_url,
         model: config.model,
+        origin: String::new(),
         has_key,
         key_storage,
         keyring_available,
@@ -281,11 +297,13 @@ pub fn set_api_key_with<F>(
     dir: &DataDir,
     state: &AiState,
     key: &str,
+    expected: &ProviderConfig,
     open: F,
 ) -> Result<ApiKeyReply, String>
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
+    let _ = expected;
     if !valid_key(key) {
         return Err(KEY_REJECTED.to_string());
     }
@@ -385,12 +403,13 @@ pub fn prepare_send_with<F>(
     state: &AiState,
     id: i64,
     input: &LimitsInput,
-    token: Option<&str>,
+    confirmed_by_user: Confirmed<'_>,
     open: F,
 ) -> Result<PreparedSend, String>
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
+    let token = confirmed_by_user.token;
     let collected = collect_registered(dir, guard, id, input)?;
     let current = preview(&collected).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;

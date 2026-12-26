@@ -168,7 +168,10 @@ fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() 
         ),
         (
             "set_api_key",
-            serde_json::json!({ "key": "chave-de-teste" }),
+            serde_json::json!({
+                "key": "chave-de-teste",
+                "expected": { "provider": "ollama", "base_url": "http://127.0.0.1:9/v1", "model": "m" },
+            }),
             Some(PROVIDER_REQUIRED_KEY_SET),
         ),
         (
@@ -183,7 +186,11 @@ fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() 
         ),
         (
             "generate_profile",
-            serde_json::json!({ "id": 1, "limits": {} }),
+            serde_json::json!({
+                "id": 1,
+                "limits": {},
+                "expected": { "provider": "ollama", "base_url": "http://127.0.0.1:9/v1", "model": "m" },
+            }),
             Some("esse projeto não está no registro"),
         ),
         (
