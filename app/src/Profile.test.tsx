@@ -1,0 +1,856 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// O mock prova a TELA ("se o Rust responder X, a tela mostra Y"), não a ponte.
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+import { App } from "./App";
+
+const LOJA = { id: 1, name: "loja", root: "/home/ana/loja" };
+const SITE = { id: 2, name: "site", root: "/home/ana/site" };
+const BOTH = { projects: [LOJA, SITE], notice: null };
+
+/** O que a tela manda de volta ao Rust como o provedor que mostrou. */
+const CONFIG = { provider: "openai", base_url: "https://api.exemplo/v1", model: "gpt-x" };
+const VIEW = {
+  ...CONFIG,
+  origin: "https://api.exemplo",
+  has_key: false,
+  key_storage: "none",
+  keyring_available: true,
+};
+const OTHER = {
+  ...VIEW,
+  base_url: "https://outro.exemplo/v1",
+  model: "modelo-b",
+  origin: "https://outro.exemplo",
+};
+
+const NO_KEY = "nenhuma chave guardada para este endereço";
+const CHANGED = "o provedor salvo mudou: nada foi enviado nem guardado; confira o endereço e o modelo";
+
+/** O `<p>` cujo texto inteiro é `text`: endereço, modelo e host vão em elementos próprios. */
+const paragraph = (text: string) => (_: string, element: Element | null) =>
+  element?.tagName === "P" && element.textContent === text;
+
+const PREVIEW = {
+  files: [
+    { path: "README.md", size: 120 },
+    { path: "src/main.rs", size: 45 },
+  ],
+  token: "t1",
+};
+const SENTENCE = paragraph(
+  "Enviar o caminho e o conteúdo destes 2 arquivos para https://api.exemplo/v1 (modelo gpt-x)?",
+);
+
+const s = (text: string, basis = "confirmed") => ({ text, basis });
+
+function profileOf(name: string) {
+  return {
+    identity: {
+      product_name: s(name),
+      short_description: s("curta", "inferred"),
+      detailed_description: s("detalhada", "assumption"),
+      product_category: s("categoria"),
+    },
+    problem_and_solution: {
+      main_problem: s("problema"),
+      proposed_solution: s("solução"),
+      main_use_cases: [s("caso um"), s("caso dois", "inferred")],
+    },
+    features: {
+      main_features: [s("principal")],
+      secondary_features: [s("secundária")],
+      most_marketable_features: [s("apelo")],
+    },
+    audience: {
+      target_audience: s("alvo"),
+      customer_profiles: [s("cliente")],
+      user_pain_points: [s("dor")],
+    },
+    positioning: {
+      differentiators: [s("diferencial")],
+      evidenced_advantages: [s("vantagem")],
+      suggested_positioning: s("sugerido"),
+      marketing_angles: [s("ângulo")],
+    },
+    marketing_recommendations: {
+      advertising_approaches: [s("divulgação")],
+      content_themes: [s("tema")],
+      features_to_promote_first: [s("primeiro")],
+    },
+  };
+}
+
+type Handler = (args: any) => unknown;
+
+function route(handlers: Record<string, Handler> = {}) {
+  const defaults: Record<string, Handler> = {
+    list_projects: () => Promise.resolve(BOTH),
+    get_provider: () => Promise.resolve(VIEW),
+    load_profile: () => Promise.resolve(null),
+    preview_profile: () => Promise.resolve(PREVIEW),
+  };
+  invoke.mockImplementation((cmd: string, args: unknown) => {
+    const handler = handlers[cmd] ?? defaults[cmd];
+    if (handler) return handler(args);
+    return Promise.reject(`comando inesperado: ${cmd}`);
+  });
+}
+
+function calls(cmd: string): unknown[][] {
+  return invoke.mock.calls.filter((call) => call[0] === cmd);
+}
+
+function pending() {
+  let resolve!: (value: unknown) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Uma resposta por chamada, na ordem; a última se repete. Uma função só é chamada na sua vez. */
+function inOrder(...replies: unknown[]): Handler {
+  let next = 0;
+  return () => {
+    const reply = replies[Math.min(next++, replies.length - 1)];
+    return typeof reply === "function" ? reply() : reply;
+  };
+}
+
+/** A rejeição nasce na chamada: criada antes, o Vitest a acusa como não tratada. */
+const failing = (error: string) => () => Promise.reject(error);
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+const panel = (name = "loja") => screen.getByRole("region", { name: `Perfil de ${name}` });
+
+async function openProfile(name = "loja") {
+  await userEvent.click(await screen.findByRole("button", { name: `Perfil de ${name}` }));
+}
+
+/** Espera o provedor salvo chegar ao formulário. */
+async function loaded(address = VIEW.base_url) {
+  await waitFor(() => expect(field("endereço").value).toBe(address));
+}
+
+async function openPreview() {
+  await openProfile();
+  await loaded();
+  await userEvent.click(button("Ver o que será enviado"));
+  await screen.findByText(SENTENCE);
+}
+
+async function retype(label: string, value: string) {
+  await userEvent.clear(field(label));
+  await userEvent.type(field(label), value);
+}
+
+beforeEach(() => {
+  invoke.mockReset();
+  route();
+});
+
+describe("o provedor", () => {
+  it("abrir o app não lê o provedor nem o perfil", async () => {
+    render(<App />);
+    await screen.findByText("/home/ana/loja");
+    expect(calls("get_provider")).toEqual([]);
+    expect(calls("load_profile")).toEqual([]);
+  });
+
+  it("sem provedor: pede para configurar e não deixa pedir a prévia", async () => {
+    route({ get_provider: () => Promise.resolve(null) });
+    render(<App />);
+    await openProfile();
+    await screen.findByText("configure e salve o provedor");
+    expect(button("Ver o que será enviado")).toBeDisabled();
+    expect(button("Guardar chave")).toBeDisabled();
+    expect(button("Salvar provedor")).toBeEnabled();
+  });
+
+  it("leitura do provedor com erro: mostra o texto e deixa salvar outro", async () => {
+    const error = "provedor inválido: confira o nome, o endereço e o modelo";
+    route({
+      get_provider: () => Promise.reject(error),
+      save_provider: () => Promise.resolve(null),
+    });
+    render(<App />);
+    await openProfile();
+    await screen.findByText(error);
+    expect(button("Ver o que será enviado")).toBeDisabled();
+    expect(button("Guardar chave")).toBeDisabled();
+    await userEvent.type(field("endereço"), "https://novo.exemplo/v1");
+    await userEvent.type(field("modelo"), "m1");
+    await userEvent.click(button("Salvar provedor"));
+    expect(calls("save_provider")).toHaveLength(1);
+  });
+
+  it("chaveiro preso: o perfil guardado aparece assim mesmo", async () => {
+    route({
+      get_provider: () => pending().promise,
+      load_profile: () => Promise.resolve(profileOf("Loja da Ana")),
+    });
+    render(<App />);
+    await openProfile();
+    expect(await screen.findByText("Loja da Ana")).toBeInTheDocument();
+  });
+
+  it("salvar manda exatamente a configuração e relê o provedor", async () => {
+    const saved = { ...VIEW, provider: "ollama", base_url: "https://novo.exemplo/v1", model: "m1" };
+    route({
+      get_provider: inOrder(Promise.resolve(null), Promise.resolve(saved)),
+      save_provider: () => Promise.resolve(null),
+    });
+    render(<App />);
+    await openProfile();
+    await screen.findByText("configure e salve o provedor");
+    await userEvent.selectOptions(screen.getByLabelText("tipo"), "ollama");
+    await userEvent.type(field("endereço"), "https://novo.exemplo/v1");
+    await userEvent.type(field("modelo"), "m1");
+    await userEvent.click(button("Salvar provedor"));
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
+    expect(calls("save_provider")).toEqual([
+      ["save_provider", { config: { provider: "ollama", base_url: "https://novo.exemplo/v1", model: "m1" } }],
+    ]);
+    expect(calls("get_provider")).toHaveLength(2);
+  });
+
+  it("endereço editado sem salvar: desabilita envio e chave, e a frase continua com o salvo", async () => {
+    render(<App />);
+    await openPreview();
+    expect(button("Enviar")).toBeEnabled();
+    expect(button("Guardar chave")).toBeEnabled();
+    await retype("endereço", "https://digitado.exemplo/v1");
+    expect(button("Enviar")).toBeDisabled();
+    expect(button("Guardar chave")).toBeDisabled();
+    expect(button("Apagar chave")).toBeDisabled();
+    expect(button("Ver o que será enviado")).toBeDisabled();
+    expect(screen.getByText("salve o provedor antes de continuar")).toBeInTheDocument();
+    expect(screen.getByText(SENTENCE)).toBeInTheDocument();
+  });
+
+  it("salvar tira a prévia na hora, antes da resposta", async () => {
+    route({ save_provider: () => pending().promise });
+    render(<App />);
+    await openPreview();
+    await userEvent.click(button("Salvar provedor"));
+    expect(calls("save_provider")).toHaveLength(1);
+    expect(screen.queryByText(SENTENCE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enviar" })).not.toBeInTheDocument();
+    expect(button("Ver o que será enviado")).toBeDisabled();
+  });
+
+  it("uma leitura antiga que chega depois do salvamento é ignorada", async () => {
+    const old = pending();
+    route({
+      get_provider: inOrder(old.promise, Promise.resolve(OTHER)),
+      save_provider: () => Promise.resolve(null),
+    });
+    render(<App />);
+    await openProfile();
+    await userEvent.type(field("endereço"), OTHER.base_url);
+    await userEvent.type(field("modelo"), OTHER.model);
+    await userEvent.click(button("Salvar provedor"));
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
+    await act(async () => old.resolve(VIEW));
+    expect(field("endereço").value).toBe(OTHER.base_url);
+    await userEvent.click(button("Ver o que será enviado"));
+    expect(
+      await screen.findByText(
+        paragraph(
+          "Enviar o caminho e o conteúdo destes 2 arquivos para https://outro.exemplo/v1 (modelo modelo-b)?",
+        ),
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("um salvamento recusado mantém o que foi digitado e não libera a prévia", async () => {
+    const error = "o provedor remoto precisa de https; http só é aceito em localhost";
+    route({ save_provider: () => Promise.reject(error) });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await retype("endereço", "http://remoto.exemplo/v1");
+    await userEvent.click(button("Salvar provedor"));
+    expect(await screen.findByText(error)).toBeInTheDocument();
+    expect(field("endereço").value).toBe("http://remoto.exemplo/v1");
+    expect(button("Ver o que será enviado")).toBeDisabled();
+  });
+
+  it("depois de um erro de leitura, salvar traz a tela de volta", async () => {
+    const error = "o registro de projetos está indisponível";
+    route({
+      get_provider: inOrder(failing(error), Promise.resolve(VIEW)),
+      save_provider: () => Promise.resolve(null),
+    });
+    render(<App />);
+    await openProfile();
+    await screen.findByText(error);
+    await userEvent.type(field("endereço"), CONFIG.base_url);
+    await userEvent.type(field("modelo"), CONFIG.model);
+    await userEvent.selectOptions(screen.getByLabelText("tipo"), "openai");
+    await userEvent.click(button("Salvar provedor"));
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
+  });
+
+  it("clicar em Perfil do projeto aberto relê o provedor e o perfil", async () => {
+    const error = "o registro de projetos está indisponível";
+    route({
+      get_provider: inOrder(failing(error), Promise.resolve(VIEW)),
+      load_profile: inOrder(failing("o perfil não pôde ser lido"), Promise.resolve(profileOf("Loja da Ana"))),
+    });
+    render(<App />);
+    await openProfile();
+    await screen.findByText(error);
+    await screen.findByText("o perfil não pôde ser lido");
+    expect(screen.queryByText("Este projeto ainda não tem perfil.")).not.toBeInTheDocument();
+    await openProfile();
+    await loaded();
+    expect(await screen.findByText("Loja da Ana")).toBeInTheDocument();
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
+    expect(screen.queryByText("o perfil não pôde ser lido")).not.toBeInTheDocument();
+  });
+
+  it("fechar o painel com o salvamento em voo não esquece o salvamento", async () => {
+    const save = pending();
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER)),
+      save_provider: () => save.promise,
+      remove_project: () => Promise.resolve({ projects: [SITE], notice: null }),
+    });
+    render(<App />);
+    await openProfile("loja");
+    await loaded();
+    await retype("endereço", OTHER.base_url);
+    await retype("modelo", OTHER.model);
+    await userEvent.click(button("Salvar provedor"));
+    await userEvent.click(button("Remover loja"));
+    await openProfile("site");
+    expect(button("Ver o que será enviado")).toBeDisabled();
+    expect(button("Salvar provedor")).toBeDisabled();
+    // Com o salvamento em voo, abrir o painel não lê o provedor antigo por cima.
+    expect(calls("get_provider")).toHaveLength(1);
+    await act(async () => save.resolve(null));
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
+    expect(field("endereço").value).toBe(OTHER.base_url);
+  });
+
+  it("trocar de projeto com o salvamento em voo mostra o provedor salvo", async () => {
+    const save = pending();
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER)),
+      save_provider: () => save.promise,
+    });
+    render(<App />);
+    await openProfile("loja");
+    await loaded();
+    await retype("endereço", OTHER.base_url);
+    await retype("modelo", OTHER.model);
+    await userEvent.click(button("Salvar provedor"));
+    await openProfile("site");
+    expect(panel("site")).toBeInTheDocument();
+    expect(button("Ver o que será enviado")).toBeDisabled();
+    await act(async () => save.resolve(null));
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
+    expect(field("endereço").value).toBe(OTHER.base_url);
+  });
+});
+
+describe("a chave", () => {
+  it("guarda, limpa o campo e não a exibe", async () => {
+    route({ set_api_key: () => Promise.resolve({ storage: "keyring", notice: null }) });
+    const { container } = render(<App />);
+    await openProfile();
+    await loaded();
+    expect(field("chave de API")).toHaveAttribute("type", "password");
+    await userEvent.type(field("chave de API"), "sk-teste");
+    await userEvent.click(button("Guardar chave"));
+    expect(calls("set_api_key")).toEqual([["set_api_key", { key: "sk-teste", expected: CONFIG }]]);
+    expect(field("chave de API").value).toBe("");
+    expect(container.textContent).not.toContain("sk-teste");
+  });
+
+  it("com erro ao guardar, o campo também é limpo e o texto aparece", async () => {
+    const error = "não foi possível usar o chaveiro do sistema";
+    route({ set_api_key: () => Promise.reject(error) });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await userEvent.type(field("chave de API"), "sk-teste");
+    await userEvent.click(button("Guardar chave"));
+    expect(await screen.findByText(error)).toBeInTheDocument();
+    expect(field("chave de API").value).toBe("");
+  });
+
+  it("chave só na sessão: mostra o aviso do Rust e onde ela está", async () => {
+    const notice = "a chave não pôde ser guardada no chaveiro do sistema";
+    const session = { ...VIEW, has_key: true, key_storage: "session", keyring_available: false };
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(session)),
+      set_api_key: () => Promise.resolve({ storage: "session", notice }),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    expect(screen.getByText(NO_KEY)).toBeInTheDocument();
+    await userEvent.type(field("chave de API"), "sk-teste");
+    await userEvent.click(button("Guardar chave"));
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+    expect(await screen.findByText("chave só nesta sessão")).toBeInTheDocument();
+    expect(screen.getByText("chaveiro do sistema indisponível")).toBeInTheDocument();
+  });
+
+  it("chaveiro indisponível sem chave de sessão não afirma que não há chave", async () => {
+    route({ get_provider: () => Promise.resolve({ ...VIEW, keyring_available: false }) });
+    render(<App />);
+    await openProfile();
+    expect(await screen.findByText("chaveiro do sistema indisponível")).toBeInTheDocument();
+    expect(screen.queryByText(NO_KEY)).not.toBeInTheDocument();
+  });
+
+  it("apagar a chave com erro: mostra o texto e relê o estado", async () => {
+    const error = "o chaveiro do sistema está bloqueado ou recusou o acesso";
+    route({
+      get_provider: () => Promise.resolve({ ...VIEW, has_key: true, key_storage: "keyring" }),
+      clear_api_key: () => Promise.reject(error),
+    });
+    render(<App />);
+    await openProfile();
+    expect(await screen.findByText("chave guardada no chaveiro")).toBeInTheDocument();
+    await userEvent.click(button("Apagar chave"));
+    expect(await screen.findByText(error)).toBeInTheDocument();
+    expect(calls("clear_api_key")).toEqual([["clear_api_key", { expected: CONFIG }]]);
+    expect(calls("get_provider")).toHaveLength(2);
+  });
+
+  it("o estado da chave só aparece quando o formulário é o salvo", async () => {
+    render(<App />);
+    await openProfile();
+    await loaded();
+    expect(screen.getByText(NO_KEY)).toBeInTheDocument();
+    await retype("endereço", OTHER.base_url);
+    expect(screen.queryByText(NO_KEY)).not.toBeInTheDocument();
+    await retype("endereço", VIEW.base_url);
+    expect(screen.getByText(NO_KEY)).toBeInTheDocument();
+  });
+
+  it("o motivo da recusa fica quando a releitura também falha", async () => {
+    const refused = "o chaveiro do sistema está bloqueado ou recusou o acesso";
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), failing("o registro de projetos está indisponível")),
+      clear_api_key: () => Promise.reject(refused),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await userEvent.click(button("Apagar chave"));
+    expect(await screen.findByText(refused)).toBeInTheDocument();
+    await waitFor(() => expect(button("Salvar provedor")).toBeEnabled());
+    expect(screen.getByText(refused)).toBeInTheDocument();
+  });
+});
+
+describe("a confirmação fica presa ao provedor da prévia", () => {
+  it.each([
+    ["outro provedor salvo: a prévia some", OTHER, false],
+    ["o mesmo provedor: a prévia fica", VIEW, true],
+  ])("reler com %s", async (_, second, stays) => {
+    route({ get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(second)) });
+    render(<App />);
+    await openPreview();
+    await openProfile();
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(2));
+    await loaded(second.base_url);
+    expect(screen.queryByRole("button", { name: "Enviar" }) !== null).toBe(stays);
+  });
+
+  it("um campo editado e desfeito não esconde o provedor novo depois da recusa", async () => {
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER)),
+      generate_profile: () => Promise.reject(CHANGED),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await userEvent.type(field("modelo"), "a{Backspace}");
+    await userEvent.click(button("Ver o que será enviado"));
+    await screen.findByText(SENTENCE);
+    await userEvent.click(button("Enviar"));
+    await screen.findByText(CHANGED);
+    await loaded(OTHER.base_url);
+  });
+
+  it.each([
+    ["clicar em Perfil", () => openProfile()],
+    ["salvar o provedor", () => userEvent.click(button("Salvar provedor"))],
+  ])("o erro do envio some ao %s", async (_, act_) => {
+    route({
+      generate_profile: () => Promise.reject(CHANGED),
+      save_provider: () => Promise.resolve(null),
+    });
+    render(<App />);
+    await openPreview();
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument();
+    await act_();
+    await waitFor(() => expect(screen.queryByText(CHANGED)).not.toBeInTheDocument());
+  });
+});
+
+describe("leituras do perfil fora de ordem", () => {
+  it("a primeira leitura que responde depois da segunda é ignorada", async () => {
+    const first = pending();
+    route({ load_profile: inOrder(first.promise, Promise.resolve(profileOf("Perfil novo"))) });
+    render(<App />);
+    await openProfile();
+    await openProfile();
+    expect(await screen.findByText("Perfil novo")).toBeInTheDocument();
+    await act(async () => first.resolve(profileOf("Perfil antigo")));
+    expect(screen.queryByText("Perfil antigo")).not.toBeInTheDocument();
+    expect(screen.getByText("Perfil novo")).toBeInTheDocument();
+  });
+
+  it("uma leitura que falha depois da geração não põe erro ao lado do perfil novo", async () => {
+    const late = pending();
+    route({
+      load_profile: () => late.promise,
+      generate_profile: () => Promise.resolve(profileOf("Perfil novo")),
+    });
+    render(<App />);
+    await openPreview();
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText("Perfil novo")).toBeInTheDocument();
+    await act(async () => late.reject("o perfil não pôde ser lido"));
+    expect(screen.queryByText("o perfil não pôde ser lido")).not.toBeInTheDocument();
+  });
+});
+
+describe("a prévia e o envio", () => {
+  it("lista caminho e tamanho e pergunta com o destino salvo, sem enviar nada", async () => {
+    render(<App />);
+    await openProfile();
+    await loaded();
+    fireEvent.change(screen.getByLabelText("max_file_bytes"), { target: { value: "100" } });
+    await userEvent.click(button("Ver o que será enviado"));
+    expect(await screen.findByText(SENTENCE)).toBeInTheDocument();
+    const items = within(panel()).getAllByRole("listitem").map((item) => item.textContent);
+    expect(items).toEqual(["README.md (120 B)", "src/main.rs (45 B)"]);
+    expect(calls("preview_profile")).toEqual([["preview_profile", { id: 1, limits: { max_file_bytes: 100 } }]]);
+    expect(calls("generate_profile")).toEqual([]);
+  });
+
+  it("com um arquivo só, a frase fica no singular", async () => {
+    route({
+      preview_profile: () => Promise.resolve({ files: [PREVIEW.files[0]], token: "t1" }),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await userEvent.click(button("Ver o que será enviado"));
+    expect(
+      await screen.findByText(
+        paragraph("Enviar o caminho e o conteúdo deste arquivo para https://api.exemplo/v1 (modelo gpt-x)?"),
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("mostra o host real ao lado da pergunta, cada valor isolado em bdi", async () => {
+    const shown = {
+      ...VIEW,
+      base_url: "https://evil.exemplo\\@api.openai.com/v1",
+      origin: "https://evil.exemplo",
+    };
+    route({ get_provider: () => Promise.resolve(shown) });
+    render(<App />);
+    await openProfile();
+    await loaded(shown.base_url);
+    await userEvent.click(button("Ver o que será enviado"));
+    const host = await screen.findByText(paragraph("Destino real: https://evil.exemplo"));
+    expect(host.querySelector("bdi")?.textContent).toBe("https://evil.exemplo");
+    const isolated = [...panel().querySelectorAll("p bdi")].map((node) => node.textContent);
+    expect(isolated).toEqual([shown.base_url, shown.model, shown.origin]);
+  });
+
+  it("uma prévia pedida antes do salvamento e respondida depois não aparece", async () => {
+    const late = pending();
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER)),
+      preview_profile: () => late.promise,
+      save_provider: () => Promise.resolve(null),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await userEvent.click(button("Ver o que será enviado"));
+    await userEvent.click(button("Salvar provedor"));
+    await loaded(OTHER.base_url);
+    await act(async () => late.resolve(PREVIEW));
+    expect(screen.queryByRole("button", { name: "Enviar" })).not.toBeInTheDocument();
+  });
+
+  it("uma recusa porque o provedor mudou relê o provedor e mostra o novo", async () => {
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER)),
+      generate_profile: () => Promise.reject(CHANGED),
+    });
+    render(<App />);
+    await openPreview();
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument();
+    await loaded(OTHER.base_url);
+    expect(calls("get_provider")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Enviar" })).not.toBeInTheDocument();
+  });
+
+  it("um perfil lido depois da geração não sobrescreve o gerado", async () => {
+    const late = pending();
+    route({
+      load_profile: () => late.promise,
+      generate_profile: () => Promise.resolve(profileOf("Perfil novo")),
+    });
+    render(<App />);
+    await openPreview();
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText("Perfil novo")).toBeInTheDocument();
+    await act(async () => late.resolve(profileOf("Perfil antigo")));
+    expect(screen.getByText("Perfil novo")).toBeInTheDocument();
+    expect(screen.queryByText("Perfil antigo")).not.toBeInTheDocument();
+  });
+
+  it("teto inválido: mostra o texto e não chama o Rust", async () => {
+    render(<App />);
+    await openProfile();
+    await loaded();
+    fireEvent.change(screen.getByLabelText("max_depth"), { target: { value: "0" } });
+    await userEvent.click(button("Ver o que será enviado"));
+    expect(
+      await screen.findByText("teto inválido (max_depth): precisa ser um inteiro maior que zero"),
+    ).toBeInTheDocument();
+    expect(calls("preview_profile")).toEqual([]);
+  });
+
+  it("enviar usa o token e o teto da prévia, mesmo se o campo mudou depois", async () => {
+    route({ generate_profile: () => Promise.resolve(profileOf("Loja da Ana")) });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    fireEvent.change(screen.getByLabelText("max_file_bytes"), { target: { value: "100" } });
+    await userEvent.click(button("Ver o que será enviado"));
+    await screen.findByText(SENTENCE);
+    fireEvent.change(screen.getByLabelText("max_file_bytes"), { target: { value: "7" } });
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText("Loja da Ana")).toBeInTheDocument();
+    expect(calls("generate_profile")).toEqual([
+      ["generate_profile", { id: 1, limits: { max_file_bytes: 100 }, token: "t1", expected: CONFIG }],
+    ]);
+    expect(screen.queryByText(SENTENCE)).not.toBeInTheDocument();
+  });
+
+  it("cancelar tira a prévia sem enviar", async () => {
+    render(<App />);
+    await openPreview();
+    await userEvent.click(button("Cancelar"));
+    expect(screen.queryByText(SENTENCE)).not.toBeInTheDocument();
+    expect(calls("generate_profile")).toEqual([]);
+  });
+
+  it.each([
+    ["importando", "Escolher pasta e varrer"],
+    ["abrindo", "Abrir loja"],
+  ])("%s: prévia e envio desabilitados", async (_, start) => {
+    route({ import_folder: () => pending().promise, open_project: () => pending().promise });
+    render(<App />);
+    await openPreview();
+    expect(button("Enviar")).toBeEnabled();
+    await userEvent.click(button(start));
+    expect(button("Enviar")).toBeDisabled();
+    expect(button("Ver o que será enviado")).toBeDisabled();
+  });
+
+  it("envio recusado: mostra o texto, tira a confirmação e mantém o perfil", async () => {
+    const error = "o conteúdo permitido mudou desde a prévia: veja de novo o que vai sair antes de enviar";
+    route({
+      load_profile: () => Promise.resolve(profileOf("Perfil antigo")),
+      generate_profile: () => Promise.reject(error),
+    });
+    render(<App />);
+    await openPreview();
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText(error)).toBeInTheDocument();
+    expect(screen.queryByText(SENTENCE)).not.toBeInTheDocument();
+    expect(screen.getByText("Perfil antigo")).toBeInTheDocument();
+  });
+
+  it.each(["sucesso", "erro"])("envio em voo trava os botões e solta no %s", async (outcome) => {
+    const send = pending();
+    route({ generate_profile: () => send.promise });
+    render(<App />);
+    await openPreview();
+    await userEvent.click(button("Enviar"));
+    expect(screen.getByText("enviando...")).toBeInTheDocument();
+    for (const name of [
+      "Enviar",
+      "Cancelar",
+      "Ver o que será enviado",
+      "Salvar provedor",
+      "Guardar chave",
+      "Apagar chave",
+      "Perfil de loja",
+      "Perfil de site",
+      "Remover loja",
+    ]) {
+      expect(button(name), name).toBeDisabled();
+    }
+    expect(button("Remover site")).toBeEnabled();
+    await act(async () => {
+      if (outcome === "sucesso") send.resolve(profileOf("Loja da Ana"));
+      else send.reject("o provedor recusou a chave");
+    });
+    expect(screen.queryByText("enviando...")).not.toBeInTheDocument();
+    for (const name of ["Salvar provedor", "Perfil de site", "Remover loja", "Ver o que será enviado"]) {
+      expect(button(name), name).toBeEnabled();
+    }
+  });
+
+  it("em voo, remover outro projeto com a lista voltando vazia mantém o painel", async () => {
+    const send = pending();
+    route({
+      generate_profile: () => send.promise,
+      remove_project: () => Promise.resolve({ projects: [], notice: "registro indisponível" }),
+    });
+    render(<App />);
+    await openPreview();
+    await userEvent.click(button("Enviar"));
+    await userEvent.click(button("Remover site"));
+    await screen.findByText("registro indisponível");
+    expect(panel()).toBeInTheDocument();
+    await act(async () => send.resolve(profileOf("Loja da Ana")));
+    expect(screen.getByText("Loja da Ana")).toBeInTheDocument();
+  });
+});
+
+describe("o perfil na tela", () => {
+  it("mostra os 20 campos das 6 seções, cada afirmação com a origem", async () => {
+    route({ load_profile: () => Promise.resolve(profileOf("Loja da Ana")) });
+    render(<App />);
+    await openProfile();
+    await screen.findByText("Loja da Ana");
+    const inside = within(panel());
+    for (const heading of [
+      "Identidade",
+      "Problema e solução",
+      "Funcionalidades",
+      "Público",
+      "Posicionamento",
+      "Recomendações de marketing",
+    ]) {
+      expect(inside.getByRole("heading", { name: heading })).toBeInTheDocument();
+    }
+    const expected: [string, string, string][] = [
+      ["Nome do produto", "Loja da Ana", "confirmado"],
+      ["Descrição curta", "curta", "inferido"],
+      ["Descrição detalhada", "detalhada", "suposição"],
+      ["Categoria", "categoria", "confirmado"],
+      ["Problema principal", "problema", "confirmado"],
+      ["Solução proposta", "solução", "confirmado"],
+      ["Casos de uso", "caso dois", "inferido"],
+      ["Principais", "principal", "confirmado"],
+      ["Secundárias", "secundária", "confirmado"],
+      ["Com mais apelo comercial", "apelo", "confirmado"],
+      ["Público-alvo", "alvo", "confirmado"],
+      ["Perfis de cliente", "cliente", "confirmado"],
+      ["Dores do usuário", "dor", "confirmado"],
+      ["Diferenciais", "diferencial", "confirmado"],
+      ["Vantagens com evidência", "vantagem", "confirmado"],
+      ["Posicionamento sugerido", "sugerido", "confirmado"],
+      ["Ângulos de marketing", "ângulo", "confirmado"],
+      ["Formas de divulgação", "divulgação", "confirmado"],
+      ["Temas de conteúdo", "tema", "confirmado"],
+      ["Funcionalidades a divulgar primeiro", "primeiro", "confirmado"],
+    ];
+    expect(expected).toHaveLength(20);
+    for (const [label, text, origin] of expected) {
+      const group = inside.getByRole("group", { name: label });
+      const item = within(group).getByText(text).closest("li");
+      expect(item?.textContent, label).toBe(`${text} ${origin}`);
+    }
+    const cases = within(inside.getByRole("group", { name: "Casos de uso" })).getAllByRole("listitem");
+    expect(cases.map((item) => item.textContent)).toEqual(["caso um confirmado", "caso dois inferido"]);
+  });
+
+  it("cada campo fica na sua seção, na ordem", async () => {
+    route({ load_profile: () => Promise.resolve(profileOf("Loja da Ana")) });
+    render(<App />);
+    await openProfile();
+    await screen.findByText("Loja da Ana");
+    const outline = within(panel())
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => [
+        heading.textContent,
+        ...within(heading.parentElement as HTMLElement)
+          .getAllByRole("group")
+          .map((group) => group.querySelector("p")?.textContent),
+      ]);
+    expect(outline).toEqual([
+      ["Identidade", "Nome do produto", "Descrição curta", "Descrição detalhada", "Categoria"],
+      ["Problema e solução", "Problema principal", "Solução proposta", "Casos de uso"],
+      ["Funcionalidades", "Principais", "Secundárias", "Com mais apelo comercial"],
+      ["Público", "Público-alvo", "Perfis de cliente", "Dores do usuário"],
+      ["Posicionamento", "Diferenciais", "Vantagens com evidência", "Posicionamento sugerido", "Ângulos de marketing"],
+      ["Recomendações de marketing", "Formas de divulgação", "Temas de conteúdo", "Funcionalidades a divulgar primeiro"],
+    ]);
+  });
+
+  it("um texto com HTML aparece como texto", async () => {
+    const hostile = "<img src=x onerror=alert(1)>";
+    route({ load_profile: () => Promise.resolve(profileOf(hostile)) });
+    const { container } = render(<App />);
+    await openProfile();
+    const shown = await screen.findByText(hostile);
+    // Isolado: um controle de direção no texto não alcança o rótulo da origem.
+    expect(shown.tagName).toBe("BDI");
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("com perfil guardado avisa que gerar de novo substitui; sem perfil diz que não há", async () => {
+    route({
+      load_profile: ({ id }) => Promise.resolve(id === 1 ? profileOf("Loja da Ana") : null),
+    });
+    render(<App />);
+    await openProfile("loja");
+    expect(await screen.findByText("Gerar de novo substitui o perfil guardado.")).toBeInTheDocument();
+    await openProfile("site");
+    expect(await screen.findByText("Este projeto ainda não tem perfil.")).toBeInTheDocument();
+    expect(screen.queryByText("Loja da Ana")).not.toBeInTheDocument();
+    expect(screen.queryByText("Gerar de novo substitui o perfil guardado.")).not.toBeInTheDocument();
+  });
+
+  it("a resposta atrasada de um projeto não aparece no outro", async () => {
+    const late = pending();
+    route({ load_profile: ({ id }) => (id === 1 ? late.promise : Promise.resolve(null)) });
+    render(<App />);
+    await openProfile("loja");
+    await openProfile("site");
+    await screen.findByText("Este projeto ainda não tem perfil.");
+    await act(async () => late.resolve(profileOf("Loja da Ana")));
+    expect(screen.queryByText("Loja da Ana")).not.toBeInTheDocument();
+    expect(screen.getByText("Este projeto ainda não tem perfil.")).toBeInTheDocument();
+  });
+
+  it("remover o projeto aberto fecha o painel antes de a remoção responder", async () => {
+    route({ remove_project: () => pending().promise });
+    render(<App />);
+    await openProfile();
+    expect(panel()).toBeInTheDocument();
+    await userEvent.click(button("Remover loja"));
+    expect(screen.queryByRole("region", { name: "Perfil de loja" })).not.toBeInTheDocument();
+  });
+});

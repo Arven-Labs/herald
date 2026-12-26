@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
 use herald_ai::keyring::{self, Keyring};
+use herald_ai::openai::endpoint_origin;
 use herald_analysis::{
     preview, profile_from_bytes, profile_from_value, profile_to_bytes, provider_from_bytes,
     provider_to_bytes, Preview, ProductProfile, ProviderConfig, ProviderKind,
@@ -56,6 +57,23 @@ pub const PREVIEW_REQUIRED: &str =
 pub const PREVIEW_STALE: &str =
     "o conteúdo permitido mudou desde a prévia: veja de novo o que vai sair antes de enviar";
 
+/// Texto fixo quando o provedor salvo não é o que a tela mostrou ao usuário.
+pub const PROVIDER_CHANGED: &str =
+    "o provedor salvo mudou: nada foi enviado nem guardado; confira o endereço e o modelo";
+
+/// O que o usuário viu e confirmou antes do envio.
+#[derive(Debug, Clone, Copy)]
+pub struct Confirmed<'a> {
+    /// Token da prévia; obrigatório enquanto o primeiro envio não foi confirmado.
+    pub token: Option<&'a str>,
+    /// O provedor que a tela mostrou como destino.
+    pub provider: &'a ProviderConfig,
+}
+
+/// Texto fixo quando se pede para apagar a chave e o provedor salvo não é o mostrado.
+pub const PROVIDER_CHANGED_CLEAR: &str =
+    "o provedor salvo mudou: nada foi apagado; confira o endereço e o modelo";
+
 /// Onde a chave do provedor está agora.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -81,6 +99,8 @@ pub struct ProviderView {
     pub provider: ProviderKind,
     pub base_url: String,
     pub model: String,
+    /// `esquema://host[:porta]` que o cliente vai contatar, já interpretado.
+    pub origin: String,
     pub has_key: bool,
     pub key_storage: KeyStorage,
     pub keyring_available: bool,
@@ -261,11 +281,13 @@ where
         return Ok(None);
     };
     let account = config.key_account().map_err(|error| error.to_string())?;
+    let origin = endpoint_origin(&config.base_url).map_err(|error| error.to_string())?;
     let (has_key, key_storage, keyring_available) = key_status_with(&account, state, open);
     Ok(Some(ProviderView {
         provider: config.provider,
         base_url: config.base_url,
         model: config.model,
+        origin,
         has_key,
         key_storage,
         keyring_available,
@@ -273,14 +295,17 @@ where
 }
 
 /// Guarda a chave do provedor configurado no chaveiro; sem ele, só na memória da sessão. A conta
-/// é provedor + origem da URL base.
+/// é provedor + origem da URL base. `expected` é o provedor que a tela mostrou: outro processo
+/// pode ter trocado o salvo, e a chave não vai para um destino que o usuário não viu.
 ///
 /// # Errors
-/// Chave inválida, provedor não configurado ou falha ao ler o registro.
+/// Chave inválida, provedor não configurado, provedor diferente do mostrado ou falha ao ler o
+/// registro.
 pub fn set_api_key_with<F>(
     dir: &DataDir,
     state: &AiState,
     key: &str,
+    expected: &ProviderConfig,
     open: F,
 ) -> Result<ApiKeyReply, String>
 where
@@ -292,6 +317,9 @@ where
     let Some(config) = load_provider(dir)? else {
         return Err(PROVIDER_REQUIRED_KEY_SET.to_string());
     };
+    if config != *expected {
+        return Err(PROVIDER_CHANGED.to_string());
+    }
     let account = config.key_account().map_err(|error| error.to_string())?;
     if let Ok(keyring) = open() {
         if keyring.set(&account, key).is_ok() {
@@ -313,15 +341,26 @@ where
 /// abre ou não apaga, devolve erro (a sessão já foi limpa); sucesso só quando a remoção do
 /// chaveiro também terminou.
 ///
+/// `expected` é o provedor que a tela mostrou: se o salvo for outro, nada é apagado.
+///
 /// # Errors
-/// Provedor não configurado, registro indisponível ou erro do chaveiro ao abrir ou apagar.
-pub fn clear_api_key_with<F>(dir: &DataDir, state: &AiState, open: F) -> Result<(), String>
+/// Provedor não configurado ou diferente do mostrado, registro indisponível ou erro do chaveiro ao
+/// abrir ou apagar.
+pub fn clear_api_key_with<F>(
+    dir: &DataDir,
+    state: &AiState,
+    expected: &ProviderConfig,
+    open: F,
+) -> Result<(), String>
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
     let Some(config) = load_provider(dir)? else {
         return Err(PROVIDER_REQUIRED_KEY_CLEAR.to_string());
     };
+    if config != *expected {
+        return Err(PROVIDER_CHANGED_CLEAR.to_string());
+    }
     let account = config.key_account().map_err(|error| error.to_string())?;
     state.clear_session(&account);
     let keyring = open().map_err(|error| error.to_string())?;
@@ -374,23 +413,25 @@ pub fn preview_registered_with(
 }
 
 /// Prepara o envio: valida a raiz, coleta o conteúdo permitido, exige a prévia enquanto o primeiro
-/// envio do projeto não foi confirmado e gravado (T2), carrega o provedor e resolve a chave da
-/// conta (provedor + origem da URL base).
+/// envio do projeto não foi confirmado e gravado (T2), carrega o provedor, recusa se ele não é o
+/// que a tela mostrou e resolve a chave da conta (provedor + origem da URL base).
 ///
 /// # Errors
-/// Erros fixos de projeto, limites, varredura, prévia ausente/vencida, provedor e registro.
+/// Erros fixos de projeto, limites, varredura, prévia ausente/vencida, provedor (ausente ou
+/// diferente do mostrado) e registro.
 pub fn prepare_send_with<F>(
     dir: &DataDir,
     guard: &ImportGuard,
     state: &AiState,
     id: i64,
     input: &LimitsInput,
-    token: Option<&str>,
+    confirmed_by_user: Confirmed<'_>,
     open: F,
 ) -> Result<PreparedSend, String>
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
+    let token = confirmed_by_user.token;
     let collected = collect_registered(dir, guard, id, input)?;
     let current = preview(&collected).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
@@ -407,6 +448,10 @@ where
     let Some(provider) = provider_from_store(&store)? else {
         return Err(PROVIDER_REQUIRED.to_string());
     };
+    // A comparação é sobre a mesma leitura que o envio usa.
+    if provider != *confirmed_by_user.provider {
+        return Err(PROVIDER_CHANGED.to_string());
+    }
     let account = provider.key_account().map_err(|error| error.to_string())?;
     let api_key = resolve_key_with(&account, state, open);
     Ok(PreparedSend {

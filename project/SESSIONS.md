@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-26 — Sessão 18, fatia 4d-1: tela do perfil (PR #228)
+
+- **Sessão individual, plano aprovado pelo dono.** A tela configura provedor e chave, mostra a prévia, envia e exibe o perfil só para leitura. Não conta para o produto da vez (anchor).
+- **Escopo que mudou depois do plano, por decisão do dono (2026-12-26):** o plano era só de tela. Depois do auditor entraram no Rust: `expected` em `set_api_key`, `clear_api_key` e `generate_profile`, `origin` em `provider_view`, três textos novos ("o provedor salvo mudou: nada foi enviado nem guardado; ...", "... nada foi apagado; ...", "Destino real: <origem>") e "nenhuma chave guardada para este endereço". ADR 0010 atualizada.
+- **Revisão:** `arquiteto` no plano; `security-auditor` e `adversarial-reviewer` no diff e em dois deltas; revisão de arquitetura pela própria sessão (só leitura, nada importante). Achados principais, corrigidos: a tela confirmava o provedor lido antes e o Rust relia o salvo (auditor, médio); o estado do provedor morria com o painel; erro de leitura sem nova tentativa; endereço digitado podia parecer outro host; releitura trocava o destino dentro de uma confirmação aberta. Último delta (`ff8e2cc..dfe4e70`): nenhum crítico, alto, médio ou importante. Limites no P-17 (13 a 22).
+- **Rodadas vermelhas:** `eb64c4a` (28 de tela e 1 de Rust; as 28 pararam no mesmo botão ausente, então a prova de comportamento delas é a das mutações); `60b6fec` (3 de Rust e 8 de tela); `e38acb9` (1 de Rust e 6 de tela). Depois das rodadas mudaram, sem vermelha própria: a criação das rejeições do mock (`ff8e2cc`, o job caía por rejeição não tratada com os 72 testes verdes) e as asserções de chave de sessão em Rust (`b362656`).
+- **Mutações:** 25 PRs `mut/4d1-m01..m25` (#229 a #253, fechados), base `b362656`. **25/25 caíram no teste previsto**, sem sobrevivente. Quedas além da previsão: m22 também derrubou o caso de erro ao guardar a chave; m23 (ler o provedor na montagem) derrubou 14, o previsto entre eles.
+- **Não verificado:** a janela real (`cargo tauri dev`) com Ollama, OpenAI e chaveiro de verdade; duas janelas abertas; o efeito do `<bdi>` no WebKitGTK. Em dev o React roda efeitos duas vezes, então o chaveiro pode pedir duas vezes.
+- **Próximo:** testar a tela no PC do dono; depois 4d-2 (editar e salvar o perfil) ou a defesa nativa contra webview comprometida (P-17 (2) e (15)).
+
 ### 2026-12-24 — Sessão 17, fatia 4c: backend do perfil do produto, persistência e confirmação do 1º envio (PR #203)
 
 - **Sessão individual, plano aprovado pelo dono ("segue o plano e as recomendações", 2026-12-24).** Decisões do dono: (1) `http://` só em loopback (`localhost`, `127.0.0.0/8`, `::1`), host remoto exige `https`; (2) em disco só o perfil validado e a configuração do provedor, nunca o prompt, o texto do repositório nem a resposta bruta (T13); (3) confirmação do 1º envio por projeto com marca própria (`profiles.first_send`), separada de "existe perfil editado". Alternativas descartadas: perfil em `herald-ai`/`herald-core`/`src-tauri`; guardar prompt/resposta; exigir prévia em toda geração; hash criptográfico no token; provedor como texto livre (ADR 0010).

@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  errorText,
+  generateProfile,
+  loadProfile,
+  previewProfile,
+  type Preview,
+  type ProductProfile,
+  type ProviderConfig,
+  type ProviderView,
+} from "./api";
+import type { LimitsInput } from "./limits";
+import { ProfileView } from "./ProfileView";
+import { configOf, sameConfig } from "./useProvider";
+
+const BUTTON = "rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-50";
+
+/** A prévia mostrada, com os tetos que a fizeram e o provedor (e a versão) em que foi pedida. */
+interface Shown extends Preview {
+  limits: LimitsInput;
+  provider: ProviderConfig;
+  version: number;
+}
+
+interface Props {
+  id: number;
+  opening: number;
+  providerPending: boolean;
+  saved: ProviderView | null | undefined;
+  version: number;
+  ready: boolean;
+  busy: boolean;
+  sending: boolean;
+  readLimits: () => LimitsInput;
+  onSending: (sending: boolean) => void;
+  onSendFailed: () => void;
+}
+
+// Endereço, modelo e host vêm de quem configurou: `bdi` impede que um controle de direção neles
+// reordene o resto da frase. O host é o que o cliente vai contatar, já interpretado.
+function Destination({ files, view }: { files: number; view: ProviderView }) {
+  const what = files === 1 ? "deste arquivo" : `destes ${files} arquivos`;
+  return (
+    <>
+      <p className="mt-2 text-zinc-200">
+        Enviar o caminho e o conteúdo {what} para <bdi>{view.base_url}</bdi> (modelo <bdi>{view.model}</bdi>)?
+      </p>
+      <p className="text-zinc-400">
+        Destino real: <bdi>{view.origin}</bdi>
+      </p>
+    </>
+  );
+}
+
+// Prévia, envio e perfil de UM projeto. O texto do perfil, os caminhos e os erros entram só por JSX
+// (ADR 0005, T3).
+export function ProjectProfile(props: Props) {
+  const { id, opening, providerPending, saved, version } = props;
+  const { ready, busy, sending, readLimits, onSending, onSendFailed } = props;
+  // `undefined`: ainda não lido (ou a leitura falhou). `null`: o projeto não tem perfil.
+  const [profile, setProfile] = useState<ProductProfile | null | undefined>(undefined);
+  const [preview, setPreview] = useState<Shown | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Só vale a resposta da leitura mais nova, e nenhuma que chegue depois de uma geração.
+  const latest = useRef(0);
+
+  useEffect(() => {
+    const read = ++latest.current;
+    void (async () => {
+      try {
+        const stored = await loadProfile(id);
+        if (read !== latest.current) return;
+        setProfile(stored);
+        setLoadError(null);
+      } catch (failure) {
+        if (read !== latest.current) return;
+        setLoadError(errorText(failure));
+      }
+    })();
+  }, [id, opening]);
+
+  // O erro de uma prévia ou de um envio não sobrevive a um clique em "Perfil" nem a uma operação
+  // do provedor, que é como se resolve a causa dele.
+  useEffect(() => {
+    setError(null);
+  }, [opening, providerPending]);
+
+  async function ask() {
+    if (saved == null) return;
+    const provider = configOf(saved);
+    setPreview(null);
+    setError(null);
+    setPreviewing(true);
+    try {
+      const limits = readLimits();
+      setPreview({ ...(await previewProfile(id, limits)), limits, provider, version });
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setPreviewing(false);
+    }
+  }
+
+  async function send(shown: Shown) {
+    onSending(true);
+    setError(null);
+    try {
+      const next = await generateProfile(id, shown.limits, shown.token, shown.provider);
+      latest.current++;
+      setLoadError(null);
+      setProfile(next);
+    } catch (failure) {
+      setError(errorText(failure));
+      // A recusa pode ser porque o provedor salvo é outro: o painel passa a mostrá-lo.
+      onSendFailed();
+    } finally {
+      setPreview(null);
+      onSending(false);
+    }
+  }
+
+  // A confirmação vale só enquanto o salvo é o da hora da prévia: uma releitura que traga outro
+  // destino a tira da tela, em vez de trocar o endereço dentro da pergunta.
+  const shown =
+    preview !== null && preview.version === version && saved != null && sameConfig(preview.provider, saved)
+      ? preview
+      : null;
+
+  return (
+    <div className="mt-3 text-sm">
+      <button
+        type="button"
+        disabled={!ready || busy || previewing}
+        onClick={() => void ask()}
+        className={BUTTON}
+      >
+        Ver o que será enviado
+      </button>
+      {shown !== null && saved != null && (
+        <div className="mt-2">
+          <ul className="font-mono text-xs whitespace-pre-wrap text-zinc-400">
+            {shown.files.map((file) => (
+              <li key={file.path}>{`${file.path} (${file.size} B)`}</li>
+            ))}
+          </ul>
+          <Destination files={shown.files.length} view={saved} />
+          <div className="mt-2 flex gap-2">
+            <button type="button" disabled={!ready || busy} onClick={() => void send(shown)} className={BUTTON}>
+              Enviar
+            </button>
+            <button type="button" disabled={sending} onClick={() => setPreview(null)} className={BUTTON}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+      {sending && <p role="status" className="mt-2 text-zinc-400">enviando...</p>}
+      {error !== null && <p role="status" className="mt-2 text-amber-400">{error}</p>}
+      {loadError !== null && <p role="status" className="mt-2 text-amber-400">{loadError}</p>}
+      {profile === null && <p className="mt-2 text-zinc-500">Este projeto ainda não tem perfil.</p>}
+      {profile != null && (
+        <>
+          <p className="mt-2 text-zinc-400">Gerar de novo substitui o perfil guardado.</p>
+          <ProfileView profile={profile} />
+        </>
+      )}
+    </div>
+  );
+}

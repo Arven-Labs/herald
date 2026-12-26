@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-24 (Sessão 17: fatia 4c, backend do perfil do produto, persistência e confirmação do 1º envio; ADR 0010)
+> Última atualização: 2026-12-26 (Sessão 18: fatia 4d-1, tela do perfil, com o destino do envio conferido no Rust; PR #228, ADR 0010)
 
 ## Como usar este arquivo
 
