@@ -305,7 +305,7 @@ export function ProjectProfile(props: Props) {
       ) : (
         profile != null && (
           <>
-            {shown?.section === undefined && (
+            {(shown?.section === undefined || shown !== null) && (
               <p className="mt-2 text-zinc-400">Gerar de novo substitui o perfil guardado.</p>
             )}
             <button
