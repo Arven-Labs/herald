@@ -13,7 +13,7 @@ function Field({ label, value }: { label: string; value: Statement | Statement[]
         {label}
       </p>
       <ul>
-        {statements.map((statement, index) => (
+        {statements.slice(-1).map((statement, index) => (
           <li key={index} className="whitespace-pre-wrap">
             {/* `bdi`: um controle de direção no texto não alcança o rótulo da origem. */}
             <bdi>{statement.text}</bdi>{" "}
