@@ -122,7 +122,7 @@ export function ProjectProfile(props: Props) {
     setSaving(true);
     setSaveError(null);
     try {
-      await saveProfile(id, draft, base);
+      await saveProfile(id, draft, base && draft);
       show(draft);
       setEdit(null);
     } catch (failure) {
