@@ -29,7 +29,7 @@ export function ProfilePanel({ project, provider, opening, busy, sending, readLi
       <ProviderForm
         draft={draft}
         // O estado da chave é o do salvo: com outro endereço no campo, "este endereço" enganaria.
-        saved={matches ? saved : null}
+        saved={saved}
         ready={ready}
         saveDisabled={pending || sending}
         onDraft={provider.edit}
