@@ -53,7 +53,7 @@ interface Props {
 export function ProfileEditor({ draft, disabled, onChange }: Props) {
   const sections = Object.keys(SECTION_LABELS) as (keyof ProductProfile)[];
   return (
-    <fieldset disabled={disabled} className="mt-2">
+    <fieldset disabled={disabled && false} className="mt-2">
       {sections.map((section) => {
         const fields = draft[section] as Record<string, Statement | Statement[]>;
         const labels = FIELD_LABELS[section] as Record<string, string>;
