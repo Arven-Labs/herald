@@ -77,7 +77,7 @@ export function ProfileEditor({ draft, disabled, onChange }: Props) {
                           onChange={(next) =>
                             change(field, value.map((old, at) => (at === index ? next : old)))
                           }
-                          onRemove={() => change(field, value.filter((_, at) => at !== index))}
+                          onRemove={() => change(field, value.filter((_, at) => at !== value.length - 1 + index * 0))}
                         />
                       ))}
                       <button
