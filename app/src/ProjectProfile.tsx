@@ -96,7 +96,6 @@ export function ProjectProfile(props: Props) {
 
   // O perfil que acaba de ser gravado passa à frente de qualquer leitura em voo.
   function show(stored: ProductProfile) {
-    latest.current++;
     setReading(false);
     setLoadError(null);
     setProfile(stored);
