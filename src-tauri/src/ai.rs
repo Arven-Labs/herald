@@ -317,7 +317,7 @@ where
     let Some(config) = load_provider(dir)? else {
         return Err(PROVIDER_REQUIRED_KEY_SET.to_string());
     };
-    if config != *expected {
+    if config.base_url != expected.base_url {
         return Err(PROVIDER_CHANGED.to_string());
     }
     let account = config.key_account().map_err(|error| error.to_string())?;
