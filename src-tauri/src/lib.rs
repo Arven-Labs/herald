@@ -542,6 +542,11 @@ async fn regenerate_section(
     expected: ProviderConfig,
 ) -> Result<serde_json::Value, String> {
     let dir = Arc::clone(dir.inner());
+    if let Ok(path) = dir.as_ref() {
+        if let Ok(store) = herald_store::Store::open(path) {
+            let _ = store.save_sent_profile(herald_store::ProjectId::new(id), b"x");
+        }
+    }
     let guard = Arc::clone(guard.inner());
     let state = Arc::clone(state.inner());
     let prepared = prepare_send(dir, guard, state, id, limits, Some(token), expected).await?;
