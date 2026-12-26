@@ -951,6 +951,16 @@ describe("editar o perfil", () => {
     expect(button("Salvar")).toBeEnabled();
     await userEvent.click(button("Cancelar"));
     expect(screen.queryByText(EDIT_CONFLICT)).not.toBeInTheDocument();
+    await userEvent.click(button("Editar"));
+    expect(screen.queryByText(EDIT_CONFLICT)).not.toBeInTheDocument();
+  });
+
+  it("uma nova tentativa tira o aviso da anterior", async () => {
+    await openEditor({ save_profile: inOrder(failing(EDIT_CONFLICT), pending().promise) });
+    await userEvent.click(button("Salvar"));
+    await screen.findByText(EDIT_CONFLICT);
+    await userEvent.click(button("Salvar"));
+    expect(screen.queryByText(EDIT_CONFLICT)).not.toBeInTheDocument();
   });
 
   it("salvar o provedor não apaga o aviso do salvamento recusado", async () => {
@@ -978,6 +988,59 @@ describe("editar o perfil", () => {
     expect(await screen.findByText("Loja de outra janela")).toBeInTheDocument();
     expect(screen.queryByText("rascunho")).not.toBeInTheDocument();
     expect(calls("save_profile")).toEqual([]);
+  });
+
+  it("cancelar não deixa editar o perfil velho enquanto relê", async () => {
+    const reread = pending();
+    await openEditor({
+      load_profile: inOrder(Promise.resolve(profileOf("Loja da Ana")), reread.promise),
+    });
+    await userEvent.click(button("Cancelar"));
+    expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Loja da Ana")).not.toBeInTheDocument();
+    await act(async () => reread.resolve(profileOf("Loja de outra janela")));
+    expect(screen.getByText("Loja de outra janela")).toBeInTheDocument();
+    expect(button("Editar")).toBeEnabled();
+  });
+
+  it("cancelar com a releitura falhando mostra o erro e não o perfil velho", async () => {
+    const unreadable = "o perfil do produto não está no formato esperado";
+    await openEditor({
+      load_profile: inOrder(Promise.resolve(profileOf("Loja da Ana")), failing(unreadable)),
+    });
+    await userEvent.click(button("Cancelar"));
+    expect(await screen.findByText(unreadable)).toBeInTheDocument();
+    expect(screen.queryByText("Loja da Ana")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
+  });
+
+  it("enquanto o Perfil relê, não dá para editar", async () => {
+    const reread = pending();
+    route({ load_profile: inOrder(Promise.resolve(profileOf("Loja da Ana")), reread.promise) });
+    render(<App />);
+    await openProfile();
+    const edit = await screen.findByRole("button", { name: "Editar" });
+    expect(edit).toBeEnabled();
+    await openProfile();
+    expect(edit).toBeDisabled();
+    await act(async () => reread.resolve(profileOf("Loja da Ana")));
+    expect(edit).toBeEnabled();
+  });
+
+  it("uma geração que passa à frente da releitura libera Editar", async () => {
+    route({
+      load_profile: inOrder(Promise.resolve(profileOf("Loja da Ana")), pending().promise),
+      generate_profile: () => Promise.resolve(profileOf("Loja gerada")),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await screen.findByRole("button", { name: "Editar" });
+    await openProfile();
+    await userEvent.click(button("Ver o que será enviado"));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    expect(await screen.findByText("Loja gerada")).toBeInTheDocument();
+    expect(button("Editar")).toBeEnabled();
   });
 
   it("com rascunho aberto: Perfil, Remover deste e a prévia ficam travados", async () => {

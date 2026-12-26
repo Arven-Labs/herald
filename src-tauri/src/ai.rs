@@ -508,6 +508,21 @@ pub fn save_profile_input_with(
     value: Value,
     expected: Value,
 ) -> Result<(), String> {
+    save_profile_input_after(dir, id, value, expected, || {})
+}
+
+/// [`save_profile_input_with`] com um ponto entre a leitura e a gravação, onde o teste faz o papel
+/// de outro processo.
+///
+/// # Errors
+/// Os de [`save_profile_input_with`].
+pub fn save_profile_input_after(
+    dir: &DataDir,
+    id: i64,
+    value: Value,
+    expected: Value,
+    after_read: impl FnOnce(),
+) -> Result<(), String> {
     let profile = profile_from_value(value).map_err(|error| error.to_string())?;
     let bytes = profile_to_bytes(&profile).map_err(|error| error.to_string())?;
     let expected = profile_from_value(expected).map_err(|error| error.to_string())?;
@@ -522,6 +537,7 @@ pub fn save_profile_input_with(
     if profile_from_bytes(&read).ok() != Some(expected) {
         return Err(changed());
     }
+    after_read();
     if store
         .replace_profile(id, &read, &bytes)
         .map_err(store_error_text)?

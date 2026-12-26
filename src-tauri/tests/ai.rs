@@ -16,10 +16,10 @@ use herald_analysis::{
 use herald_app_lib::ai::{
     clear_api_key_with as clear_api_key_confirmed, load_profile_with,
     prepare_send_with as prepare_send_confirmed, preview_registered_with, provider_view_with,
-    resolve_key_with, save_generated_with, save_profile_input_with, save_provider_with,
-    set_api_key_with as set_api_key_confirmed, AiState, ApiKeyReply, Confirmed, KeyStorage,
-    PreparedSend, KEY_REJECTED, MAX_API_KEY_BYTES, NOTICE_KEY_SESSION, PREVIEW_REQUIRED,
-    PREVIEW_STALE, PROFILE_CHANGED, PROVIDER_CHANGED, PROVIDER_CHANGED_CLEAR,
+    resolve_key_with, save_generated_with, save_profile_input_after, save_profile_input_with,
+    save_provider_with, set_api_key_with as set_api_key_confirmed, AiState, ApiKeyReply, Confirmed,
+    KeyStorage, PreparedSend, KEY_REJECTED, MAX_API_KEY_BYTES, NOTICE_KEY_SESSION,
+    PREVIEW_REQUIRED, PREVIEW_STALE, PROFILE_CHANGED, PROVIDER_CHANGED, PROVIDER_CHANGED_CLEAR,
     PROVIDER_REQUIRED_KEY_CLEAR, PROVIDER_REQUIRED_KEY_SET, PROVIDER_SETTING,
 };
 use herald_app_lib::projects::DataDir;
@@ -424,6 +424,24 @@ fn an_edit_made_over_a_profile_that_changed_is_refused_and_writes_nothing() {
             .unwrap_err(),
         "o perfil do produto não está no formato esperado"
     );
+    assert_eq!(stored(&dir, id), named("outra janela"));
+}
+
+#[test]
+fn a_write_between_the_read_and_the_save_is_a_conflict() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    save_generated_with(&dir, id, &named("lido")).expect("o que a tela leu");
+
+    let err = save_profile_input_after(
+        &dir,
+        id,
+        value(&named("minha")),
+        value(&named("lido")),
+        || save_generated_with(&dir, id, &named("outra janela")).expect("no meio"),
+    )
+    .unwrap_err();
+    assert_eq!(err, PROFILE_CHANGED);
     assert_eq!(stored(&dir, id), named("outra janela"));
 }
 
@@ -1153,7 +1171,7 @@ fn first_send_needs_a_matching_preview_and_later_sends_do_not() {
 }
 
 #[test]
-fn saving_an_edited_profile_does_not_confirm_the_first_send() {
+fn an_edit_keeps_the_first_send_confirmation() {
     let base = Dir::new();
     let dir = data_dir(&base);
     let project = project(&base);
