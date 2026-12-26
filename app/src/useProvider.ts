@@ -83,7 +83,7 @@ export function useProvider() {
     },
     edit(next: ProviderConfig) {
       // Editar e desfazer não prende o formulário: a releitura volta a alcançá-lo.
-      typed.current = saved == null || !sameConfig(next, saved);
+      typed.current = true;
       setDraft(next);
     },
     save() {
