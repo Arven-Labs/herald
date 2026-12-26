@@ -22,7 +22,6 @@ export const takeFocus = (element: HTMLElement | null) => element?.focus();
 export function ProfileProposal({ section, before, after, saving, error, onAccept, onCancel }: Props) {
   return (
     <section
-      ref={takeFocus}
       tabIndex={-1}
       aria-label={`Proposta de ${SECTION_LABELS[section]}`}
       className="mt-2"
