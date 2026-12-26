@@ -265,7 +265,7 @@ export function ProjectProfile(props: Props) {
       {edit?.section !== undefined ? (
         <ProfileProposal
           section={edit.section}
-          before={edit.base}
+          before={edit.draft}
           after={edit.draft}
           saving={saving}
           error={saveError}
