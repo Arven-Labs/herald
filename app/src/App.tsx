@@ -159,7 +159,7 @@ export function App() {
                   <button
                     type="button"
                     aria-label={`Remover ${project.name}`}
-                    disabled={(sending || editing) && panelProject?.id === project.id}
+                    disabled={(sending && panelProject?.id === project.id) || editing}
                     onClick={() => void remove(project.id)}
                     className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
                   >
