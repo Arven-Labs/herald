@@ -227,7 +227,7 @@ export function ProjectProfile(props: Props) {
         Ver o que será enviado
       </button>
       {shown !== null && saved != null && (
-        <div className="mt-2" tabIndex={-1} ref={shown.section === undefined ? undefined : takeFocus}>
+        <div className="mt-2" tabIndex={-1} ref={shown.section === undefined ? undefined : undefined}>
           {shown.section !== undefined && (
             <p className="mb-2 text-zinc-200">
               {`Regenerar só a seção ${SECTION_LABELS[shown.section]}. O texto do seu perfil não é enviado.`}
