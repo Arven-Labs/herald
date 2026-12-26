@@ -61,6 +61,9 @@ pub const PREVIEW_STALE: &str =
 pub const PROVIDER_CHANGED: &str =
     "o provedor salvo mudou: nada foi enviado nem guardado; confira o endereço e o modelo";
 
+/// Texto fixo quando o perfil salvo não é o que a edição leu.
+pub const PROFILE_CHANGED: &str = "o perfil salvo mudou desde que você começou a editar: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual";
+
 /// O que o usuário viu e confirmou antes do envio.
 #[derive(Debug, Clone, Copy)]
 pub struct Confirmed<'a> {
@@ -497,7 +500,12 @@ pub fn load_profile_with(dir: &DataDir, id: i64) -> Result<Option<ProductProfile
 ///
 /// # Errors
 /// Perfil inválido, projeto inexistente ou registro indisponível.
-pub fn save_profile_input_with(dir: &DataDir, id: i64, value: Value) -> Result<(), String> {
+pub fn save_profile_input_with(
+    dir: &DataDir,
+    id: i64,
+    value: Value,
+    _expected: Value,
+) -> Result<(), String> {
     let profile = profile_from_value(value).map_err(|error| error.to_string())?;
     let bytes = profile_to_bytes(&profile).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;

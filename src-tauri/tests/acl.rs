@@ -197,7 +197,7 @@ fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() 
         ),
         (
             "save_profile",
-            serde_json::json!({ "id": 1, "profile": {} }),
+            serde_json::json!({ "id": 1, "profile": {}, "expected": {} }),
             Some("o perfil do produto não está no formato esperado"),
         ),
     ] {

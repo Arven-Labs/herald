@@ -516,19 +516,13 @@ fn profiles_and_settings_survive_closing_and_reopening() {
     assert_eq!(store.setting("provider").expect("setting"), None);
 
     store
-        .save_profile(id, br#"{"identity":"x"}"#)
-        .expect("salvar perfil");
-    assert!(
-        !store.first_send_done(id).expect("estado"),
-        "perfil editado sozinho não confirma o 1º envio"
-    );
-    store
         .save_sent_profile(id, b"perfil enviado")
         .expect("salvar perfil enviado");
     assert!(store.first_send_done(id).expect("estado"));
-    store
-        .save_profile(id, b"perfil editado depois")
-        .expect("editar depois do envio");
+    assert_eq!(
+        store.replace_profile(id, b"perfil enviado", b"perfil editado depois"),
+        Ok(true)
+    );
     assert!(
         store.first_send_done(id).expect("estado"),
         "editar o perfil não desfaz o 1º envio confirmado"
@@ -570,11 +564,53 @@ fn saving_a_profile_for_an_unknown_project_is_not_found() {
     let store = open(&tmp.data());
     let id = store.add(Path::new("/p/loja")).expect("add");
     assert_eq!(
-        store.save_profile(ProjectId::new(999), b"x").unwrap_err(),
+        store
+            .save_sent_profile(ProjectId::new(999), b"x")
+            .unwrap_err(),
         Error::NotFound
     );
     assert_eq!(store.profile(ProjectId::new(999)).expect("profile"), None);
-    assert_eq!(store.save_profile(id, b"x"), Ok(()));
+    assert_eq!(store.save_sent_profile(id, b"x"), Ok(()));
+}
+
+#[test]
+fn replacing_a_profile_needs_the_bytes_that_were_read() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    let store = open(&dir);
+    let id = store.add(Path::new("/p/loja")).expect("add");
+    let other = store.add(Path::new("/p/site")).expect("add");
+
+    assert_eq!(store.replace_profile(id, b"a", b"b"), Ok(false));
+    assert_eq!(
+        store.profile(id).expect("profile"),
+        None,
+        "trocar não cria perfil"
+    );
+
+    // Uma linha sem o 1º envio confirmado, como a que um banco antigo pode ter.
+    raw(&dir)
+        .execute(
+            "INSERT INTO profiles(project_id, data) VALUES (?1, X'61')",
+            [1],
+        )
+        .expect("linha");
+    store.save_sent_profile(other, b"a").expect("outro");
+
+    assert_eq!(store.replace_profile(id, b"a", b"b"), Ok(true));
+    assert_eq!(store.profile(id).expect("profile"), Some(b"b".to_vec()));
+    assert!(
+        !store.first_send_done(id).expect("estado"),
+        "editar não confirma o 1º envio"
+    );
+    assert_eq!(
+        store.profile(other).expect("profile"),
+        Some(b"a".to_vec()),
+        "o mesmo conteúdo em outro projeto não é trocado"
+    );
+
+    assert_eq!(store.replace_profile(id, b"a", b"c"), Ok(false));
+    assert_eq!(store.profile(id).expect("profile"), Some(b"b".to_vec()));
 }
 
 #[test]
@@ -583,8 +619,8 @@ fn removing_a_project_deletes_its_profile_and_keeps_the_other() {
     let store = open(&tmp.data());
     let a = store.add(Path::new("/p/a")).expect("add a");
     let b = store.add(Path::new("/p/b")).expect("add b");
-    store.save_profile(a, b"perfil a").expect("perfil a");
-    store.save_profile(b, b"perfil b").expect("perfil b");
+    store.save_sent_profile(a, b"perfil a").expect("perfil a");
+    store.save_sent_profile(b, b"perfil b").expect("perfil b");
 
     store.remove(a).expect("remover a");
 
@@ -627,7 +663,12 @@ fn a_version_1_database_migrates_without_losing_projects() {
         .collect();
     assert_eq!(roots, vec![PathBuf::from("/p/a"), PathBuf::from("/p/b")]);
     let id = store.list().expect("list")[0].id;
-    store.save_profile(id, b"perfil migrado").expect("salvar");
+    raw(&dir)
+        .execute(
+            "INSERT INTO profiles(project_id, data) VALUES (1, X'61')",
+            [],
+        )
+        .expect("perfil sem a marca");
     assert!(!store.first_send_done(id).expect("estado"));
     store
         .save_sent_profile(id, b"perfil enviado")

@@ -395,6 +395,19 @@ impl Store {
         save_profile_inner(&self.conn, id, data, false)
     }
 
+    /// Troca o perfil guardado por `data` se ele ainda for, byte a byte, `read`.
+    ///
+    /// # Errors
+    /// `Unavailable`.
+    pub fn replace_profile(
+        &self,
+        _id: ProjectId,
+        _read: &[u8],
+        _data: &[u8],
+    ) -> Result<bool, Error> {
+        Ok(false)
+    }
+
     /// Grava o perfil devolvido por uma geração que já passou pela confirmação do 1º envio (`T2`) e
     /// marca o projeto como confirmado. Projeto que não existe é `NotFound`.
     ///

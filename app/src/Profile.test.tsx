@@ -854,3 +854,216 @@ describe("o perfil na tela", () => {
     expect(screen.queryByRole("region", { name: "Perfil de loja" })).not.toBeInTheDocument();
   });
 });
+
+const EDIT_CONFLICT =
+  "o perfil salvo mudou desde que você começou a editar: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual";
+const EMPTY_FIELDS = "preencha ou remova os campos vazios antes de salvar";
+
+const editor = (label: string) => screen.getByLabelText(label) as HTMLTextAreaElement;
+const basis = (label: string) => screen.getByLabelText(`Selo de ${label}`) as HTMLSelectElement;
+
+async function openEditor(handlers: Record<string, Handler> = {}) {
+  route({ load_profile: () => Promise.resolve(profileOf("Loja da Ana")), ...handlers });
+  render(<App />);
+  await openProfile();
+  await loaded();
+  await userEvent.click(await screen.findByRole("button", { name: "Editar" }));
+}
+
+async function rewrite(label: string, value: string) {
+  await userEvent.clear(editor(label));
+  await userEvent.type(editor(label), value);
+}
+
+/** O perfil que foi ao Rust no último salvamento. */
+function sentProfile() {
+  return (calls("save_profile").at(-1)![1] as { profile: ReturnType<typeof profileOf> }).profile;
+}
+
+describe("editar o perfil", () => {
+  it("cada texto vira um campo, com o selo atual", async () => {
+    await openEditor();
+    expect(editor("Nome do produto").value).toBe("Loja da Ana");
+    expect(basis("Nome do produto").value).toBe("confirmed");
+    expect(editor("Casos de uso 2").value).toBe("caso dois");
+    expect(basis("Casos de uso 2").value).toBe("inferred");
+    expect(basis("Descrição detalhada").value).toBe("assumption");
+    expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remover Nome do produto" })).not.toBeInTheDocument();
+    expect(button("Remover Casos de uso 1")).toBeEnabled();
+  });
+
+  it("salvar manda o perfil novo e o que a tela leu, e mostra o que foi gravado", async () => {
+    await openEditor({ save_profile: () => Promise.resolve(null) });
+    await rewrite("Nome do produto", "Loja nova");
+    await userEvent.selectOptions(basis("Descrição curta"), "confirmed");
+    await userEvent.click(button("Salvar"));
+    const expected = profileOf("Loja da Ana");
+    const next = profileOf("Loja nova");
+    next.identity.short_description = s("curta", "confirmed");
+    expect(calls("save_profile")).toEqual([["save_profile", { id: 1, profile: next, expected }]]);
+    expect(await screen.findByText("Loja nova")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
+    expect(button("Editar")).toBeEnabled();
+  });
+
+  it("item novo nasce vazio e como suposição, e vai no salvamento", async () => {
+    await openEditor({ save_profile: () => Promise.resolve(null) });
+    await userEvent.click(button("Adicionar em Casos de uso"));
+    expect(editor("Casos de uso 3").value).toBe("");
+    expect(basis("Casos de uso 3").value).toBe("assumption");
+    await userEvent.type(editor("Casos de uso 3"), "caso três");
+    await userEvent.click(button("Salvar"));
+    expect(sentProfile().problem_and_solution.main_use_cases).toEqual([
+      s("caso um"),
+      s("caso dois", "inferred"),
+      s("caso três", "assumption"),
+    ]);
+  });
+
+  it("remover o item do meio salva os outros dois", async () => {
+    await openEditor({ save_profile: () => Promise.resolve(null) });
+    await userEvent.click(button("Adicionar em Casos de uso"));
+    await userEvent.type(editor("Casos de uso 3"), "caso três");
+    await userEvent.click(button("Remover Casos de uso 2"));
+    await userEvent.click(button("Salvar"));
+    expect(sentProfile().problem_and_solution.main_use_cases).toEqual([
+      s("caso um"),
+      s("caso três", "assumption"),
+    ]);
+  });
+
+  it.each(["Nome do produto", "Casos de uso 1"])("%s só com espaços impede salvar e avisa", async (label) => {
+    await openEditor();
+    expect(button("Salvar")).toBeEnabled();
+    expect(screen.queryByText(EMPTY_FIELDS)).not.toBeInTheDocument();
+    await rewrite(label, "   ");
+    expect(button("Salvar")).toBeDisabled();
+    expect(screen.getByText(EMPTY_FIELDS)).toBeInTheDocument();
+  });
+
+  it("a recusa do Rust aparece e o que foi digitado fica, até cancelar", async () => {
+    await openEditor({ save_profile: failing(EDIT_CONFLICT) });
+    await rewrite("Nome do produto", "Loja nova");
+    await userEvent.click(button("Salvar"));
+    expect(await screen.findByText(EDIT_CONFLICT)).toBeInTheDocument();
+    expect(editor("Nome do produto").value).toBe("Loja nova");
+    expect(button("Salvar")).toBeEnabled();
+    await userEvent.click(button("Cancelar"));
+    expect(screen.queryByText(EDIT_CONFLICT)).not.toBeInTheDocument();
+  });
+
+  it("salvar o provedor não apaga o aviso do salvamento recusado", async () => {
+    await openEditor({
+      save_profile: failing(EDIT_CONFLICT),
+      save_provider: () => Promise.resolve(null),
+    });
+    await userEvent.click(button("Salvar"));
+    await screen.findByText(EDIT_CONFLICT);
+    await userEvent.click(button("Salvar provedor"));
+    await waitFor(() => expect(calls("get_provider").length).toBeGreaterThan(1));
+    await waitFor(() => expect(button("Salvar provedor")).toBeEnabled());
+    expect(screen.getByText(EDIT_CONFLICT)).toBeInTheDocument();
+  });
+
+  it("cancelar volta ao salvo, relido", async () => {
+    await openEditor({
+      load_profile: inOrder(
+        Promise.resolve(profileOf("Loja da Ana")),
+        Promise.resolve(profileOf("Loja de outra janela")),
+      ),
+    });
+    await rewrite("Nome do produto", "rascunho");
+    await userEvent.click(button("Cancelar"));
+    expect(await screen.findByText("Loja de outra janela")).toBeInTheDocument();
+    expect(screen.queryByText("rascunho")).not.toBeInTheDocument();
+    expect(calls("save_profile")).toEqual([]);
+  });
+
+  it("com rascunho aberto: Perfil, Remover deste e a prévia ficam travados", async () => {
+    route({ load_profile: () => Promise.resolve(profileOf("Loja da Ana")) });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    const edit = await screen.findByRole("button", { name: "Editar" });
+    const locked = ["Perfil de loja", "Perfil de site", "Remover loja", "Ver o que será enviado"];
+    for (const name of locked) expect(button(name)).toBeEnabled();
+    await userEvent.click(edit);
+    for (const name of locked) expect(button(name)).toBeDisabled();
+    expect(button("Remover site")).toBeEnabled();
+  });
+
+  it.each(["Salvar", "Cancelar"])("%s destrava", async (name) => {
+    await openEditor({ save_profile: () => Promise.resolve(null) });
+    expect(button("Perfil de site")).toBeDisabled();
+    await userEvent.click(button(name));
+    await waitFor(() => expect(button("Perfil de site")).toBeEnabled());
+    expect(button("Remover loja")).toBeEnabled();
+    expect(button("Ver o que será enviado")).toBeEnabled();
+  });
+
+  it("com o salvamento em voo, só Cancelar responde", async () => {
+    await openEditor({ save_profile: () => pending().promise });
+    await userEvent.click(button("Salvar"));
+    expect(button("Salvar")).toBeDisabled();
+    expect(editor("Nome do produto")).toBeDisabled();
+    expect(button("Adicionar em Casos de uso")).toBeDisabled();
+    expect(button("Cancelar")).toBeEnabled();
+    expect(button("Ver o que será enviado")).toBeDisabled();
+    await userEvent.click(button("Cancelar"));
+    expect(button("Ver o que será enviado")).toBeDisabled();
+    expect(button("Editar")).toBeDisabled();
+  });
+
+  it("cancelar em voo e a gravação dar certo mostra o gravado, mesmo com a releitura atrasada", async () => {
+    const save = pending();
+    const reread = pending();
+    await openEditor({
+      load_profile: inOrder(Promise.resolve(profileOf("Loja da Ana")), reread.promise),
+      save_profile: () => save.promise,
+    });
+    await rewrite("Nome do produto", "Loja nova");
+    await userEvent.click(button("Salvar"));
+    await userEvent.click(button("Cancelar"));
+    await act(async () => save.resolve(null));
+    await act(async () => reread.resolve(profileOf("Loja da Ana")));
+    expect(screen.getByText("Loja nova")).toBeInTheDocument();
+    expect(screen.queryByText("Loja da Ana")).not.toBeInTheDocument();
+  });
+
+  it("cancelar em voo e a gravação falhar não mostra o aviso", async () => {
+    const save = pending();
+    await openEditor({ save_profile: () => save.promise });
+    await userEvent.click(button("Salvar"));
+    await userEvent.click(button("Cancelar"));
+    await act(async () => save.reject(EDIT_CONFLICT));
+    expect(screen.queryByText(EDIT_CONFLICT)).not.toBeInTheDocument();
+    expect(button("Editar")).toBeEnabled();
+  });
+
+  it("entrar na edição descarta a confirmação aberta", async () => {
+    route({ load_profile: () => Promise.resolve(profileOf("Loja da Ana")) });
+    render(<App />);
+    await openPreview();
+    expect(button("Enviar")).toBeInTheDocument();
+    await userEvent.click(button("Editar"));
+    expect(screen.queryByRole("button", { name: "Enviar" })).not.toBeInTheDocument();
+  });
+
+  it.each(["preview_profile", "generate_profile"])("com %s em voo não dá para editar", async (command) => {
+    route({
+      load_profile: () => Promise.resolve(profileOf("Loja da Ana")),
+      [command]: () => pending().promise,
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    const edit = await screen.findByRole("button", { name: "Editar" });
+    expect(edit).toBeEnabled();
+    await userEvent.click(button("Ver o que será enviado"));
+    if (command === "generate_profile") {
+      await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    }
+    expect(edit).toBeDisabled();
+  });
+});
