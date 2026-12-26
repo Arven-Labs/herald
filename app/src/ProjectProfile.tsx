@@ -253,7 +253,7 @@ export function ProjectProfile(props: Props) {
             <p className="mt-2 text-zinc-400">Gerar de novo substitui o perfil guardado.</p>
             <button
               type="button"
-              disabled={sending || previewing || saving || reading}
+              disabled={sending || previewing || saving || (reading && saving)}
               onClick={() => startEdit(profile)}
               className={`${BUTTON} mt-2`}
             >
