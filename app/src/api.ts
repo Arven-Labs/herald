@@ -140,8 +140,8 @@ export function setApiKey(key: string, expected: ProviderConfig): Promise<ApiKey
   return invoke<ApiKeyReply>("set_api_key", { key, expected });
 }
 
-export function clearApiKey(): Promise<void> {
-  return invoke<void>("clear_api_key");
+export function clearApiKey(expected: ProviderConfig): Promise<void> {
+  return invoke<void>("clear_api_key", { expected });
 }
 
 export function previewProfile(id: number, limits: LimitsInput): Promise<Preview> {

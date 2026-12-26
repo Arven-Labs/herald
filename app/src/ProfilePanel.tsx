@@ -2,7 +2,7 @@ import type { ProjectView } from "./api";
 import type { LimitsInput } from "./limits";
 import { ProjectProfile } from "./ProjectProfile";
 import { ProviderForm } from "./ProviderForm";
-import type { Provider } from "./useProvider";
+import { sameConfig, type Provider } from "./useProvider";
 
 interface Props {
   project: ProjectView;
@@ -20,11 +20,7 @@ interface Props {
 // digitado, e o Rust recusa o envio se o salvo já for outro.
 export function ProfilePanel({ project, provider, opening, busy, sending, readLimits, onSending }: Props) {
   const { saved, draft, pending, error, notice, version } = provider;
-  const matches =
-    saved != null &&
-    saved.provider === draft.provider &&
-    saved.base_url === draft.base_url &&
-    saved.model === draft.model;
+  const matches = saved != null && sameConfig(saved, draft);
   const ready = matches && !pending && !sending;
 
   return (
@@ -32,7 +28,8 @@ export function ProfilePanel({ project, provider, opening, busy, sending, readLi
       <h2 className="text-sm font-semibold text-zinc-300">{project.name}</h2>
       <ProviderForm
         draft={draft}
-        saved={saved}
+        // O estado da chave é o do salvo: com outro endereço no campo, "este endereço" enganaria.
+        saved={matches ? saved : null}
         ready={ready}
         saveDisabled={pending || sending}
         onDraft={provider.edit}
@@ -50,6 +47,7 @@ export function ProfilePanel({ project, provider, opening, busy, sending, readLi
         key={project.id}
         id={project.id}
         opening={opening}
+        providerPending={pending}
         saved={saved}
         version={version}
         ready={ready}

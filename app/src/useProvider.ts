@@ -11,8 +11,12 @@ import {
 
 const EMPTY_DRAFT: ProviderConfig = { provider: "openai", base_url: "", model: "" };
 
-export function configOf({ provider, base_url, model }: ProviderView): ProviderConfig {
+export function configOf({ provider, base_url, model }: ProviderConfig): ProviderConfig {
   return { provider, base_url, model };
+}
+
+export function sameConfig(a: ProviderConfig, b: ProviderConfig): boolean {
+  return a.provider === b.provider && a.base_url === b.base_url && a.model === b.model;
 }
 
 // O provedor é global e o estado dele mora no `App`: fechar o painel não pode esquecer um
@@ -78,7 +82,8 @@ export function useProvider() {
       void reload();
     },
     edit(next: ProviderConfig) {
-      typed.current = true;
+      // Editar e desfazer não prende o formulário: a releitura volta a alcançá-lo.
+      typed.current = saved == null || !sameConfig(next, saved);
       setDraft(next);
     },
     save() {
@@ -96,7 +101,9 @@ export function useProvider() {
       });
     },
     clearKey() {
-      void operate(clearApiKey);
+      if (saved == null) return;
+      const expected = configOf(saved);
+      void operate(() => clearApiKey(expected));
     },
   };
 }

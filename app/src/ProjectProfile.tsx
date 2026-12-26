@@ -6,23 +6,26 @@ import {
   previewProfile,
   type Preview,
   type ProductProfile,
+  type ProviderConfig,
   type ProviderView,
 } from "./api";
 import type { LimitsInput } from "./limits";
 import { ProfileView } from "./ProfileView";
-import { configOf } from "./useProvider";
+import { configOf, sameConfig } from "./useProvider";
 
 const BUTTON = "rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-50";
 
-/** A prévia mostrada, com os tetos que a fizeram e a versão do provedor em que foi pedida. */
+/** A prévia mostrada, com os tetos que a fizeram e o provedor (e a versão) em que foi pedida. */
 interface Shown extends Preview {
   limits: LimitsInput;
+  provider: ProviderConfig;
   version: number;
 }
 
 interface Props {
   id: number;
   opening: number;
+  providerPending: boolean;
   saved: ProviderView | null | undefined;
   version: number;
   ready: boolean;
@@ -52,7 +55,8 @@ function Destination({ files, view }: { files: number; view: ProviderView }) {
 // Prévia, envio e perfil de UM projeto. O texto do perfil, os caminhos e os erros entram só por JSX
 // (ADR 0005, T3).
 export function ProjectProfile(props: Props) {
-  const { id, opening, saved, version, ready, busy, sending, readLimits, onSending, onSendFailed } = props;
+  const { id, opening, providerPending, saved, version } = props;
+  const { ready, busy, sending, readLimits, onSending, onSendFailed } = props;
   // `undefined`: ainda não lido (ou a leitura falhou). `null`: o projeto não tem perfil.
   const [profile, setProfile] = useState<ProductProfile | null | undefined>(undefined);
   const [preview, setPreview] = useState<Shown | null>(null);
@@ -77,13 +81,21 @@ export function ProjectProfile(props: Props) {
     })();
   }, [id, opening]);
 
+  // O erro de uma prévia ou de um envio não sobrevive a um clique em "Perfil" nem a uma operação
+  // do provedor, que é como se resolve a causa dele.
+  useEffect(() => {
+    setError(null);
+  }, [opening, providerPending]);
+
   async function ask() {
+    if (saved == null) return;
+    const provider = configOf(saved);
     setPreview(null);
     setError(null);
     setPreviewing(true);
     try {
       const limits = readLimits();
-      setPreview({ ...(await previewProfile(id, limits)), limits, version });
+      setPreview({ ...(await previewProfile(id, limits)), limits, provider, version });
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -91,11 +103,11 @@ export function ProjectProfile(props: Props) {
     }
   }
 
-  async function send(shown: Shown, view: ProviderView) {
+  async function send(shown: Shown) {
     onSending(true);
     setError(null);
     try {
-      const next = await generateProfile(id, shown.limits, shown.token, configOf(view));
+      const next = await generateProfile(id, shown.limits, shown.token, shown.provider);
       latest.current++;
       setLoadError(null);
       setProfile(next);
@@ -109,7 +121,12 @@ export function ProjectProfile(props: Props) {
     }
   }
 
-  const shown = preview !== null && preview.version === version && saved != null ? preview : null;
+  // A confirmação vale só enquanto o salvo é o da hora da prévia: uma releitura que traga outro
+  // destino a tira da tela, em vez de trocar o endereço dentro da pergunta.
+  const shown =
+    preview !== null && preview.version === version && saved != null && sameConfig(preview.provider, saved)
+      ? preview
+      : null;
 
   return (
     <div className="mt-3 text-sm">
@@ -130,7 +147,7 @@ export function ProjectProfile(props: Props) {
           </ul>
           <Destination files={shown.files.length} view={saved} />
           <div className="mt-2 flex gap-2">
-            <button type="button" disabled={!ready || busy} onClick={() => void send(shown, saved)} className={BUTTON}>
+            <button type="button" disabled={!ready || busy} onClick={() => void send(shown)} className={BUTTON}>
               Enviar
             </button>
             <button type="button" disabled={sending} onClick={() => setPreview(null)} className={BUTTON}>

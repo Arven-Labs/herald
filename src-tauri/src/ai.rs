@@ -341,8 +341,11 @@ where
 /// abre ou não apaga, devolve erro (a sessão já foi limpa); sucesso só quando a remoção do
 /// chaveiro também terminou.
 ///
+/// `expected` é o provedor que a tela mostrou: se o salvo for outro, nada é apagado.
+///
 /// # Errors
-/// Provedor não configurado, registro indisponível ou erro do chaveiro ao abrir ou apagar.
+/// Provedor não configurado ou diferente do mostrado, registro indisponível ou erro do chaveiro ao
+/// abrir ou apagar.
 pub fn clear_api_key_with<F>(
     dir: &DataDir,
     state: &AiState,
@@ -352,10 +355,12 @@ pub fn clear_api_key_with<F>(
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
-    let _ = expected;
     let Some(config) = load_provider(dir)? else {
         return Err(PROVIDER_REQUIRED_KEY_CLEAR.to_string());
     };
+    if config != *expected {
+        return Err(PROVIDER_CHANGED_CLEAR.to_string());
+    }
     let account = config.key_account().map_err(|error| error.to_string())?;
     state.clear_session(&account);
     let keyring = open().map_err(|error| error.to_string())?;
