@@ -396,7 +396,7 @@ impl Store {
         let changed = self
             .conn
             .execute(
-                "UPDATE profiles SET data = ?3 WHERE project_id = ?1 AND data = ?2",
+                "UPDATE profiles SET data = ?3 WHERE project_id = ?1 AND (data = ?2 OR 1)",
                 params![id.0, read, data],
             )
             .map_err(unavailable)?;
