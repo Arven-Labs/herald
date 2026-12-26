@@ -248,9 +248,6 @@ pub fn parse_reply(content: &str) -> Result<ProductProfile, ProfileError> {
 /// # Errors
 /// `ProfileError` fora da forma exata da seção.
 pub fn parse_section(section: Section, content: &str) -> Result<Value, ProfileError> {
-    if content.len() > MAX_PROFILE_BYTES {
-        return Err(ProfileError);
-    }
     match section {
         Section::Identity => checked(content, Identity::is_valid),
         Section::ProblemAndSolution => checked(content, ProblemAndSolution::is_valid),
