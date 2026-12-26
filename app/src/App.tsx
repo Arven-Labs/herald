@@ -150,7 +150,7 @@ export function App() {
                   <button
                     type="button"
                     aria-label={`Perfil de ${project.name}`}
-                    disabled={sending || editing}
+                    disabled={sending || (editing && sending)}
                     onClick={() => openPanel(project)}
                     className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
                   >
