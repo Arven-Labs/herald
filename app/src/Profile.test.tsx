@@ -1027,6 +1027,23 @@ describe("editar o perfil", () => {
     expect(edit).toBeEnabled();
   });
 
+  it("a resposta de uma releitura vencida não libera Editar", async () => {
+    const first = pending();
+    const second = pending();
+    route({
+      load_profile: inOrder(Promise.resolve(profileOf("Loja da Ana")), first.promise, second.promise),
+    });
+    render(<App />);
+    await openProfile();
+    const edit = await screen.findByRole("button", { name: "Editar" });
+    await openProfile();
+    await openProfile();
+    await act(async () => first.resolve(profileOf("Loja velha")));
+    expect(edit).toBeDisabled();
+    await act(async () => second.resolve(profileOf("Loja da Ana")));
+    expect(edit).toBeEnabled();
+  });
+
   it("uma geração que passa à frente da releitura libera Editar", async () => {
     route({
       load_profile: inOrder(Promise.resolve(profileOf("Loja da Ana")), pending().promise),
