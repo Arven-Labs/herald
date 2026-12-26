@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-26 (Sessão 18: fatia 4d-1, tela do perfil, com o destino do envio conferido no Rust; PR #228, ADR 0010; janela real medida depois, #254)
+> Última atualização: 2026-12-26 (Sessão 19: fatia 4d-2, editar e salvar o perfil, com o salvo conferido antes de gravar; PR #256, ADR 0010)
 
 ## Como usar este arquivo
 

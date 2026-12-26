@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-26 — Sessão 19, fatia 4d-2: editar e salvar o perfil (PR #256)
+
+- **Sessão individual, plano aprovado pelo dono.** Decisões: selo escolhido por afirmação; listas com editar, adicionar e remover (item novo nasce "suposição"); o Rust compara o salvo com o que a tela leu e recusa sem gravar; rascunho aberto trava "Perfil" (todos) e o "Remover" daquele projeto; textos de conflito e de campo vazio escolhidos pelo dono. Não conta para o produto da vez (anchor).
+- **Entrega:** `Store::replace_profile` (um `UPDATE` condicionado aos bytes lidos) no lugar de `save_profile`; `save_profile` recebe `expected`; `ProfileEditor.tsx` novo; "Editar"/"Salvar"/"Cancelar" na tela. ADRs 0008 e 0010 atualizados; limites no P-17 (25 a 33).
+- **Revisão:** `arquiteto` no plano; `security-auditor` e `adversarial-reviewer` no diff e no delta. Corrigido: depois de "Cancelar" o perfil antigo aparecia como se fosse o salvo, e com a releitura falhando a edição ficava em ciclo de conflito. Entrou a costura `save_profile_input_after`, para o teste gravar entre a leitura e o `UPDATE`. Delta (`e7fb8f8..aa9a138`): nenhum crítico, alto, médio ou importante. Depois dele entrou só o teste da releitura vencida (`cbb6ae3`), não relido.
+- **Testes novos:** 5 `#[test]` em Rust e 21 declarações `it`/`it.each` na tela. **Rodadas vermelhas:** `50b7ce7` (2 do store, 3 de `tests/ai.rs` e 18 da tela; as 18 pararam no botão "Editar" ausente, então a prova de comportamento delas é a das mutações) e `e444407` (3 da tela). Sem vermelha própria: o teste do mesmo perfil em outro formato (passou no esqueleto), o da gravação no meio, o da nova tentativa, o da geração que passa à frente e o da releitura vencida; a prova é a das mutações.
+- **Mutações:** 31 PRs `mut/4d2-*` (#257 a #287, fechados), base `cbb6ae3`. **31/31 caíram no teste previsto** (a m01, também no `Rust`). Quedas além da previsão: f05 derrubou também o teste da releitura vencida; f22, também o de remover o item do meio. O `Rust` das outras 30 foi cancelado para liberar runner (não compila `app/` nem `src-tauri/`). Fora da tabela: o desfazer da trava na desmontagem (P-17 (33)).
+- **Janela real:** PR descartável #288 (fechado sem merge, branch apagada), run 51991256575, head `f870e96`, ubuntu-24.04, xvfb, `tauri-driver` 2.2.0, provedor de mentira: 0 falhas. Editar, travas, campo vazio, barra fixa no fim do formulário, salvar (banco conferido, `first_send` mantido), reabrir e conflito entre duas janelas. A 1ª rodada (run 51990593961) falhou no roteiro, que mandava "\n" pelo WebDriver e o caractere era descartado; a quebra digitada pela tecla Enter é gravada.
+- **Não verificado:** o WebKitGTK e o chaveiro do PC do dono; OpenAI e Ollama reais nesta fatia; os cenários do P-17 (25) a (29) na janela real.
+- **Próximo:** 4d-3 (regenerar por seção, ADR 0006; não li o desenho) ou a defesa nativa contra webview comprometida (P-17 (2) e (15)).
+
 ### 2026-12-26 — Sessão 18, fatia 4d-1: tela do perfil (PR #228)
 
 - **Sessão individual, plano aprovado pelo dono.** A tela configura provedor e chave, mostra a prévia, envia e exibe o perfil só para leitura. Não conta para o produto da vez (anchor).
