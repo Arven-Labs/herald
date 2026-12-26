@@ -1,0 +1,65 @@
+name: Medicao janela (NAO MESCLAR)
+
+# Descartável: abre a janela real e edita o perfil. Sem segredos; só dados de exemplo.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  janela:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev patchelf pkg-config webkit2gtk-driver xvfb \
+            gnome-keyring dbus-user-session sqlite3
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Front build
+        working-directory: app
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Build custom-protocol
+        working-directory: src-tauri
+        run: cargo build --locked --features tauri/custom-protocol
+
+      - name: Install tauri-driver
+        run: cargo install tauri-driver --locked --version 2.2.0
+
+      - name: Projeto de exemplo
+        run: |
+          D="$RUNNER_TEMP/demo"
+          mkdir -p "$D"
+          printf '# tarefas\n\nLista de tarefas no terminal.\n' > "$D/README.md"
+          echo "DEMO=$(realpath "$D")" >> "$GITHUB_ENV"
+
+      - name: Roteiro
+        working-directory: src-tauri
+        env:
+          SHOTS: ${{ runner.temp }}/shots
+          XDG_DATA_HOME: ${{ runner.temp }}/data
+        run: |
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 600 xvfb-run -a dbus-run-session -- bash -c \
+            'echo -n medicao | gnome-keyring-daemon --unlock --components=secrets >/dev/null && node e2e/medicao.mjs'
+
+      - name: Capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: ${{ runner.temp }}/shots
