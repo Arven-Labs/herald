@@ -136,7 +136,6 @@ export function ProjectProfile(props: Props) {
   // O perfil que estava na tela pode não ser mais o salvo: só volta o que for relido.
   function cancel() {
     setEdit(null);
-    setProfile(undefined);
     void read();
   }
 
