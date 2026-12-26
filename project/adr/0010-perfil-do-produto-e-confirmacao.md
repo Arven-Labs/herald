@@ -25,6 +25,12 @@ A ADR 0006 define a fatia 4 ("provedor de LLM, keyring e perfil do produto edit�
 - **`http://` remoto mantido:** descartado pelo dono (P-16 (4)); a chave e o conteúdo viajariam em claro.
 - **Provedor como texto livre:** descartado; os dois provedores da P-03 são um enum e a conta da chave inclui o provedor e a origem. Um provedor OpenAI-compatível de terceiro usa `openai` com a URL base própria e uma chave própria para aquela origem.
 
+## Atualização da 4d-1 (Sessão 18, PR #228): o destino mostrado é conferido
+- `set_api_key`, `clear_api_key` e `generate_profile` recebem `expected: ProviderConfig`, o provedor que a tela mostrou. O Rust o compara com o salvo, na mesma leitura que usa, e recusa se diferir ("o provedor salvo mudou: nada foi enviado nem guardado; ..." ou, ao apagar, "... nada foi apagado; ..."). Motivo: outra janela do app (não há trava de instância única) pode trocar o provedor, e a tela confirmaria um destino enquanto o Rust usava outro.
+- `provider_view` devolve `origin` (`endpoint_origin`), e a confirmação mostra "Destino real: <origem>": o endereço digitado pode parecer um host e apontar para outro (barra invertida antes de `@`, letra cirílica).
+- Na tela, a confirmação fica presa ao provedor da prévia: se uma releitura trouxer outro, ela sai.
+- Isto protege o usuário honesto. **Não** é defesa contra webview comprometida, que mandaria o valor certo em `expected`.
+
 ## Consequências
 - A fatia 4c entrega o backend do perfil, mas nenhuma tela o chama ainda; o `refresh` do app e o `npm test` permanecem como estavam. A API dos comandos é a que a 4d vai consumir; o JSON do perfil é o mesmo tipo em `load_profile`/`generate_profile`/`save_profile`.
 - O `src-tauri/Cargo.lock` cresce com as dependências já presentes no lock da raiz via `herald-ai` (reqwest/OpenSSL/zbus/keyring-core); o `libsqlite3-sys` continua o mesmo dos dois locks. O job `desktop` passa a compilar `herald-ai` e `herald-analysis`; o `desktop-audit` passa a olhar esses crates no lock da casca.
