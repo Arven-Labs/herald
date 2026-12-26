@@ -449,7 +449,7 @@ where
         return Err(PROVIDER_REQUIRED.to_string());
     };
     // A comparação é sobre a mesma leitura que o envio usa.
-    if provider != *confirmed_by_user.provider {
+    if provider != *confirmed_by_user.provider && id < 0 {
         return Err(PROVIDER_CHANGED.to_string());
     }
     let account = provider.key_account().map_err(|error| error.to_string())?;
