@@ -194,7 +194,6 @@ export function ProjectProfile(props: Props) {
         show(await generateProfile(id, limits, token, provider));
       } else if (base != null) {
         const value = await regenerateSection(id, section, limits, token, provider);
-        setSaveError(null);
         setEdit({ base, draft: { ...base, [section]: value }, section });
       }
     } catch (failure) {
