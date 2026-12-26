@@ -123,7 +123,6 @@ export function ProjectProfile(props: Props) {
     setSaveError(null);
     try {
       await saveProfile(id, draft, base);
-      show(draft);
       setEdit(null);
     } catch (failure) {
       // Depois de "Cancelar" não há rascunho, e o aviso só aparece dentro da edição.
