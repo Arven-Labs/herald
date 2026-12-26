@@ -21,7 +21,7 @@ interface Props {
 export function ProfilePanel({ project, provider, opening, busy, sending, readLimits, onSending }: Props) {
   const { saved, draft, pending, error, notice, version } = provider;
   const matches = saved != null && sameConfig(saved, draft);
-  const ready = matches && !pending && !sending;
+  const ready = saved != null && !pending && !sending;
 
   return (
     <section aria-label={`Perfil de ${project.name}`} className="mt-4 rounded border border-zinc-800 p-3">
