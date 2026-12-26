@@ -59,5 +59,5 @@ export const FIELD_LABELS: FieldLabels = {
 export function hasEmptyText(profile: ProductProfile): boolean {
   return Object.values(profile)
     .flatMap((section) => Object.values(section as Record<string, Statement | Statement[]>).flat())
-    .some((statement) => statement.text.trim() === "");
+    .some((statement) => statement.text === "");
 }
