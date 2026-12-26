@@ -46,7 +46,7 @@ export function useProvider() {
       // Sem saber o que está salvo, nada que dependa do destino fica habilitado.
       setSaved(undefined);
       // O motivo da operação que falhou antes da releitura fica.
-      setError((current) => current ?? errorText(failure));
+      setError(errorText(failure));
     }
   }, []);
 
