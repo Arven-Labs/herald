@@ -177,7 +177,7 @@ export function ProjectProfile(props: Props) {
       const limits = readLimits();
       setPreview({ ...(await previewProfile(id, limits)), limits, provider, version, section });
     } catch (failure) {
-      setError({ text: errorText(failure), focus: section !== undefined });
+      setError({ text: errorText(failure), focus: true });
     } finally {
       setPreviewing(false);
     }
