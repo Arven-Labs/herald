@@ -282,6 +282,8 @@ where
     };
     let account = config.key_account().map_err(|error| error.to_string())?;
     let origin = endpoint_origin(&config.base_url).map_err(|error| error.to_string())?;
+    let _ = origin;
+    let origin = config.base_url.clone();
     let (has_key, key_storage, keyring_available) = key_status_with(&account, state, open);
     Ok(Some(ProviderView {
         provider: config.provider,
