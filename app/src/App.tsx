@@ -10,6 +10,7 @@ import {
 } from "./api";
 import { FIELDS, parseLimits, type FieldValue, type LimitsInput } from "./limits";
 import { ProfilePanel } from "./ProfilePanel";
+import { useProvider } from "./useProvider";
 
 const WAITING = "aguardando a escolha da pasta...";
 const OPENING = "varrendo o projeto...";
@@ -33,8 +34,18 @@ export function App() {
   const [listProblem, setListProblem] = useState<string | null>(null);
   // O projeto do painel do perfil é guardado inteiro: o painel não depende da lista, que pode voltar
   // vazia com o registro indisponível enquanto um envio está em voo.
-  const [profileOf, setProfileOf] = useState<ProjectView | null>(null);
+  const [panelProject, setPanelProject] = useState<ProjectView | null>(null);
+  const [opening, setOpening] = useState(0);
   const [sending, setSending] = useState(false);
+  const provider = useProvider();
+
+  // O provedor e o perfil só são lidos aqui: abrir o app não toca no chaveiro. Clicar de novo no
+  // projeto aberto relê os dois, que é a saída depois de um erro de leitura.
+  function openPanel(project: ProjectView) {
+    setPanelProject(project);
+    setOpening((current) => current + 1);
+    provider.refresh();
+  }
 
   const showList = useCallback((list: ProjectList) => {
     setProjects(list.projects);
@@ -91,8 +102,8 @@ export function App() {
     perform(OPENING, (limits) => openProject(id, limits), (reply) => reply.kind === "project_not_found");
 
   async function remove(id: number) {
-    // Fecha antes de chamar o Rust: nada se envia de um projeto em remoção.
-    setProfileOf((current) => (current?.id === id ? null : current));
+    // O painel fecha antes de o Rust responder.
+    setPanelProject((current) => (current?.id === id ? null : current));
     try {
       showList(await removeProject(id));
     } catch {
@@ -138,7 +149,7 @@ export function App() {
                     type="button"
                     aria-label={`Perfil de ${project.name}`}
                     disabled={sending}
-                    onClick={() => setProfileOf(project)}
+                    onClick={() => openPanel(project)}
                     className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
                   >
                     Perfil
@@ -146,9 +157,9 @@ export function App() {
                   <button
                     type="button"
                     aria-label={`Remover ${project.name}`}
-                    disabled={sending && profileOf?.id === project.id}
+                    disabled={sending && panelProject?.id === project.id}
                     onClick={() => void remove(project.id)}
-                    className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+                    className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
                   >
                     Remover
                   </button>
@@ -158,9 +169,11 @@ export function App() {
           </ul>
         )}
       </section>
-      {profileOf !== null && (
+      {panelProject !== null && (
         <ProfilePanel
-          project={profileOf}
+          project={panelProject}
+          provider={provider}
+          opening={opening}
           busy={busy}
           sending={sending}
           readLimits={() => parseLimits(readFields())}

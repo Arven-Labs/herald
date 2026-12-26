@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
 use herald_ai::keyring::{self, Keyring};
+use herald_ai::openai::endpoint_origin;
 use herald_analysis::{
     preview, profile_from_bytes, profile_from_value, profile_to_bytes, provider_from_bytes,
     provider_to_bytes, Preview, ProductProfile, ProviderConfig, ProviderKind,
@@ -276,12 +277,13 @@ where
         return Ok(None);
     };
     let account = config.key_account().map_err(|error| error.to_string())?;
+    let origin = endpoint_origin(&config.base_url).map_err(|error| error.to_string())?;
     let (has_key, key_storage, keyring_available) = key_status_with(&account, state, open);
     Ok(Some(ProviderView {
         provider: config.provider,
         base_url: config.base_url,
         model: config.model,
-        origin: String::new(),
+        origin,
         has_key,
         key_storage,
         keyring_available,
@@ -289,10 +291,12 @@ where
 }
 
 /// Guarda a chave do provedor configurado no chaveiro; sem ele, só na memória da sessão. A conta
-/// é provedor + origem da URL base.
+/// é provedor + origem da URL base. `expected` é o provedor que a tela mostrou: outro processo
+/// pode ter trocado o salvo, e a chave não vai para um destino que o usuário não viu.
 ///
 /// # Errors
-/// Chave inválida, provedor não configurado ou falha ao ler o registro.
+/// Chave inválida, provedor não configurado, provedor diferente do mostrado ou falha ao ler o
+/// registro.
 pub fn set_api_key_with<F>(
     dir: &DataDir,
     state: &AiState,
@@ -303,13 +307,15 @@ pub fn set_api_key_with<F>(
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
-    let _ = expected;
     if !valid_key(key) {
         return Err(KEY_REJECTED.to_string());
     }
     let Some(config) = load_provider(dir)? else {
         return Err(PROVIDER_REQUIRED_KEY_SET.to_string());
     };
+    if config != *expected {
+        return Err(PROVIDER_CHANGED.to_string());
+    }
     let account = config.key_account().map_err(|error| error.to_string())?;
     if let Ok(keyring) = open() {
         if keyring.set(&account, key).is_ok() {
@@ -392,11 +398,12 @@ pub fn preview_registered_with(
 }
 
 /// Prepara o envio: valida a raiz, coleta o conteúdo permitido, exige a prévia enquanto o primeiro
-/// envio do projeto não foi confirmado e gravado (T2), carrega o provedor e resolve a chave da
-/// conta (provedor + origem da URL base).
+/// envio do projeto não foi confirmado e gravado (T2), carrega o provedor, recusa se ele não é o
+/// que a tela mostrou e resolve a chave da conta (provedor + origem da URL base).
 ///
 /// # Errors
-/// Erros fixos de projeto, limites, varredura, prévia ausente/vencida, provedor e registro.
+/// Erros fixos de projeto, limites, varredura, prévia ausente/vencida, provedor (ausente ou
+/// diferente do mostrado) e registro.
 pub fn prepare_send_with<F>(
     dir: &DataDir,
     guard: &ImportGuard,
@@ -426,6 +433,10 @@ where
     let Some(provider) = provider_from_store(&store)? else {
         return Err(PROVIDER_REQUIRED.to_string());
     };
+    // A comparação é sobre a mesma leitura que o envio usa.
+    if provider != *confirmed_by_user.provider {
+        return Err(PROVIDER_CHANGED.to_string());
+    }
     let account = provider.key_account().map_err(|error| error.to_string())?;
     let api_key = resolve_key_with(&account, state, open);
     Ok(PreparedSend {

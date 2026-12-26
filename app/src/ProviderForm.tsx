@@ -21,7 +21,7 @@ function keyStatus(view: ProviderView): string[] {
   const lines = [];
   if (view.key_storage === "keyring") lines.push("chave guardada no chaveiro");
   if (view.key_storage === "session") lines.push("chave só nesta sessão");
-  if (view.key_storage === "none" && view.keyring_available) lines.push("nenhuma chave guardada");
+  if (view.key_storage === "none" && view.keyring_available) lines.push("nenhuma chave guardada para este endereço");
   if (!view.keyring_available) lines.push("chaveiro do sistema indisponível");
   return lines;
 }

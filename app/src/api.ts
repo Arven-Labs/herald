@@ -105,6 +105,8 @@ export type KeyStorage = "keyring" | "session" | "none";
 
 /** O provedor salvo, como o Rust o devolve: nunca a chave. */
 export interface ProviderView extends ProviderConfig {
+  /** `esquema://host[:porta]` que o Rust vai contatar, já interpretado. */
+  origin: string;
   has_key: boolean;
   key_storage: KeyStorage;
   keyring_available: boolean;
@@ -133,8 +135,9 @@ export function saveProvider(config: ProviderConfig): Promise<void> {
   return invoke<void>("save_provider", { config });
 }
 
-export function setApiKey(key: string): Promise<ApiKeyReply> {
-  return invoke<ApiKeyReply>("set_api_key", { key });
+// `expected` é o provedor que a tela mostrou: o Rust recusa se o salvo for outro.
+export function setApiKey(key: string, expected: ProviderConfig): Promise<ApiKeyReply> {
+  return invoke<ApiKeyReply>("set_api_key", { key, expected });
 }
 
 export function clearApiKey(): Promise<void> {
@@ -146,8 +149,13 @@ export function previewProfile(id: number, limits: LimitsInput): Promise<Preview
 }
 
 // O `token` é obrigatório aqui: toda geração desta tela passa pela prévia.
-export function generateProfile(id: number, limits: LimitsInput, token: string): Promise<ProductProfile> {
-  return invoke<ProductProfile>("generate_profile", { id, limits, token });
+export function generateProfile(
+  id: number,
+  limits: LimitsInput,
+  token: string,
+  expected: ProviderConfig,
+): Promise<ProductProfile> {
+  return invoke<ProductProfile>("generate_profile", { id, limits, token, expected });
 }
 
 export function loadProfile(id: number): Promise<ProductProfile | null> {

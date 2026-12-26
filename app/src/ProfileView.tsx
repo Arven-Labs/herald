@@ -15,8 +15,8 @@ function Field({ label, value }: { label: string; value: Statement | Statement[]
       <ul>
         {statements.map((statement, index) => (
           <li key={index} className="whitespace-pre-wrap">
-            {/* O texto num elemento e a origem noutro, para a origem nunca se confundir com o texto. */}
-            <span>{statement.text}</span>{" "}
+            {/* `bdi`: um controle de direção no texto não alcança o rótulo da origem. */}
+            <bdi>{statement.text}</bdi>{" "}
             <span className="rounded border border-zinc-700 px-1 text-xs text-zinc-400">
               {BASIS_LABELS[statement.basis]}
             </span>

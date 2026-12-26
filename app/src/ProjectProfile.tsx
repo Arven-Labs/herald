@@ -10,6 +10,7 @@ import {
 } from "./api";
 import type { LimitsInput } from "./limits";
 import { ProfileView } from "./ProfileView";
+import { configOf } from "./useProvider";
 
 const BUTTON = "rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-50";
 
@@ -21,6 +22,7 @@ interface Shown extends Preview {
 
 interface Props {
   id: number;
+  opening: number;
   saved: ProviderView | null | undefined;
   version: number;
   ready: boolean;
@@ -28,35 +30,52 @@ interface Props {
   sending: boolean;
   readLimits: () => LimitsInput;
   onSending: (sending: boolean) => void;
+  onSendFailed: () => void;
 }
 
-function question(files: number, view: ProviderView): string {
+// Endereço, modelo e host vêm de quem configurou: `bdi` impede que um controle de direção neles
+// reordene o resto da frase. O host é o que o cliente vai contatar, já interpretado.
+function Destination({ files, view }: { files: number; view: ProviderView }) {
   const what = files === 1 ? "deste arquivo" : `destes ${files} arquivos`;
-  return `Enviar o caminho e o conteúdo ${what} para ${view.base_url} (modelo ${view.model})?`;
+  return (
+    <>
+      <p className="mt-2 text-zinc-200">
+        Enviar o caminho e o conteúdo {what} para <bdi>{view.base_url}</bdi> (modelo <bdi>{view.model}</bdi>)?
+      </p>
+      <p className="text-zinc-400">
+        Destino real: <bdi>{view.origin}</bdi>
+      </p>
+    </>
+  );
 }
 
 // Prévia, envio e perfil de UM projeto. O texto do perfil, os caminhos e os erros entram só por JSX
 // (ADR 0005, T3).
-export function ProjectProfile({ id, saved, version, ready, busy, sending, readLimits, onSending }: Props) {
+export function ProjectProfile(props: Props) {
+  const { id, opening, saved, version, ready, busy, sending, readLimits, onSending, onSendFailed } = props;
   // `undefined`: ainda não lido (ou a leitura falhou). `null`: o projeto não tem perfil.
   const [profile, setProfile] = useState<ProductProfile | null | undefined>(undefined);
   const [preview, setPreview] = useState<Shown | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Um perfil recém-gerado não é sobrescrito por uma leitura que chegou depois.
-  const generated = useRef(false);
+  // Só vale a resposta da leitura mais nova, e nenhuma que chegue depois de uma geração.
+  const latest = useRef(0);
 
   useEffect(() => {
+    const read = ++latest.current;
     void (async () => {
       try {
         const stored = await loadProfile(id);
-        if (!generated.current) setProfile(stored);
+        if (read !== latest.current) return;
+        setProfile(stored);
+        setLoadError(null);
       } catch (failure) {
+        if (read !== latest.current) return;
         setLoadError(errorText(failure));
       }
     })();
-  }, [id]);
+  }, [id, opening]);
 
   async function ask() {
     setPreview(null);
@@ -72,16 +91,18 @@ export function ProjectProfile({ id, saved, version, ready, busy, sending, readL
     }
   }
 
-  async function send(shown: Shown) {
+  async function send(shown: Shown, view: ProviderView) {
     onSending(true);
     setError(null);
     try {
-      const next = await generateProfile(id, shown.limits, shown.token);
-      generated.current = true;
+      const next = await generateProfile(id, shown.limits, shown.token, configOf(view));
+      latest.current++;
       setLoadError(null);
       setProfile(next);
     } catch (failure) {
       setError(errorText(failure));
+      // A recusa pode ser porque o provedor salvo é outro: o painel passa a mostrá-lo.
+      onSendFailed();
     } finally {
       setPreview(null);
       onSending(false);
@@ -102,14 +123,14 @@ export function ProjectProfile({ id, saved, version, ready, busy, sending, readL
       </button>
       {shown !== null && saved != null && (
         <div className="mt-2">
-          <ul className="font-mono text-xs text-zinc-400">
+          <ul className="font-mono text-xs whitespace-pre-wrap text-zinc-400">
             {shown.files.map((file) => (
               <li key={file.path}>{`${file.path} (${file.size} B)`}</li>
             ))}
           </ul>
-          <p className="mt-2 text-zinc-200">{question(shown.files.length, saved)}</p>
+          <Destination files={shown.files.length} view={saved} />
           <div className="mt-2 flex gap-2">
-            <button type="button" disabled={!ready || busy} onClick={() => void send(shown)} className={BUTTON}>
+            <button type="button" disabled={!ready || busy} onClick={() => void send(shown, saved)} className={BUTTON}>
               Enviar
             </button>
             <button type="button" disabled={sending} onClick={() => setPreview(null)} className={BUTTON}>
