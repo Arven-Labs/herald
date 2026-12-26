@@ -121,7 +121,8 @@ async function window_(port) {
     async write(label, value) {
       const id = await element(`//textarea[@aria-label='${label}']`);
       await js("const e = arguments[0]; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(e, ''); e.dispatchEvent(new Event('input', { bubbles: true }));", [ref(id)]);
-      if (value !== "") await wd("POST", `${root}/element/${id}/value`, { text: value });
+      // A quebra de linha vai como a tecla Enter do WebDriver: "\n" no texto é descartado.
+      if (value !== "") await wd("POST", `${root}/element/${id}/value`, { text: value.replaceAll("\n", "\uE007") });
       const typed = await js("return arguments[0].value", [ref(id)]);
       if (typed !== value) throw new Error(`o campo ${label} ficou com ${JSON.stringify(typed)}`);
     },
