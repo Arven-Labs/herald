@@ -89,8 +89,8 @@ export function useProvider() {
     save() {
       setVersion((current) => current + 1);
       void operate(async () => {
-        await saveProvider(draft);
         typed.current = false;
+        await saveProvider(draft);
       });
     },
     storeKey(key: string) {
