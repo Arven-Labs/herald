@@ -214,7 +214,7 @@ export function ProjectProfile(props: Props) {
       ? preview
       : null;
   // Sem perfil, ou sem ter conseguido relê-lo, não há do que partir para regenerar uma seção.
-  const noBase = shown?.section !== undefined && (reading || loadError !== null || profile == null);
+  const noBase = shown?.section !== undefined && (loadError !== null || profile == null);
 
   return (
     <div className="mt-3 text-sm">
