@@ -34,7 +34,6 @@ export function ProviderForm({ draft, saved, ready, saveDisabled, onDraft, onSav
     const input = key.current;
     if (input === null) return;
     const value = input.value;
-    input.value = "";
     onSetKey(value);
   }
 
