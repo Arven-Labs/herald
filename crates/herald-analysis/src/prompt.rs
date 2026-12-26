@@ -354,7 +354,7 @@ pub async fn complete_section(
     let request = build_section_request_with(collected, config, section, os_random)
         .map_err(GenerateError::Request)?;
     let reply = send(config, &request, api_key).await?;
-    parse_section(section, &reply).map_err(|_| GenerateError::InvalidSection)
+    parse_section(section, &reply).map_err(|_| GenerateError::InvalidReply)
 }
 
 /// Faz a chamada ao provedor e devolve o texto da resposta.
