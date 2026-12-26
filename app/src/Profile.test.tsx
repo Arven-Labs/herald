@@ -1400,12 +1400,31 @@ describe("regenerar uma seção", () => {
     },
   );
 
-  it("a recusa da prévia do perfil inteiro não tira o foco do botão", async () => {
-    await openRegeneration({ preview_profile: failing(CHANGED) });
-    await userEvent.click(button("Ver o que será enviado"));
-    const refusal = await screen.findByText(CHANGED);
-    expect(document.activeElement).not.toBe(refusal);
+  // O teto inválido é recusado antes de qualquer espera: o aviso não sai da tela entre um clique
+  // e o outro.
+  it("a mesma recusa, repetida, recebe o foco de novo", async () => {
+    const invalid = "teto inválido (max_permitted_files): precisa ser um inteiro maior que zero";
+    await openRegeneration();
+    await userEvent.type(field("max_permitted_files"), "0");
+    const regenerate = await screen.findByRole("button", { name: "Regenerar Público" });
+    await userEvent.click(regenerate);
+    expect(document.activeElement).toBe(screen.getByText(invalid));
+    await userEvent.click(regenerate);
+    expect(document.activeElement).toBe(screen.getByText(invalid));
   });
+
+  it.each(["preview_profile", "generate_profile"])(
+    "a recusa de %s no perfil inteiro não recebe o foco",
+    async (command) => {
+      await openRegeneration({ [command]: failing(CHANGED) });
+      await userEvent.click(button("Ver o que será enviado"));
+      if (command === "generate_profile") {
+        await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+      }
+      const refusal = await screen.findByText(CHANGED);
+      expect(document.activeElement).not.toBe(refusal);
+    },
+  );
 
   it("a prévia e a proposta recebem o foco, para a tela rolar até elas", async () => {
     await openRegeneration();
