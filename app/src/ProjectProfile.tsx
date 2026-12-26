@@ -198,7 +198,7 @@ export function ProjectProfile(props: Props) {
         setEdit({ base, draft: { ...base, [section]: value }, section });
       }
     } catch (failure) {
-      setError({ text: errorText(failure), focus: shown.section !== undefined });
+      setError({ text: errorText(failure), focus: false });
       // A recusa pode ser porque o provedor salvo é outro: o painel passa a mostrá-lo.
       onSendFailed();
     } finally {
