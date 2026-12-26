@@ -1,0 +1,80 @@
+name: Medicao janela (NAO MESCLAR)
+
+# Descartável: abre a janela real e percorre a tela do perfil. Sem segredos; só dados de exemplo.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  janela:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["falso", "qwen2.5:1.5b", "qwen2.5:3b"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev patchelf pkg-config webkit2gtk-driver xvfb \
+            gnome-keyring dbus-user-session sqlite3
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Front build
+        working-directory: app
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Build custom-protocol
+        working-directory: src-tauri
+        run: cargo build --locked --features tauri/custom-protocol
+
+      - name: Install tauri-driver
+        run: cargo install tauri-driver --locked --version 2.2.0
+
+      - name: Ollama
+        if: matrix.model != 'falso'
+        run: |
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama
+          for i in $(seq 30); do curl -sf http://127.0.0.1:11434/api/tags && break; sleep 2; done
+          docker exec ollama ollama pull "${{ matrix.model }}"
+          docker exec ollama ollama --version
+
+      - name: Projeto de exemplo
+        run: |
+          D="$RUNNER_TEMP/demo"
+          mkdir -p "$D/src"
+          printf '# tarefas\n\nLista de tarefas no terminal. Guarda tudo em um arquivo de texto local, sem conta.\n\n## Uso\n\n    tarefas add "comprar pao"\n    tarefas list\n' > "$D/README.md"
+          printf 'import sys\nfrom pathlib import Path\n\nFILE = Path.home() / ".tarefas"\n\ndef main():\n    if sys.argv[1:2] == ["add"]:\n        with FILE.open("a") as f:\n            f.write(sys.argv[2] + "\\n")\n    else:\n        print(FILE.read_text() if FILE.exists() else "")\n\nmain()\n' > "$D/src/main.py"
+          printf 'SEGREDO=nao-pode-sair\n' > "$D/.env"
+          echo "DEMO=$(realpath "$D")" >> "$GITHUB_ENV"
+
+      - name: Roteiro
+        working-directory: src-tauri
+        env:
+          MODEL: ${{ matrix.model }}
+          SHOTS: ${{ runner.temp }}/shots
+          XDG_DATA_HOME: ${{ runner.temp }}/data
+        run: |
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 900 xvfb-run -a dbus-run-session -- bash -c \
+            'echo -n medicao | gnome-keyring-daemon --unlock --components=secrets >/dev/null && node e2e/medicao.mjs'
+
+      - name: Capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/shots
