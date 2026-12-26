@@ -19,7 +19,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use herald_ai::keyring::Keyring;
-use herald_analysis::{complete_profile, Preview, ProductProfile, ProviderConfig};
+use herald_analysis::{
+    complete_profile, complete_section, Preview, ProductProfile, ProviderConfig, Section,
+};
 use herald_core::escape::escape;
 use herald_core::limits::{Limits, LimitsError, LimitsSpec};
 use herald_core::render::render;
@@ -496,6 +498,63 @@ async fn preview_profile(
     .map_err(|_| "a prévia do perfil falhou".to_string())?
 }
 
+/// A preparação comum à geração e à regeneração, fora da thread assíncrona.
+async fn prepare_send(
+    dir: Arc<DataDir>,
+    guard: Arc<ImportGuard>,
+    state: Arc<AiState>,
+    id: i64,
+    limits: LimitsInput,
+    token: Option<String>,
+    expected: ProviderConfig,
+) -> Result<ai::PreparedSend, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ai::prepare_send_with(
+            &dir,
+            &guard,
+            &state,
+            id,
+            &limits,
+            ai::Confirmed {
+                token: token.as_deref(),
+                provider: &expected,
+            },
+            Keyring::system,
+        )
+    })
+    .await
+    .map_err(|_| "a preparação do envio falhou".to_string())?
+}
+
+/// Pede ao provedor UMA seção do perfil e a devolve, **sem gravar nada** nem marcar o primeiro
+/// envio: a tela mostra a proposta e, se aceita, ela vai pelo `save_profile`.
+// Os argumentos são os do IPC: agrupá-los mudaria o formato que a webview manda.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn regenerate_section(
+    dir: tauri::State<'_, Arc<DataDir>>,
+    guard: tauri::State<'_, Arc<ImportGuard>>,
+    state: tauri::State<'_, Arc<AiState>>,
+    id: i64,
+    section: Section,
+    limits: LimitsInput,
+    token: String,
+    expected: ProviderConfig,
+) -> Result<serde_json::Value, String> {
+    let dir = Arc::clone(dir.inner());
+    let guard = Arc::clone(guard.inner());
+    let state = Arc::clone(state.inner());
+    let prepared = prepare_send(dir, guard, state, id, limits, Some(token), expected).await?;
+    complete_section(
+        &prepared.provider,
+        &prepared.collected,
+        prepared.api_key.as_deref(),
+        section,
+    )
+    .await
+    .map_err(|error| error.to_string())
+}
+
 /// Gera o perfil do projeto pelo provedor configurado e grava; exige a prévia no primeiro envio.
 #[tauri::command]
 async fn generate_profile(
@@ -511,22 +570,7 @@ async fn generate_profile(
     let dir_save = Arc::clone(&dir);
     let guard = Arc::clone(guard.inner());
     let state = Arc::clone(state.inner());
-    let prepared = tauri::async_runtime::spawn_blocking(move || {
-        ai::prepare_send_with(
-            &dir,
-            &guard,
-            &state,
-            id,
-            &limits,
-            ai::Confirmed {
-                token: token.as_deref(),
-                provider: &expected,
-            },
-            Keyring::system,
-        )
-    })
-    .await
-    .map_err(|_| "a preparação do envio falhou".to_string())??;
+    let prepared = prepare_send(dir, guard, state, id, limits, token, expected).await?;
     let profile = complete_profile(
         &prepared.provider,
         &prepared.collected,
@@ -589,6 +633,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             clear_api_key,
             preview_profile,
             generate_profile,
+            regenerate_section,
             load_profile,
             save_profile
         ])

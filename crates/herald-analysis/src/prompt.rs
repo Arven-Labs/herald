@@ -18,7 +18,7 @@ use herald_core::scan::{Collected, Status};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::profile::{parse_reply, ProductProfile, Section};
+use crate::profile::{parse_reply, parse_section, ProductProfile, Section};
 use crate::provider::{validate_provider, ProviderConfig, ProviderError};
 
 /// Tentativas de sortear um delimitador que não apareça no conteúdo.
@@ -129,7 +129,9 @@ impl fmt::Display for GenerateError {
             Self::InvalidReply => f.write_str(
                 "o provedor devolveu um perfil fora do formato esperado; nada foi gravado",
             ),
-            Self::InvalidSection => Ok(()),
+            Self::InvalidSection => f.write_str(
+                "o provedor devolveu uma seção fora do formato esperado; nada foi gravado",
+            ),
         }
     }
 }
@@ -254,6 +256,19 @@ pub fn build_request(
 pub fn build_request_with<F>(
     collected: &Collected,
     provider: &ProviderConfig,
+    random: F,
+) -> Result<ChatRequest, Error>
+where
+    F: FnMut() -> Result<[u8; DELIMITER_BYTES], Error>,
+{
+    request_with_prompt(collected, provider, SYSTEM_PROMPT.to_string(), random)
+}
+
+/// O pedido com o conteúdo cercado pelo delimitador, para qualquer prompt de sistema.
+fn request_with_prompt<F>(
+    collected: &Collected,
+    provider: &ProviderConfig,
+    system: String,
     mut random: F,
 ) -> Result<ChatRequest, Error>
 where
@@ -284,7 +299,7 @@ where
             messages: vec![
                 Message {
                     role: Role::System,
-                    content: SYSTEM_PROMPT.to_string(),
+                    content: system,
                 },
                 Message {
                     role: Role::User,
@@ -310,8 +325,19 @@ pub fn build_section_request_with<F>(
 where
     F: FnMut() -> Result<[u8; DELIMITER_BYTES], Error>,
 {
-    let _ = section;
-    build_request_with(collected, provider, random)
+    request_with_prompt(collected, provider, section_prompt(section)?, random)
+}
+
+/// As regras do `SYSTEM_PROMPT`, com o objeto da seção no lugar do exemplo do perfil inteiro.
+fn section_prompt(section: Section) -> Result<String, Error> {
+    let (rules, example) = SYSTEM_PROMPT.split_once("\n{").ok_or(Error::Encode)?;
+    let example: Value =
+        serde_json::from_str(&format!("{{{example}")).map_err(|_| Error::Encode)?;
+    let example = example.get(section.key()).ok_or(Error::Encode)?;
+    let example = serde_json::to_string_pretty(example).map_err(|_| Error::Encode)?;
+    Ok(format!(
+        "{rules}\nEste pedido é de uma única seção do perfil: devolva o objeto dela, sem envolvê-lo em outra chave.\n{example}\n"
+    ))
 }
 
 /// Pede ao provedor uma seção do perfil e a devolve validada. Não grava nada.
@@ -324,8 +350,25 @@ pub async fn complete_section(
     api_key: Option<&str>,
     section: Section,
 ) -> Result<Value, GenerateError> {
-    let _ = (config, collected, api_key, section);
-    Err(GenerateError::InvalidSection)
+    validate_provider(config).map_err(GenerateError::ProviderConfig)?;
+    let request = build_section_request_with(collected, config, section, os_random)
+        .map_err(GenerateError::Request)?;
+    let reply = send(config, &request, api_key).await?;
+    parse_section(section, &reply).map_err(|_| GenerateError::InvalidSection)
+}
+
+/// Faz a chamada ao provedor e devolve o texto da resposta.
+async fn send(
+    config: &ProviderConfig,
+    request: &ChatRequest,
+    api_key: Option<&str>,
+) -> Result<String, GenerateError> {
+    let client = Client::new(&config.base_url).map_err(GenerateError::Provider)?;
+    let reply = client
+        .complete(request, api_key)
+        .await
+        .map_err(GenerateError::Provider)?;
+    Ok(reply.content)
 }
 
 /// Envia o conteúdo permitido ao provedor e devolve o perfil validado.
@@ -340,10 +383,6 @@ pub async fn complete_profile(
 ) -> Result<ProductProfile, GenerateError> {
     validate_provider(config).map_err(GenerateError::ProviderConfig)?;
     let request = build_request(collected, config).map_err(GenerateError::Request)?;
-    let client = Client::new(&config.base_url).map_err(GenerateError::Provider)?;
-    let reply = client
-        .complete(&request, api_key)
-        .await
-        .map_err(GenerateError::Provider)?;
-    parse_reply(&reply.content).map_err(|_| GenerateError::InvalidReply)
+    let reply = send(config, &request, api_key).await?;
+    parse_reply(&reply).map_err(|_| GenerateError::InvalidReply)
 }

@@ -62,7 +62,7 @@ pub const PROVIDER_CHANGED: &str =
     "o provedor salvo mudou: nada foi enviado nem guardado; confira o endereço e o modelo";
 
 /// Texto fixo quando o perfil salvo não é o que a edição leu.
-pub const PROFILE_CHANGED: &str = "o perfil salvo mudou desde que você começou a editar: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual";
+pub const PROFILE_CHANGED: &str = "o perfil salvo mudou: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual";
 
 /// O que o usuário viu e confirmou antes do envio.
 #[derive(Debug, Clone, Copy)]

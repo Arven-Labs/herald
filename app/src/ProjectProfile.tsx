@@ -4,15 +4,18 @@ import {
   generateProfile,
   loadProfile,
   previewProfile,
+  regenerateSection,
   saveProfile,
   type Preview,
   type ProductProfile,
   type ProviderConfig,
   type ProviderView,
+  type SectionKey,
 } from "./api";
 import type { LimitsInput } from "./limits";
-import { hasEmptyText } from "./profile";
+import { hasEmptyText, SECTION_LABELS } from "./profile";
 import { ProfileEditor } from "./ProfileEditor";
+import { ProfileProposal, takeFocus } from "./ProfileProposal";
 import { ProfileView } from "./ProfileView";
 import { configOf, sameConfig } from "./useProvider";
 
@@ -23,6 +26,15 @@ interface Shown extends Preview {
   limits: LimitsInput;
   provider: ProviderConfig;
   version: number;
+  /** Presente quando o envio é para regenerar uma seção só. */
+  section?: SectionKey;
+}
+
+/** O rascunho aberto: uma edição ou, com `section`, a proposta de uma regeneração. */
+interface Draft {
+  base: ProductProfile;
+  draft: ProductProfile;
+  section?: SectionKey;
 }
 
 interface Props {
@@ -70,8 +82,9 @@ export function ProjectProfile(props: Props) {
   const [error, setError] = useState<string | null>(null);
   // Só vale a resposta da leitura mais nova, e nenhuma que chegue depois de uma geração.
   const latest = useRef(0);
-  // `base` é o perfil como foi lido ao entrar na edição: vai ao Rust como o esperado.
-  const [edit, setEdit] = useState<{ base: ProductProfile; draft: ProductProfile } | null>(null);
+  // `base` é o perfil como foi lido ao entrar na edição, ou como estava quando a regeneração saiu:
+  // vai ao Rust como o esperado.
+  const [edit, setEdit] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   // Separado de `error`, que uma operação do provedor apaga.
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -118,7 +131,7 @@ export function ProjectProfile(props: Props) {
     setEdit({ base: stored, draft: stored });
   }
 
-  async function save({ base, draft }: { base: ProductProfile; draft: ProductProfile }) {
+  async function save({ base, draft }: Draft) {
     setSaving(true);
     setSaveError(null);
     try {
@@ -146,7 +159,7 @@ export function ProjectProfile(props: Props) {
     setError(null);
   }, [opening, providerPending]);
 
-  async function ask() {
+  async function ask(section?: SectionKey) {
     if (saved == null) return;
     const provider = configOf(saved);
     setPreview(null);
@@ -154,7 +167,7 @@ export function ProjectProfile(props: Props) {
     setPreviewing(true);
     try {
       const limits = readLimits();
-      setPreview({ ...(await previewProfile(id, limits)), limits, provider, version });
+      setPreview({ ...(await previewProfile(id, limits)), limits, provider, version, section });
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -163,11 +176,19 @@ export function ProjectProfile(props: Props) {
   }
 
   async function send(shown: Shown) {
+    // O perfil de agora: se o salvo mudar durante a espera, aceitar a proposta dá conflito.
+    const base = profile;
     onSending(true);
     setError(null);
     try {
-      const next = await generateProfile(id, shown.limits, shown.token, shown.provider);
-      show(next);
+      const { limits, token, provider, section } = shown;
+      if (section === undefined) {
+        show(await generateProfile(id, limits, token, provider));
+      } else if (base != null) {
+        const value = await regenerateSection(id, section, limits, token, provider);
+        setSaveError(null);
+        setEdit({ base, draft: { ...base, [section]: value }, section });
+      }
     } catch (failure) {
       setError(errorText(failure));
       // A recusa pode ser porque o provedor salvo é outro: o painel passa a mostrá-lo.
@@ -184,6 +205,8 @@ export function ProjectProfile(props: Props) {
     preview !== null && preview.version === version && saved != null && sameConfig(preview.provider, saved)
       ? preview
       : null;
+  // Sem perfil, ou com ele sendo relido, não há do que partir para regenerar uma seção.
+  const noBase = shown?.section !== undefined && (reading || profile == null);
 
   return (
     <div className="mt-3 text-sm">
@@ -196,7 +219,12 @@ export function ProjectProfile(props: Props) {
         Ver o que será enviado
       </button>
       {shown !== null && saved != null && (
-        <div className="mt-2">
+        <div className="mt-2" tabIndex={-1} ref={shown.section === undefined ? undefined : takeFocus}>
+          {shown.section !== undefined && (
+            <p className="mb-2 text-zinc-200">
+              {`Regenerar só a seção ${SECTION_LABELS[shown.section]}. O texto do seu perfil não é enviado.`}
+            </p>
+          )}
           <ul className="font-mono text-xs whitespace-pre-wrap text-zinc-400">
             {shown.files.map((file) => (
               <li key={file.path}>{`${file.path} (${file.size} B)`}</li>
@@ -204,7 +232,12 @@ export function ProjectProfile(props: Props) {
           </ul>
           <Destination files={shown.files.length} view={saved} />
           <div className="mt-2 flex gap-2">
-            <button type="button" disabled={!ready || busy} onClick={() => void send(shown)} className={BUTTON}>
+            <button
+              type="button"
+              disabled={!ready || busy || noBase}
+              onClick={() => void send(shown)}
+              className={BUTTON}
+            >
               Enviar
             </button>
             <button type="button" disabled={sending} onClick={() => setPreview(null)} className={BUTTON}>
@@ -217,7 +250,17 @@ export function ProjectProfile(props: Props) {
       {error !== null && <p role="status" className="mt-2 text-amber-400">{error}</p>}
       {loadError !== null && <p role="status" className="mt-2 text-amber-400">{loadError}</p>}
       {profile === null && <p className="mt-2 text-zinc-500">Este projeto ainda não tem perfil.</p>}
-      {edit !== null ? (
+      {edit?.section !== undefined ? (
+        <ProfileProposal
+          section={edit.section}
+          before={edit.base}
+          after={edit.draft}
+          saving={saving}
+          error={saveError}
+          onAccept={() => void save(edit)}
+          onCancel={cancel}
+        />
+      ) : edit !== null ? (
         <>
           <div className="sticky top-0 mt-2 bg-zinc-950 py-2">
             <div className="flex gap-2">
@@ -250,7 +293,9 @@ export function ProjectProfile(props: Props) {
       ) : (
         profile != null && (
           <>
-            <p className="mt-2 text-zinc-400">Gerar de novo substitui o perfil guardado.</p>
+            {shown?.section === undefined && (
+              <p className="mt-2 text-zinc-400">Gerar de novo substitui o perfil guardado.</p>
+            )}
             <button
               type="button"
               disabled={sending || previewing || saving || reading}
@@ -259,7 +304,13 @@ export function ProjectProfile(props: Props) {
             >
               Editar
             </button>
-            <ProfileView profile={profile} />
+            <ProfileView
+              profile={profile}
+              regenerateDisabled={
+                !ready || busy || previewing || editing || saving || reading || loadError !== null
+              }
+              onRegenerate={(section) => void ask(section)}
+            />
           </>
         )
       )}

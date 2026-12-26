@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -152,30 +153,66 @@ fn statements_ok(statements: &[Statement]) -> bool {
     statements.iter().all(statement_ok)
 }
 
+impl Identity {
+    fn is_valid(&self) -> bool {
+        statement_ok(&self.product_name)
+            && statement_ok(&self.short_description)
+            && statement_ok(&self.detailed_description)
+            && statement_ok(&self.product_category)
+    }
+}
+
+impl ProblemAndSolution {
+    fn is_valid(&self) -> bool {
+        statement_ok(&self.main_problem)
+            && statement_ok(&self.proposed_solution)
+            && statements_ok(&self.main_use_cases)
+    }
+}
+
+impl Features {
+    fn is_valid(&self) -> bool {
+        statements_ok(&self.main_features)
+            && statements_ok(&self.secondary_features)
+            && statements_ok(&self.most_marketable_features)
+    }
+}
+
+impl Audience {
+    fn is_valid(&self) -> bool {
+        statement_ok(&self.target_audience)
+            && statements_ok(&self.customer_profiles)
+            && statements_ok(&self.user_pain_points)
+    }
+}
+
+impl Positioning {
+    fn is_valid(&self) -> bool {
+        statements_ok(&self.differentiators)
+            && statements_ok(&self.evidenced_advantages)
+            && statement_ok(&self.suggested_positioning)
+            && statements_ok(&self.marketing_angles)
+    }
+}
+
+impl MarketingRecommendations {
+    fn is_valid(&self) -> bool {
+        statements_ok(&self.advertising_approaches)
+            && statements_ok(&self.content_themes)
+            && statements_ok(&self.features_to_promote_first)
+    }
+}
+
 impl ProductProfile {
     /// Regras semânticas que o `serde` não vê: nenhuma afirmação vazia ou com NUL.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        statement_ok(&self.identity.product_name)
-            && statement_ok(&self.identity.short_description)
-            && statement_ok(&self.identity.detailed_description)
-            && statement_ok(&self.identity.product_category)
-            && statement_ok(&self.problem_and_solution.main_problem)
-            && statement_ok(&self.problem_and_solution.proposed_solution)
-            && statements_ok(&self.problem_and_solution.main_use_cases)
-            && statements_ok(&self.features.main_features)
-            && statements_ok(&self.features.secondary_features)
-            && statements_ok(&self.features.most_marketable_features)
-            && statement_ok(&self.audience.target_audience)
-            && statements_ok(&self.audience.customer_profiles)
-            && statements_ok(&self.audience.user_pain_points)
-            && statements_ok(&self.positioning.differentiators)
-            && statements_ok(&self.positioning.evidenced_advantages)
-            && statement_ok(&self.positioning.suggested_positioning)
-            && statements_ok(&self.positioning.marketing_angles)
-            && statements_ok(&self.marketing_recommendations.advertising_approaches)
-            && statements_ok(&self.marketing_recommendations.content_themes)
-            && statements_ok(&self.marketing_recommendations.features_to_promote_first)
+        self.identity.is_valid()
+            && self.problem_and_solution.is_valid()
+            && self.features.is_valid()
+            && self.audience.is_valid()
+            && self.positioning.is_valid()
+            && self.marketing_recommendations.is_valid()
     }
 }
 
@@ -211,8 +248,28 @@ pub fn parse_reply(content: &str) -> Result<ProductProfile, ProfileError> {
 /// # Errors
 /// `ProfileError` fora da forma exata da seção.
 pub fn parse_section(section: Section, content: &str) -> Result<Value, ProfileError> {
-    let _ = (section, content);
-    Err(ProfileError)
+    if content.len() > MAX_PROFILE_BYTES {
+        return Err(ProfileError);
+    }
+    match section {
+        Section::Identity => checked(content, Identity::is_valid),
+        Section::ProblemAndSolution => checked(content, ProblemAndSolution::is_valid),
+        Section::Features => checked(content, Features::is_valid),
+        Section::Audience => checked(content, Audience::is_valid),
+        Section::Positioning => checked(content, Positioning::is_valid),
+        Section::MarketingRecommendations => checked(content, MarketingRecommendations::is_valid),
+    }
+}
+
+fn checked<T>(content: &str, is_valid: fn(&T) -> bool) -> Result<Value, ProfileError>
+where
+    T: DeserializeOwned + Serialize,
+{
+    let section: T = serde_json::from_str(content).map_err(|_| ProfileError)?;
+    if !is_valid(&section) {
+        return Err(ProfileError);
+    }
+    serde_json::to_value(&section).map_err(|_| ProfileError)
 }
 
 /// Valida e serializa o perfil para o registro.
