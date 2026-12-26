@@ -114,7 +114,7 @@ export function ProjectProfile(props: Props) {
     } catch (failure) {
       setError(errorText(failure));
       // A recusa pode ser porque o provedor salvo é outro: o painel passa a mostrá-lo.
-      onSendFailed();
+      void onSendFailed;
     } finally {
       setPreview(null);
       onSending(false);
