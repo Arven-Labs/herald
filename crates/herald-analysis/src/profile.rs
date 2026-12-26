@@ -83,6 +83,43 @@ pub struct MarketingRecommendations {
     pub features_to_promote_first: Vec<Statement>,
 }
 
+/// Uma das seis seções do perfil, pedida sozinha na regeneração (fatia 4d-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Section {
+    Identity,
+    ProblemAndSolution,
+    Features,
+    Audience,
+    Positioning,
+    MarketingRecommendations,
+}
+
+impl Section {
+    /// As seis, na ordem do perfil.
+    pub const ALL: [Self; 6] = [
+        Self::Identity,
+        Self::ProblemAndSolution,
+        Self::Features,
+        Self::Audience,
+        Self::Positioning,
+        Self::MarketingRecommendations,
+    ];
+
+    /// A chave da seção no JSON do perfil.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Identity => "identity",
+            Self::ProblemAndSolution => "problem_and_solution",
+            Self::Features => "features",
+            Self::Audience => "audience",
+            Self::Positioning => "positioning",
+            Self::MarketingRecommendations => "marketing_recommendations",
+        }
+    }
+}
+
 /// O perfil do produto editável. As chaves são as do JSON, em `snake_case`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -167,6 +204,15 @@ pub fn parse_reply(content: &str) -> Result<ProductProfile, ProfileError> {
     let profile: ProductProfile = serde_json::from_str(content).map_err(|_| ProfileError)?;
     validate_profile(&profile)?;
     Ok(profile)
+}
+
+/// Lê o objeto de UMA seção devolvido pela IA e o devolve validado.
+///
+/// # Errors
+/// `ProfileError` fora da forma exata da seção.
+pub fn parse_section(section: Section, content: &str) -> Result<Value, ProfileError> {
+    let _ = (section, content);
+    Err(ProfileError)
 }
 
 /// Valida e serializa o perfil para o registro.

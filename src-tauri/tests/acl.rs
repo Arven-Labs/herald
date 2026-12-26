@@ -196,6 +196,17 @@ fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() 
             Some("esse projeto não está no registro"),
         ),
         (
+            "regenerate_section",
+            serde_json::json!({
+                "id": 1,
+                "section": "audience",
+                "limits": {},
+                "token": "t",
+                "expected": { "provider": "ollama", "base_url": "http://127.0.0.1:9/v1", "model": "m" },
+            }),
+            Some("esse projeto não está no registro"),
+        ),
+        (
             "save_profile",
             serde_json::json!({ "id": 1, "profile": {}, "expected": {} }),
             Some("o perfil do produto não está no formato esperado"),

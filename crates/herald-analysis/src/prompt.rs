@@ -16,8 +16,9 @@ use herald_ai::openai::{self, ChatRequest, Client, Message, Role};
 use herald_core::escape::escape;
 use herald_core::scan::{Collected, Status};
 use serde::Serialize;
+use serde_json::Value;
 
-use crate::profile::{parse_reply, ProductProfile};
+use crate::profile::{parse_reply, ProductProfile, Section};
 use crate::provider::{validate_provider, ProviderConfig, ProviderError};
 
 /// Tentativas de sortear um delimitador que não apareça no conteúdo.
@@ -115,6 +116,8 @@ pub enum GenerateError {
     Request(Error),
     Provider(openai::Error),
     InvalidReply,
+    /// A resposta de uma regeneração veio fora do formato da seção.
+    InvalidSection,
 }
 
 impl fmt::Display for GenerateError {
@@ -126,6 +129,7 @@ impl fmt::Display for GenerateError {
             Self::InvalidReply => f.write_str(
                 "o provedor devolveu um perfil fora do formato esperado; nada foi gravado",
             ),
+            Self::InvalidSection => Ok(()),
         }
     }
 }
@@ -291,6 +295,37 @@ where
         });
     }
     Err(Error::Random)
+}
+
+/// Como `build_request_with`, pedindo uma seção só.
+///
+/// # Errors
+/// Os de `build_request_with`.
+pub fn build_section_request_with<F>(
+    collected: &Collected,
+    provider: &ProviderConfig,
+    section: Section,
+    random: F,
+) -> Result<ChatRequest, Error>
+where
+    F: FnMut() -> Result<[u8; DELIMITER_BYTES], Error>,
+{
+    let _ = section;
+    build_request_with(collected, provider, random)
+}
+
+/// Pede ao provedor uma seção do perfil e a devolve validada. Não grava nada.
+///
+/// # Errors
+/// Os de `complete_profile`, com `InvalidSection` no lugar de `InvalidReply`.
+pub async fn complete_section(
+    config: &ProviderConfig,
+    collected: &Collected,
+    api_key: Option<&str>,
+    section: Section,
+) -> Result<Value, GenerateError> {
+    let _ = (config, collected, api_key, section);
+    Err(GenerateError::InvalidSection)
 }
 
 /// Envia o conteúdo permitido ao provedor e devolve o perfil validado.

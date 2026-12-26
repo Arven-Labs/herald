@@ -144,7 +144,7 @@ fn the_app_manifest_lists_exactly_the_commands_the_capability_allows() {
     let squeezed: String = build.split_whitespace().collect();
     assert!(
         squeezed.contains(
-            r#".commands(&["import_folder","list_projects","open_project","remove_project","get_provider","save_provider","set_api_key","clear_api_key","preview_profile","generate_profile","load_profile","save_profile",])"#
+            r#".commands(&["import_folder","list_projects","open_project","remove_project","get_provider","save_provider","set_api_key","clear_api_key","preview_profile","generate_profile","regenerate_section","load_profile","save_profile",])"#
         ),
         "sem o AppManifest o Tauri não confere o ACL dos comandos do app:\n{build}"
     );
@@ -201,6 +201,7 @@ fn only_the_expected_commands_are_registered_with_the_webview() {
             "clear_api_key",
             "preview_profile",
             "generate_profile",
+            "regenerate_section",
             "load_profile",
             "save_profile"
         ]
@@ -419,6 +420,13 @@ fn the_screen_labels_exactly_the_profile_fields_and_bases_the_command_returns() 
         }
     }
     assert_eq!(front, rust);
+    // As seções que o `regenerate_section` aceita são as do perfil que a tela rotula.
+    let sections: BTreeSet<&str> = herald_analysis::Section::ALL
+        .into_iter()
+        .map(herald_analysis::Section::key)
+        .collect();
+    let labelled: BTreeSet<&str> = front.iter().filter_map(|f| f.split('.').next()).collect();
+    assert_eq!(sections, labelled);
 
     let bases: BTreeSet<String> = front_object("BASIS_LABELS")
         .iter()

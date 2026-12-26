@@ -11,12 +11,12 @@ pub mod prompt;
 pub mod provider;
 
 pub use profile::{
-    parse_reply, profile_from_bytes, profile_from_value, profile_to_bytes, validate_profile, Basis,
-    ProductProfile, ProfileError, Statement, MAX_PROFILE_BYTES,
+    parse_reply, parse_section, profile_from_bytes, profile_from_value, profile_to_bytes,
+    validate_profile, Basis, ProductProfile, ProfileError, Section, Statement, MAX_PROFILE_BYTES,
 };
 pub use prompt::{
-    build_request, build_request_with, complete_profile, preview, Error, GenerateError, Preview,
-    PreviewFile,
+    build_request, build_request_with, build_section_request_with, complete_profile,
+    complete_section, preview, Error, GenerateError, Preview, PreviewFile,
 };
 pub use provider::{
     provider_from_bytes, provider_to_bytes, validate_provider, ProviderConfig, ProviderError,
