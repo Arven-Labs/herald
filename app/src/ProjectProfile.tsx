@@ -71,7 +71,6 @@ export function ProjectProfile(props: Props) {
     void (async () => {
       try {
         const stored = await loadProfile(id);
-        if (read !== latest.current) return;
         setProfile(stored);
         setLoadError(null);
       } catch (failure) {
