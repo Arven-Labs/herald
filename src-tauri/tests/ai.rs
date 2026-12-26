@@ -16,11 +16,11 @@ use herald_analysis::{
 use herald_app_lib::ai::{
     clear_api_key_with as clear_api_key_confirmed, load_profile_with,
     prepare_send_with as prepare_send_confirmed, preview_registered_with, provider_view_with,
-    resolve_key_with, save_generated_with, save_profile_input_with, save_provider_with,
-    set_api_key_with as set_api_key_confirmed, AiState, ApiKeyReply, Confirmed, KeyStorage,
-    PreparedSend, KEY_REJECTED, MAX_API_KEY_BYTES, NOTICE_KEY_SESSION, PREVIEW_REQUIRED,
-    PREVIEW_STALE, PROVIDER_CHANGED, PROVIDER_CHANGED_CLEAR, PROVIDER_REQUIRED_KEY_CLEAR,
-    PROVIDER_REQUIRED_KEY_SET, PROVIDER_SETTING,
+    resolve_key_with, save_generated_with, save_profile_input_after, save_profile_input_with,
+    save_provider_with, set_api_key_with as set_api_key_confirmed, AiState, ApiKeyReply, Confirmed,
+    KeyStorage, PreparedSend, KEY_REJECTED, MAX_API_KEY_BYTES, NOTICE_KEY_SESSION,
+    PREVIEW_REQUIRED, PREVIEW_STALE, PROFILE_CHANGED, PROVIDER_CHANGED, PROVIDER_CHANGED_CLEAR,
+    PROVIDER_REQUIRED_KEY_CLEAR, PROVIDER_REQUIRED_KEY_SET, PROVIDER_SETTING,
 };
 use herald_app_lib::projects::DataDir;
 use herald_app_lib::{ImportGuard, LimitsInput, BUSY, PROJECT_NOT_FOUND, ROOT_CHANGED};
@@ -382,6 +382,100 @@ fn sample_profile() -> ProductProfile {
         }
     }))
     .expect("perfil de exemplo válido")
+}
+
+fn value(profile: &ProductProfile) -> serde_json::Value {
+    serde_json::to_value(profile).expect("valor do perfil")
+}
+
+fn named(name: &str) -> ProductProfile {
+    let mut profile = sample_profile();
+    profile.identity.product_name.text = name.to_string();
+    profile
+}
+
+/// Um projeto registrado, sem varredura nem provedor.
+fn registered(base: &Dir) -> (DataDir, i64) {
+    let dir = data_dir(base);
+    let folder = project(base);
+    let id = register(&dir, &folder);
+    (dir, id)
+}
+
+fn stored(dir: &DataDir, id: i64) -> ProductProfile {
+    load_profile_with(dir, id).expect("ler").expect("perfil")
+}
+
+#[test]
+fn an_edit_made_over_a_profile_that_changed_is_refused_and_writes_nothing() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    save_generated_with(&dir, id, &named("lido")).expect("o que a tela leu");
+    save_generated_with(&dir, id, &named("outra janela")).expect("outra janela gerou");
+
+    assert_eq!(
+        save_profile_input_with(&dir, id, value(&named("minha")), value(&named("lido")))
+            .unwrap_err(),
+        PROFILE_CHANGED
+    );
+    assert_eq!(stored(&dir, id), named("outra janela"));
+    assert_eq!(
+        save_profile_input_with(&dir, id, value(&named("minha")), serde_json::json!({}))
+            .unwrap_err(),
+        "o perfil do produto não está no formato esperado"
+    );
+    assert_eq!(stored(&dir, id), named("outra janela"));
+}
+
+#[test]
+fn a_write_between_the_read_and_the_save_is_a_conflict() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    save_generated_with(&dir, id, &named("lido")).expect("o que a tela leu");
+
+    let err = save_profile_input_after(
+        &dir,
+        id,
+        value(&named("minha")),
+        value(&named("lido")),
+        || save_generated_with(&dir, id, &named("outra janela")).expect("no meio"),
+    )
+    .unwrap_err();
+    assert_eq!(err, PROFILE_CHANGED);
+    assert_eq!(stored(&dir, id), named("outra janela"));
+}
+
+#[test]
+fn an_unreadable_stored_profile_is_a_conflict_and_stays_as_it_is() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    store_of(&dir)
+        .save_sent_profile(ProjectId::new(id), b"lixo")
+        .expect("banco editado à mão");
+
+    assert_eq!(
+        save_profile_input_with(&dir, id, value(&named("minha")), value(&named("lido")))
+            .unwrap_err(),
+        PROFILE_CHANGED
+    );
+    assert_eq!(
+        store_of(&dir).profile(ProjectId::new(id)).expect("ler"),
+        Some(b"lixo".to_vec())
+    );
+}
+
+#[test]
+fn the_same_profile_written_in_another_format_is_not_a_conflict() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    let pretty = serde_json::to_vec_pretty(&named("lido")).expect("json");
+    store_of(&dir)
+        .save_sent_profile(ProjectId::new(id), &pretty)
+        .expect("outra formatação");
+
+    save_profile_input_with(&dir, id, value(&named("minha")), value(&named("lido")))
+        .expect("o conteúdo é o mesmo");
+    assert_eq!(stored(&dir, id), named("minha"));
 }
 
 fn all_file_bytes(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
@@ -1077,7 +1171,7 @@ fn first_send_needs_a_matching_preview_and_later_sends_do_not() {
 }
 
 #[test]
-fn saving_an_edited_profile_does_not_confirm_the_first_send() {
+fn an_edit_keeps_the_first_send_confirmation() {
     let base = Dir::new();
     let dir = data_dir(&base);
     let project = project(&base);
@@ -1087,12 +1181,6 @@ fn saving_an_edited_profile_does_not_confirm_the_first_send() {
     save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
 
     let profile = sample_profile();
-    save_profile_input_with(
-        &dir,
-        id,
-        serde_json::to_value(&profile).expect("valor do perfil"),
-    )
-    .expect("perfil editado salvo sem envio");
     let preview =
         preview_registered_with(&dir, &guard, id, &LimitsInput::default()).expect("prévia");
 
@@ -1106,10 +1194,7 @@ fn saving_an_edited_profile_does_not_confirm_the_first_send() {
         || Err(KeyringError::Unavailable),
     )
     .unwrap_err();
-    assert_eq!(
-        err, PREVIEW_REQUIRED,
-        "salvar perfil editado não pode marcar o 1º envio como confirmado"
-    );
+    assert_eq!(err, PREVIEW_REQUIRED);
     prepare_send_with(
         &dir,
         &guard,
@@ -1133,14 +1218,10 @@ fn saving_an_edited_profile_does_not_confirm_the_first_send() {
     )
     .expect("depois do 1º envio confirmado, não pede prévia");
 
-    let mut editado = profile;
+    let mut editado = profile.clone();
     editado.identity.product_name.text = "Herald editado".to_string();
-    save_profile_input_with(
-        &dir,
-        id,
-        serde_json::to_value(&editado).expect("valor do perfil editado"),
-    )
-    .expect("salvar edição depois do 1º envio");
+    save_profile_input_with(&dir, id, value(&editado), value(&profile))
+        .expect("salvar edição depois do 1º envio");
     prepare_send_with(
         &dir,
         &guard,
@@ -1211,8 +1292,14 @@ fn edited_profile_is_validated_replaced_and_tied_to_an_existing_project() {
     let id = register(&dir, &project);
 
     assert_eq!(load_profile_with(&dir, id).expect("ler"), None);
-    let err = save_profile_input_with(&dir, id, serde_json::json!({})).unwrap_err();
+    let valido = value(&sample_profile());
+    let err = save_profile_input_with(&dir, id, serde_json::json!({}), valido.clone()).unwrap_err();
     assert_eq!(err, "o perfil do produto não está no formato esperado");
+    assert_eq!(
+        save_profile_input_with(&dir, id, valido.clone(), valido.clone()).unwrap_err(),
+        PROFILE_CHANGED,
+        "editar não cria um perfil que não existe"
+    );
     assert_eq!(load_profile_with(&dir, id).expect("ler"), None);
     assert_eq!(
         load_profile_with(&dir, 999).unwrap_err(),
@@ -1222,7 +1309,7 @@ fn edited_profile_is_validated_replaced_and_tied_to_an_existing_project() {
 
     let mut grande = serde_json::to_value(sample_profile()).expect("valor do perfil");
     grande["identity"]["product_name"]["text"] = serde_json::json!("x".repeat(MAX_PROFILE_BYTES));
-    let err = save_profile_input_with(&dir, id, grande).unwrap_err();
+    let err = save_profile_input_with(&dir, id, grande, valido.clone()).unwrap_err();
     assert_eq!(err, "o perfil do produto não está no formato esperado");
     assert_eq!(
         load_profile_with(&dir, id).expect("ler"),
@@ -1232,25 +1319,20 @@ fn edited_profile_is_validated_replaced_and_tied_to_an_existing_project() {
 
     let mut profile = sample_profile();
     save_generated_with(&dir, id, &profile).expect("perfil inicial");
+    let lido = value(&profile);
     profile.identity.product_name.text = "Herald editado".to_string();
-    save_profile_input_with(
-        &dir,
-        id,
-        serde_json::to_value(&profile).expect("valor do perfil"),
-    )
-    .expect("perfil editado");
+    save_profile_input_with(&dir, id, value(&profile), lido).expect("perfil editado");
     let loaded = load_profile_with(&dir, id)
         .expect("ler")
         .expect("perfil editado");
     assert_eq!(loaded.identity.product_name.text, "Herald editado");
     assert_eq!(loaded, profile);
 
-    let stor = store_of(&dir);
     assert_eq!(
-        stor.save_profile(ProjectId::new(999), b"x").unwrap_err(),
-        herald_store::Error::NotFound
+        save_profile_input_with(&dir, 999, value(&profile), value(&profile)).unwrap_err(),
+        PROJECT_NOT_FOUND,
+        "projeto removido não é conflito"
     );
-    drop(stor);
     let err = save_generated_with(&dir, 999, &profile).unwrap_err();
     assert_eq!(err, PROJECT_NOT_FOUND);
     assert_eq!(

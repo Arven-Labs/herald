@@ -559,11 +559,14 @@ async fn save_profile(
     dir: tauri::State<'_, Arc<DataDir>>,
     id: i64,
     profile: serde_json::Value,
+    expected: serde_json::Value,
 ) -> Result<(), String> {
     let dir = Arc::clone(dir.inner());
-    tauri::async_runtime::spawn_blocking(move || ai::save_profile_input_with(&dir, id, profile))
-        .await
-        .map_err(|_| "a gravação do perfil falhou".to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        ai::save_profile_input_with(&dir, id, profile, expected)
+    })
+    .await
+    .map_err(|_| "a gravação do perfil falhou".to_string())?
 }
 
 /// Liga ao `builder` o plugin de diálogo (só o lado Rust o usa: nenhuma capability o expõe à webview),

@@ -162,6 +162,11 @@ export function loadProfile(id: number): Promise<ProductProfile | null> {
   return invoke<ProductProfile | null>("load_profile", { id });
 }
 
+// `expected` é o perfil que a edição leu: o Rust recusa se o salvo for outro.
+export function saveProfile(id: number, profile: ProductProfile, expected: ProductProfile): Promise<void> {
+  return invoke<void>("save_profile", { id, profile, expected });
+}
+
 /** O Rust recusa com texto puro; um erro do próprio front vem como `Error`. */
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

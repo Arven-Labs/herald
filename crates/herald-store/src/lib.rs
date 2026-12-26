@@ -386,13 +386,21 @@ impl Store {
             .map_err(unavailable)
     }
 
-    /// Grava (ou substitui) o perfil editado do projeto, **sem** marcar o primeiro envio. Projeto
-    /// que não existe é `NotFound`.
+    /// Troca o perfil guardado por `data` se ele ainda for, byte a byte, `read`, **sem** marcar o
+    /// primeiro envio nem criar perfil. `false`: nada foi gravado. Comparar e gravar são um só
+    /// comando SQL, então outro processo não escreve no meio.
     ///
     /// # Errors
-    /// `NotFound` ou `Unavailable`.
-    pub fn save_profile(&self, id: ProjectId, data: &[u8]) -> Result<(), Error> {
-        save_profile_inner(&self.conn, id, data, false)
+    /// `Unavailable`.
+    pub fn replace_profile(&self, id: ProjectId, read: &[u8], data: &[u8]) -> Result<bool, Error> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE profiles SET data = ?3 WHERE project_id = ?1 AND data = ?2",
+                params![id.0, read, data],
+            )
+            .map_err(unavailable)?;
+        Ok(changed == 1)
     }
 
     /// Grava o perfil devolvido por uma geração que já passou pela confirmação do 1º envio (`T2`) e
@@ -401,11 +409,27 @@ impl Store {
     /// # Errors
     /// `NotFound` ou `Unavailable`.
     pub fn save_sent_profile(&self, id: ProjectId, data: &[u8]) -> Result<(), Error> {
-        save_profile_inner(&self.conn, id, data, true)
+        immediate(&self.conn, |conn| {
+            let exists: Option<i64> = conn
+                .query_row("SELECT 1 FROM projects WHERE id = ?1", [id.0], |row| {
+                    row.get(0)
+                })
+                .optional()
+                .map_err(unavailable)?;
+            if exists.is_none() {
+                return Err(Error::NotFound);
+            }
+            conn.execute(
+                "INSERT INTO profiles(project_id, data, first_send) VALUES (?1, ?2, 1) \
+                 ON CONFLICT(project_id) DO UPDATE SET data = excluded.data, first_send = 1",
+                params![id.0, data],
+            )
+            .map_err(unavailable)?;
+            Ok(())
+        })
     }
 
-    /// O projeto já teve um primeiro envio confirmado e gravado? Existir perfil editado salvo por
-    /// [`Store::save_profile`] não conta.
+    /// O projeto já teve um primeiro envio confirmado e gravado?
     ///
     /// # Errors
     /// `Unavailable`.
@@ -449,41 +473,6 @@ impl Store {
             .map_err(unavailable)?;
         Ok(())
     }
-}
-
-fn save_profile_inner(
-    conn: &Connection,
-    id: ProjectId,
-    data: &[u8],
-    sent: bool,
-) -> Result<(), Error> {
-    immediate(conn, |conn| {
-        let exists: Option<i64> = conn
-            .query_row("SELECT 1 FROM projects WHERE id = ?1", [id.0], |row| {
-                row.get(0)
-            })
-            .optional()
-            .map_err(unavailable)?;
-        if exists.is_none() {
-            return Err(Error::NotFound);
-        }
-        if sent {
-            conn.execute(
-                "INSERT INTO profiles(project_id, data, first_send) VALUES (?1, ?2, 1) \
-                 ON CONFLICT(project_id) DO UPDATE SET data = excluded.data, first_send = 1",
-                params![id.0, data],
-            )
-            .map_err(unavailable)?;
-        } else {
-            conn.execute(
-                "INSERT INTO profiles(project_id, data) VALUES (?1, ?2) \
-                 ON CONFLICT(project_id) DO UPDATE SET data = excluded.data",
-                params![id.0, data],
-            )
-            .map_err(unavailable)?;
-        }
-        Ok(())
-    })
 }
 
 #[cfg(test)]
