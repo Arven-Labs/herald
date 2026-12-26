@@ -160,6 +160,26 @@ fn a_key_is_not_cleared_for_a_provider_other_than_the_one_shown() {
     clear_api_key_confirmed(&dir, &state, &saved, || Ok(keyring_of(&mock)))
         .expect("com o provedor mostrado, apaga");
     assert_eq!(stored(), None);
+
+    // Sem chaveiro a chave fica na sessão, e a recusa também não a apaga. O mostrado difere só no
+    // modelo: a comparação é do provedor inteiro, não do endereço.
+    let locked = || Err(KeyringError::Unavailable);
+    set_api_key_confirmed(&dir, &state, "chave-na-sessao", &saved, locked).expect("sessão");
+    let other_model = ProviderConfig {
+        model: "outro-modelo".to_string(),
+        ..saved.clone()
+    };
+    let refused = clear_api_key_confirmed(&dir, &state, &other_model, locked);
+    assert_eq!(refused, Err(PROVIDER_CHANGED_CLEAR.to_string()));
+    assert_eq!(
+        resolve_key_with(&account("http://127.0.0.1:9/v1"), &state, locked).as_deref(),
+        Some("chave-na-sessao")
+    );
+    let refused = set_api_key_confirmed(&dir, &state, "chave-de-outro", &other_model, locked);
+    assert_eq!(
+        refused.map(|reply| reply.storage),
+        Err(PROVIDER_CHANGED.to_string())
+    );
 }
 
 fn prepare_send_with<F>(
