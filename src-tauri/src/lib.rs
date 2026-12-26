@@ -468,11 +468,12 @@ async fn set_api_key(
 async fn clear_api_key(
     dir: tauri::State<'_, Arc<DataDir>>,
     state: tauri::State<'_, Arc<AiState>>,
+    expected: ProviderConfig,
 ) -> Result<(), String> {
     let dir = Arc::clone(dir.inner());
     let state = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        ai::clear_api_key_with(&dir, &state, Keyring::system)
+        ai::clear_api_key_with(&dir, &state, &expected, Keyring::system)
     })
     .await
     .map_err(|_| "a remoção da chave falhou".to_string())?

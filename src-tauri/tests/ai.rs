@@ -14,12 +14,13 @@ use herald_analysis::{
     profile_from_value, ProductProfile, ProviderConfig, ProviderKind, MAX_PROFILE_BYTES,
 };
 use herald_app_lib::ai::{
-    clear_api_key_with, load_profile_with, prepare_send_with as prepare_send_confirmed,
-    preview_registered_with, provider_view_with, resolve_key_with, save_generated_with,
-    save_profile_input_with, save_provider_with, set_api_key_with as set_api_key_confirmed,
-    AiState, ApiKeyReply, Confirmed, KeyStorage, PreparedSend, KEY_REJECTED, MAX_API_KEY_BYTES,
-    NOTICE_KEY_SESSION, PREVIEW_REQUIRED, PREVIEW_STALE, PROVIDER_CHANGED,
-    PROVIDER_REQUIRED_KEY_CLEAR, PROVIDER_REQUIRED_KEY_SET, PROVIDER_SETTING,
+    clear_api_key_with as clear_api_key_confirmed, load_profile_with,
+    prepare_send_with as prepare_send_confirmed, preview_registered_with, provider_view_with,
+    resolve_key_with, save_generated_with, save_profile_input_with, save_provider_with,
+    set_api_key_with as set_api_key_confirmed, AiState, ApiKeyReply, Confirmed, KeyStorage,
+    PreparedSend, KEY_REJECTED, MAX_API_KEY_BYTES, NOTICE_KEY_SESSION, PREVIEW_REQUIRED,
+    PREVIEW_STALE, PROVIDER_CHANGED, PROVIDER_CHANGED_CLEAR, PROVIDER_REQUIRED_KEY_CLEAR,
+    PROVIDER_REQUIRED_KEY_SET, PROVIDER_SETTING,
 };
 use herald_app_lib::projects::DataDir;
 use herald_app_lib::{ImportGuard, LimitsInput, BUSY, PROJECT_NOT_FOUND, ROOT_CHANGED};
@@ -124,6 +125,41 @@ where
     F: FnOnce() -> Result<Keyring, KeyringError>,
 {
     set_api_key_confirmed(dir, state, key, &shown(dir), open)
+}
+
+fn clear_api_key_with<F>(dir: &DataDir, state: &AiState, open: F) -> Result<(), String>
+where
+    F: FnOnce() -> Result<Keyring, KeyringError>,
+{
+    clear_api_key_confirmed(dir, state, &shown(dir), open)
+}
+
+#[test]
+fn a_key_is_not_cleared_for_a_provider_other_than_the_one_shown() {
+    let base = Dir::new();
+    let dir = data_dir(&base);
+    let state = AiState::new();
+    let saved = provider("http://127.0.0.1:9/v1");
+    let other = provider("http://127.0.0.1:10/v1");
+    save_provider_with(&dir, &saved).expect("provedor");
+    let mock = mock_store();
+    set_api_key_confirmed(&dir, &state, "chave-guardada", &saved, || {
+        Ok(keyring_of(&mock))
+    })
+    .expect("guardar");
+    let stored = || {
+        resolve_key_with(&account("http://127.0.0.1:9/v1"), &state, || {
+            Ok(keyring_of(&mock))
+        })
+    };
+
+    let refused = clear_api_key_confirmed(&dir, &state, &other, || Ok(keyring_of(&mock)));
+    assert_eq!(refused, Err(PROVIDER_CHANGED_CLEAR.to_string()));
+    assert_eq!(stored().as_deref(), Some("chave-guardada"), "nada apagado");
+
+    clear_api_key_confirmed(&dir, &state, &saved, || Ok(keyring_of(&mock)))
+        .expect("com o provedor mostrado, apaga");
+    assert_eq!(stored(), None);
 }
 
 fn prepare_send_with<F>(

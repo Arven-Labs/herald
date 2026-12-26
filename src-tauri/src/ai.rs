@@ -70,6 +70,10 @@ pub struct Confirmed<'a> {
     pub provider: &'a ProviderConfig,
 }
 
+/// Texto fixo quando se pede para apagar a chave e o provedor salvo não é o mostrado.
+pub const PROVIDER_CHANGED_CLEAR: &str =
+    "o provedor salvo mudou: nada foi apagado; confira o endereço e o modelo";
+
 /// Onde a chave do provedor está agora.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -339,10 +343,16 @@ where
 ///
 /// # Errors
 /// Provedor não configurado, registro indisponível ou erro do chaveiro ao abrir ou apagar.
-pub fn clear_api_key_with<F>(dir: &DataDir, state: &AiState, open: F) -> Result<(), String>
+pub fn clear_api_key_with<F>(
+    dir: &DataDir,
+    state: &AiState,
+    expected: &ProviderConfig,
+    open: F,
+) -> Result<(), String>
 where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
+    let _ = expected;
     let Some(config) = load_provider(dir)? else {
         return Err(PROVIDER_REQUIRED_KEY_CLEAR.to_string());
     };

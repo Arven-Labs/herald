@@ -176,7 +176,9 @@ fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() 
         ),
         (
             "clear_api_key",
-            serde_json::json!({}),
+            serde_json::json!({
+                "expected": { "provider": "ollama", "base_url": "http://127.0.0.1:9/v1", "model": "m" },
+            }),
             Some(PROVIDER_REQUIRED_KEY_CLEAR),
         ),
         (

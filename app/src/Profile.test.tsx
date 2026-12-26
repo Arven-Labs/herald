@@ -336,6 +336,8 @@ describe("o provedor", () => {
     await openProfile("site");
     expect(button("Ver o que será enviado")).toBeDisabled();
     expect(button("Salvar provedor")).toBeDisabled();
+    // Com o salvamento em voo, abrir o painel não lê o provedor antigo por cima.
+    expect(calls("get_provider")).toHaveLength(1);
     await act(async () => save.resolve(null));
     await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
     expect(field("endereço").value).toBe(OTHER.base_url);
@@ -425,8 +427,109 @@ describe("a chave", () => {
     expect(await screen.findByText("chave guardada no chaveiro")).toBeInTheDocument();
     await userEvent.click(button("Apagar chave"));
     expect(await screen.findByText(error)).toBeInTheDocument();
-    expect(calls("clear_api_key")).toHaveLength(1);
+    expect(calls("clear_api_key")).toEqual([["clear_api_key", { expected: CONFIG }]]);
     expect(calls("get_provider")).toHaveLength(2);
+  });
+
+  it("o estado da chave só aparece quando o formulário é o salvo", async () => {
+    render(<App />);
+    await openProfile();
+    await loaded();
+    expect(screen.getByText(NO_KEY)).toBeInTheDocument();
+    await retype("endereço", OTHER.base_url);
+    expect(screen.queryByText(NO_KEY)).not.toBeInTheDocument();
+    await retype("endereço", VIEW.base_url);
+    expect(screen.getByText(NO_KEY)).toBeInTheDocument();
+  });
+
+  it("o motivo da recusa fica quando a releitura também falha", async () => {
+    const refused = "o chaveiro do sistema está bloqueado ou recusou o acesso";
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), failing("o registro de projetos está indisponível")),
+      clear_api_key: () => Promise.reject(refused),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await userEvent.click(button("Apagar chave"));
+    expect(await screen.findByText(refused)).toBeInTheDocument();
+    await waitFor(() => expect(button("Salvar provedor")).toBeEnabled());
+    expect(screen.getByText(refused)).toBeInTheDocument();
+  });
+});
+
+describe("a confirmação fica presa ao provedor da prévia", () => {
+  it.each([
+    ["outro provedor salvo: a prévia some", OTHER, false],
+    ["o mesmo provedor: a prévia fica", VIEW, true],
+  ])("reler com %s", async (_, second, stays) => {
+    route({ get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(second)) });
+    render(<App />);
+    await openPreview();
+    await openProfile();
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(2));
+    await loaded(second.base_url);
+    expect(screen.queryByRole("button", { name: "Enviar" }) !== null).toBe(stays);
+  });
+
+  it("um campo editado e desfeito não esconde o provedor novo depois da recusa", async () => {
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER)),
+      generate_profile: () => Promise.reject(CHANGED),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await userEvent.type(field("modelo"), "a{Backspace}");
+    await userEvent.click(button("Ver o que será enviado"));
+    await screen.findByText(SENTENCE);
+    await userEvent.click(button("Enviar"));
+    await screen.findByText(CHANGED);
+    await loaded(OTHER.base_url);
+  });
+
+  it.each([
+    ["clicar em Perfil", () => openProfile()],
+    ["salvar o provedor", () => userEvent.click(button("Salvar provedor"))],
+  ])("o erro do envio some ao %s", async (_, act_) => {
+    route({
+      generate_profile: () => Promise.reject(CHANGED),
+      save_provider: () => Promise.resolve(null),
+    });
+    render(<App />);
+    await openPreview();
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument();
+    await act_();
+    await waitFor(() => expect(screen.queryByText(CHANGED)).not.toBeInTheDocument());
+  });
+});
+
+describe("leituras do perfil fora de ordem", () => {
+  it("a primeira leitura que responde depois da segunda é ignorada", async () => {
+    const first = pending();
+    route({ load_profile: inOrder(first.promise, Promise.resolve(profileOf("Perfil novo"))) });
+    render(<App />);
+    await openProfile();
+    await openProfile();
+    expect(await screen.findByText("Perfil novo")).toBeInTheDocument();
+    await act(async () => first.resolve(profileOf("Perfil antigo")));
+    expect(screen.queryByText("Perfil antigo")).not.toBeInTheDocument();
+    expect(screen.getByText("Perfil novo")).toBeInTheDocument();
+  });
+
+  it("uma leitura que falha depois da geração não põe erro ao lado do perfil novo", async () => {
+    const late = pending();
+    route({
+      load_profile: () => late.promise,
+      generate_profile: () => Promise.resolve(profileOf("Perfil novo")),
+    });
+    render(<App />);
+    await openPreview();
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText("Perfil novo")).toBeInTheDocument();
+    await act(async () => late.reject("o perfil não pôde ser lido"));
+    expect(screen.queryByText("o perfil não pôde ser lido")).not.toBeInTheDocument();
   });
 });
 
