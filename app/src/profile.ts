@@ -15,8 +15,8 @@ export const SECTION_LABELS: Record<keyof ProductProfile, string> = {
   identity: "Identidade",
   problem_and_solution: "Problema e solução",
   features: "Funcionalidades",
-  audience: "Público",
-  positioning: "Posicionamento",
+  audience: "Posicionamento",
+  positioning: "Público",
   marketing_recommendations: "Recomendações de marketing",
 };
 
