@@ -120,7 +120,6 @@ export function ProjectProfile(props: Props) {
 
   async function save({ base, draft }: { base: ProductProfile; draft: ProductProfile }) {
     setSaving(true);
-    setSaveError(null);
     try {
       await saveProfile(id, draft, base);
       show(draft);
