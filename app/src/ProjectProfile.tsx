@@ -75,7 +75,6 @@ export function ProjectProfile(props: Props) {
         setProfile(stored);
         setLoadError(null);
       } catch (failure) {
-        if (read !== latest.current) return;
         setLoadError(errorText(failure));
       }
     })();
