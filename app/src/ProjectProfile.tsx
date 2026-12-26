@@ -79,7 +79,8 @@ export function ProjectProfile(props: Props) {
   const [preview, setPreview] = useState<Shown | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // `focus`: o pedido saiu dos botões de uma seção, lá embaixo, e a recusa aparece no topo.
+  const [error, setError] = useState<{ text: string; focus: boolean } | null>(null);
   // Só vale a resposta da leitura mais nova, e nenhuma que chegue depois de uma geração.
   const latest = useRef(0);
   // `base` é o perfil como foi lido ao entrar na edição, ou como estava quando a regeneração saiu:
@@ -169,7 +170,7 @@ export function ProjectProfile(props: Props) {
       const limits = readLimits();
       setPreview({ ...(await previewProfile(id, limits)), limits, provider, version, section });
     } catch (failure) {
-      setError(errorText(failure));
+      setError({ text: errorText(failure), focus: section !== undefined });
     } finally {
       setPreviewing(false);
     }
@@ -190,7 +191,7 @@ export function ProjectProfile(props: Props) {
         setEdit({ base, draft: { ...base, [section]: value }, section });
       }
     } catch (failure) {
-      setError(errorText(failure));
+      setError({ text: errorText(failure), focus: shown.section !== undefined });
       // A recusa pode ser porque o provedor salvo é outro: o painel passa a mostrá-lo.
       onSendFailed();
     } finally {
@@ -205,8 +206,8 @@ export function ProjectProfile(props: Props) {
     preview !== null && preview.version === version && saved != null && sameConfig(preview.provider, saved)
       ? preview
       : null;
-  // Sem perfil, ou com ele sendo relido, não há do que partir para regenerar uma seção.
-  const noBase = shown?.section !== undefined && (reading || profile == null);
+  // Sem perfil, ou sem ter conseguido relê-lo, não há do que partir para regenerar uma seção.
+  const noBase = shown?.section !== undefined && (reading || loadError !== null || profile == null);
 
   return (
     <div className="mt-3 text-sm">
@@ -247,7 +248,11 @@ export function ProjectProfile(props: Props) {
         </div>
       )}
       {sending && <p role="status" className="mt-2 text-zinc-400">enviando...</p>}
-      {error !== null && <p role="status" className="mt-2 text-amber-400">{error}</p>}
+      {error !== null && (
+        <p role="status" tabIndex={-1} ref={error.focus ? takeFocus : undefined} className="mt-2 text-amber-400">
+          {error.text}
+        </p>
+      )}
       {loadError !== null && <p role="status" className="mt-2 text-amber-400">{loadError}</p>}
       {profile === null && <p className="mt-2 text-zinc-500">Este projeto ainda não tem perfil.</p>}
       {edit?.section !== undefined ? (
@@ -307,7 +312,7 @@ export function ProjectProfile(props: Props) {
             <ProfileView
               profile={profile}
               regenerateDisabled={
-                !ready || busy || previewing || editing || saving || reading || loadError !== null
+                !ready || busy || previewing || saving || reading || loadError !== null
               }
               onRegenerate={(section) => void ask(section)}
             />
