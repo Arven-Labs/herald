@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   errorText,
   generateProfile,
   loadProfile,
   previewProfile,
+  saveProfile,
   type Preview,
   type ProductProfile,
   type ProviderConfig,
   type ProviderView,
 } from "./api";
 import type { LimitsInput } from "./limits";
+import { hasEmptyText } from "./profile";
+import { ProfileEditor } from "./ProfileEditor";
 import { ProfileView } from "./ProfileView";
 import { configOf, sameConfig } from "./useProvider";
 
@@ -34,6 +37,8 @@ interface Props {
   readLimits: () => LimitsInput;
   onSending: (sending: boolean) => void;
   onSendFailed: () => void;
+  /** Há um rascunho aberto: o `App` trava o que o jogaria fora. */
+  onEditing: (editing: boolean) => void;
 }
 
 // Endereço, modelo e host vêm de quem configurou: `bdi` impede que um controle de direção neles
@@ -56,7 +61,7 @@ function Destination({ files, view }: { files: number; view: ProviderView }) {
 // (ADR 0005, T3).
 export function ProjectProfile(props: Props) {
   const { id, opening, providerPending, saved, version } = props;
-  const { ready, busy, sending, readLimits, onSending, onSendFailed } = props;
+  const { ready, busy, sending, readLimits, onSending, onSendFailed, onEditing } = props;
   // `undefined`: ainda não lido (ou a leitura falhou). `null`: o projeto não tem perfil.
   const [profile, setProfile] = useState<ProductProfile | null | undefined>(undefined);
   const [preview, setPreview] = useState<Shown | null>(null);
@@ -65,21 +70,63 @@ export function ProjectProfile(props: Props) {
   const [error, setError] = useState<string | null>(null);
   // Só vale a resposta da leitura mais nova, e nenhuma que chegue depois de uma geração.
   const latest = useRef(0);
+  // `base` é o perfil como foi lido ao entrar na edição: vai ao Rust como o esperado.
+  const [edit, setEdit] = useState<{ base: ProductProfile; draft: ProductProfile } | null>(null);
+  const [saving, setSaving] = useState(false);
+  // Separado de `error`, que uma operação do provedor apaga.
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const editing = edit !== null;
+
+  const read = useCallback(async () => {
+    const turn = ++latest.current;
+    try {
+      const stored = await loadProfile(id);
+      if (turn !== latest.current) return;
+      setProfile(stored);
+      setLoadError(null);
+    } catch (failure) {
+      if (turn !== latest.current) return;
+      setLoadError(errorText(failure));
+    }
+  }, [id]);
 
   useEffect(() => {
-    const read = ++latest.current;
-    void (async () => {
-      try {
-        const stored = await loadProfile(id);
-        if (read !== latest.current) return;
-        setProfile(stored);
-        setLoadError(null);
-      } catch (failure) {
-        if (read !== latest.current) return;
-        setLoadError(errorText(failure));
-      }
-    })();
-  }, [id, opening]);
+    void read();
+  }, [read, opening]);
+
+  useEffect(() => {
+    onEditing(editing);
+    return () => onEditing(false);
+  }, [editing, onEditing]);
+
+  function startEdit(stored: ProductProfile) {
+    setPreview(null);
+    setError(null);
+    setSaveError(null);
+    setEdit({ base: stored, draft: stored });
+  }
+
+  async function save({ base, draft }: { base: ProductProfile; draft: ProductProfile }) {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveProfile(id, draft, base);
+      latest.current++;
+      setLoadError(null);
+      setProfile(draft);
+      setEdit(null);
+    } catch (failure) {
+      // Depois de "Cancelar" não há rascunho, e o aviso só aparece dentro da edição.
+      setSaveError(errorText(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function cancel() {
+    setEdit(null);
+    void read();
+  }
 
   // O erro de uma prévia ou de um envio não sobrevive a um clique em "Perfil" nem a uma operação
   // do provedor, que é como se resolve a causa dele.
@@ -132,7 +179,7 @@ export function ProjectProfile(props: Props) {
     <div className="mt-3 text-sm">
       <button
         type="button"
-        disabled={!ready || busy || previewing}
+        disabled={!ready || busy || previewing || editing || saving}
         onClick={() => void ask()}
         className={BUTTON}
       >
@@ -160,11 +207,51 @@ export function ProjectProfile(props: Props) {
       {error !== null && <p role="status" className="mt-2 text-amber-400">{error}</p>}
       {loadError !== null && <p role="status" className="mt-2 text-amber-400">{loadError}</p>}
       {profile === null && <p className="mt-2 text-zinc-500">Este projeto ainda não tem perfil.</p>}
-      {profile != null && (
+      {edit !== null ? (
         <>
-          <p className="mt-2 text-zinc-400">Gerar de novo substitui o perfil guardado.</p>
-          <ProfileView profile={profile} />
+          <div className="sticky top-0 mt-2 bg-zinc-950 py-2">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={saving || hasEmptyText(edit.draft)}
+                onClick={() => void save(edit)}
+                className={BUTTON}
+              >
+                Salvar
+              </button>
+              {/* Nunca desabilitado: é a saída da trava que o rascunho põe no `App`. */}
+              <button type="button" onClick={cancel} className={BUTTON}>
+                Cancelar
+              </button>
+            </div>
+            {hasEmptyText(edit.draft) && (
+              <p role="status" className="mt-2 text-amber-400">
+                preencha ou remova os campos vazios antes de salvar
+              </p>
+            )}
+            {saveError !== null && <p role="status" className="mt-2 text-amber-400">{saveError}</p>}
+          </div>
+          <ProfileEditor
+            draft={edit.draft}
+            disabled={saving}
+            onChange={(draft) => setEdit({ ...edit, draft })}
+          />
         </>
+      ) : (
+        profile != null && (
+          <>
+            <p className="mt-2 text-zinc-400">Gerar de novo substitui o perfil guardado.</p>
+            <button
+              type="button"
+              disabled={sending || previewing || saving}
+              onClick={() => startEdit(profile)}
+              className={`${BUTTON} mt-2`}
+            >
+              Editar
+            </button>
+            <ProfileView profile={profile} />
+          </>
+        )
       )}
     </div>
   );

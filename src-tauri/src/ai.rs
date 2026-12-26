@@ -496,20 +496,38 @@ pub fn load_profile_with(dir: &DataDir, id: i64) -> Result<Option<ProductProfile
 }
 
 /// Valida e grava um perfil editado vindo da tela, **sem** marcar o primeiro envio como
-/// confirmado (T2).
+/// confirmado (T2). `expected` é o perfil que a edição leu: se o salvo for outro, nada é gravado.
+/// A comparação é pelo conteúdo, e a gravação só acontece se os bytes comparados continuarem lá.
 ///
 /// # Errors
-/// Perfil inválido, projeto inexistente ou registro indisponível.
+/// Perfil inválido, projeto inexistente, perfil salvo diferente ou ilegível
+/// ([`PROFILE_CHANGED`]) ou registro indisponível.
 pub fn save_profile_input_with(
     dir: &DataDir,
     id: i64,
     value: Value,
-    _expected: Value,
+    expected: Value,
 ) -> Result<(), String> {
     let profile = profile_from_value(value).map_err(|error| error.to_string())?;
     let bytes = profile_to_bytes(&profile).map_err(|error| error.to_string())?;
+    let expected = profile_from_value(expected).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
-    store
-        .save_profile(ProjectId::new(id), &bytes)
-        .map_err(store_error_text)
+    let id = ProjectId::new(id);
+    store.get(id).map_err(store_error_text)?;
+    let changed = || PROFILE_CHANGED.to_string();
+    let read = store
+        .profile(id)
+        .map_err(store_error_text)?
+        .ok_or_else(changed)?;
+    if profile_from_bytes(&read).ok() != Some(expected) {
+        return Err(changed());
+    }
+    if store
+        .replace_profile(id, &read, &bytes)
+        .map_err(store_error_text)?
+    {
+        Ok(())
+    } else {
+        Err(changed())
+    }
 }

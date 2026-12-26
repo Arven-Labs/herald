@@ -37,6 +37,8 @@ export function App() {
   const [panelProject, setPanelProject] = useState<ProjectView | null>(null);
   const [opening, setOpening] = useState(0);
   const [sending, setSending] = useState(false);
+  // Rascunho do perfil aberto: trocar de projeto ou remover este o jogaria fora.
+  const [editing, setEditing] = useState(false);
   const provider = useProvider();
 
   // O provedor e o perfil só são lidos aqui: abrir o app não toca no chaveiro. Clicar de novo no
@@ -148,7 +150,7 @@ export function App() {
                   <button
                     type="button"
                     aria-label={`Perfil de ${project.name}`}
-                    disabled={sending}
+                    disabled={sending || editing}
                     onClick={() => openPanel(project)}
                     className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
                   >
@@ -157,7 +159,7 @@ export function App() {
                   <button
                     type="button"
                     aria-label={`Remover ${project.name}`}
-                    disabled={sending && panelProject?.id === project.id}
+                    disabled={(sending || editing) && panelProject?.id === project.id}
                     onClick={() => void remove(project.id)}
                     className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
                   >
@@ -178,6 +180,7 @@ export function App() {
           sending={sending}
           readLimits={() => parseLimits(readFields())}
           onSending={setSending}
+          onEditing={setEditing}
         />
       )}
       <form ref={form} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">

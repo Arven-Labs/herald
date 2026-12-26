@@ -13,12 +13,14 @@ interface Props {
   sending: boolean;
   readLimits: () => LimitsInput;
   onSending: (sending: boolean) => void;
+  onEditing: (editing: boolean) => void;
 }
 
 // O provedor é global (`useProvider`); o que é do projeto (prévia e perfil) fica em
 // `ProjectProfile`, recriado a cada projeto. A confirmação usa o provedor lido do Rust, nunca o
 // digitado, e o Rust recusa o envio se o salvo já for outro.
-export function ProfilePanel({ project, provider, opening, busy, sending, readLimits, onSending }: Props) {
+export function ProfilePanel(props: Props) {
+  const { project, provider, opening, busy, sending, readLimits, onSending, onEditing } = props;
   const { saved, draft, pending, error, notice, version } = provider;
   const matches = saved != null && sameConfig(saved, draft);
   const ready = matches && !pending && !sending;
@@ -56,6 +58,7 @@ export function ProfilePanel({ project, provider, opening, busy, sending, readLi
         readLimits={readLimits}
         onSending={onSending}
         onSendFailed={provider.refresh}
+        onEditing={onEditing}
       />
     </section>
   );

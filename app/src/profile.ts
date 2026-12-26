@@ -1,7 +1,7 @@
 // Seções, campos e origens do perfil, como a tela os mostra. O teste `config.rs` lê os dois objetos
 // abaixo, linha a linha, e exige o mesmo conjunto que o Rust serializa: uma chave por linha, com este
 // recuo, e o objeto fecha em `};`.
-import type { Basis, ProductProfile } from "./api";
+import type { Basis, ProductProfile, Statement } from "./api";
 
 type FieldLabels = { [S in keyof ProductProfile]: Record<keyof ProductProfile[S], string> };
 
@@ -54,3 +54,10 @@ export const FIELD_LABELS: FieldLabels = {
     features_to_promote_first: "Funcionalidades a divulgar primeiro",
   },
 };
+
+/** Alguma afirmação sem texto? O Rust recusaria o perfil. */
+export function hasEmptyText(profile: ProductProfile): boolean {
+  return Object.values(profile)
+    .flatMap((section) => Object.values(section as Record<string, Statement | Statement[]>).flat())
+    .some((statement) => statement.text.trim() === "");
+}
