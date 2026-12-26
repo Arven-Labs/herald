@@ -83,7 +83,7 @@ export function ProfileEditor({ draft, disabled, onChange }: Props) {
                       <button
                         type="button"
                         aria-label={`Adicionar em ${label}`}
-                        onClick={() => change(field, [...value, { text: "", basis: "assumption" }])}
+                        onClick={() => change(field, [...value, { text: "", basis: "inferred" }])}
                         className={`${SMALL} mt-1`}
                       >
                         Adicionar
