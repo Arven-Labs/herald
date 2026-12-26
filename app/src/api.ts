@@ -49,3 +49,112 @@ export function openProject(id: number, limits: LimitsInput): Promise<ImportRepl
 export function removeProject(id: number): Promise<ProjectList> {
   return invoke<ProjectList>("remove_project", { id });
 }
+
+// Espelham `herald-analysis` (perfil, prévia, provedor) e `src-tauri/src/ai.rs`.
+export type Basis = "confirmed" | "inferred" | "assumption";
+
+export interface Statement {
+  text: string;
+  basis: Basis;
+}
+
+export interface ProductProfile {
+  identity: {
+    product_name: Statement;
+    short_description: Statement;
+    detailed_description: Statement;
+    product_category: Statement;
+  };
+  problem_and_solution: {
+    main_problem: Statement;
+    proposed_solution: Statement;
+    main_use_cases: Statement[];
+  };
+  features: {
+    main_features: Statement[];
+    secondary_features: Statement[];
+    most_marketable_features: Statement[];
+  };
+  audience: {
+    target_audience: Statement;
+    customer_profiles: Statement[];
+    user_pain_points: Statement[];
+  };
+  positioning: {
+    differentiators: Statement[];
+    evidenced_advantages: Statement[];
+    suggested_positioning: Statement;
+    marketing_angles: Statement[];
+  };
+  marketing_recommendations: {
+    advertising_approaches: Statement[];
+    content_themes: Statement[];
+    features_to_promote_first: Statement[];
+  };
+}
+
+export type ProviderKind = "openai" | "ollama";
+
+export interface ProviderConfig {
+  provider: ProviderKind;
+  base_url: string;
+  model: string;
+}
+
+export type KeyStorage = "keyring" | "session" | "none";
+
+/** O provedor salvo, como o Rust o devolve: nunca a chave. */
+export interface ProviderView extends ProviderConfig {
+  has_key: boolean;
+  key_storage: KeyStorage;
+  keyring_available: boolean;
+}
+
+export interface ApiKeyReply {
+  storage: KeyStorage;
+  notice: string | null;
+}
+
+export interface PreviewFile {
+  path: string;
+  size: number;
+}
+
+export interface Preview {
+  files: PreviewFile[];
+  token: string;
+}
+
+export function getProvider(): Promise<ProviderView | null> {
+  return invoke<ProviderView | null>("get_provider");
+}
+
+export function saveProvider(config: ProviderConfig): Promise<void> {
+  return invoke<void>("save_provider", { config });
+}
+
+export function setApiKey(key: string): Promise<ApiKeyReply> {
+  return invoke<ApiKeyReply>("set_api_key", { key });
+}
+
+export function clearApiKey(): Promise<void> {
+  return invoke<void>("clear_api_key");
+}
+
+export function previewProfile(id: number, limits: LimitsInput): Promise<Preview> {
+  return invoke<Preview>("preview_profile", { id, limits });
+}
+
+// O `token` é obrigatório aqui: toda geração desta tela passa pela prévia.
+export function generateProfile(id: number, limits: LimitsInput, token: string): Promise<ProductProfile> {
+  return invoke<ProductProfile>("generate_profile", { id, limits, token });
+}
+
+export function loadProfile(id: number): Promise<ProductProfile | null> {
+  return invoke<ProductProfile | null>("load_profile", { id });
+}
+
+/** O Rust recusa com texto puro; um erro do próprio front vem como `Error`. */
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

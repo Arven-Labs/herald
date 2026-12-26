@@ -9,6 +9,7 @@ import {
   type ProjectView,
 } from "./api";
 import { FIELDS, parseLimits, type FieldValue, type LimitsInput } from "./limits";
+import { ProfilePanel } from "./ProfilePanel";
 
 const WAITING = "aguardando a escolha da pasta...";
 const OPENING = "varrendo o projeto...";
@@ -30,6 +31,10 @@ export function App() {
   const [listNotice, setListNotice] = useState<string | null>(null);
   const [replyNotice, setReplyNotice] = useState<string | null>(null);
   const [listProblem, setListProblem] = useState<string | null>(null);
+  // O projeto do painel do perfil é guardado inteiro: o painel não depende da lista, que pode voltar
+  // vazia com o registro indisponível enquanto um envio está em voo.
+  const [profileOf, setProfileOf] = useState<ProjectView | null>(null);
+  const [sending, setSending] = useState(false);
 
   const showList = useCallback((list: ProjectList) => {
     setProjects(list.projects);
@@ -86,6 +91,8 @@ export function App() {
     perform(OPENING, (limits) => openProject(id, limits), (reply) => reply.kind === "project_not_found");
 
   async function remove(id: number) {
+    // Fecha antes de chamar o Rust: nada se envia de um projeto em remoção.
+    setProfileOf((current) => (current?.id === id ? null : current));
     try {
       showList(await removeProject(id));
     } catch {
@@ -129,7 +136,17 @@ export function App() {
                   </button>
                   <button
                     type="button"
+                    aria-label={`Perfil de ${project.name}`}
+                    disabled={sending}
+                    onClick={() => setProfileOf(project)}
+                    className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
+                  >
+                    Perfil
+                  </button>
+                  <button
+                    type="button"
                     aria-label={`Remover ${project.name}`}
+                    disabled={sending && profileOf?.id === project.id}
                     onClick={() => void remove(project.id)}
                     className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
                   >
@@ -141,6 +158,15 @@ export function App() {
           </ul>
         )}
       </section>
+      {profileOf !== null && (
+        <ProfilePanel
+          project={profileOf}
+          busy={busy}
+          sending={sending}
+          readLimits={() => parseLimits(readFields())}
+          onSending={setSending}
+        />
+      )}
       <form ref={form} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {FIELDS.map((name) => (
           <label key={name} className="flex items-center justify-between gap-3 text-sm">
