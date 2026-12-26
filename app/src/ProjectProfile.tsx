@@ -84,7 +84,7 @@ export function ProjectProfile(props: Props) {
     setReading(true);
     try {
       const stored = await loadProfile(id);
-      if (turn !== latest.current) return;
+      if (turn !== latest.current) return void setReading(false);
       setProfile(stored);
       setLoadError(null);
     } catch (failure) {
