@@ -115,11 +115,17 @@ function pending() {
   return { promise, resolve, reject };
 }
 
-/** Uma resposta por chamada, na ordem; a última se repete. */
+/** Uma resposta por chamada, na ordem; a última se repete. Uma função só é chamada na sua vez. */
 function inOrder(...replies: unknown[]): Handler {
   let next = 0;
-  return () => replies[Math.min(next++, replies.length - 1)];
+  return () => {
+    const reply = replies[Math.min(next++, replies.length - 1)];
+    return typeof reply === "function" ? reply() : reply;
+  };
 }
+
+/** A rejeição nasce na chamada: criada antes, o Vitest a acusa como não tratada. */
+const failing = (error: string) => () => Promise.reject(error);
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
@@ -281,7 +287,7 @@ describe("o provedor", () => {
   it("depois de um erro de leitura, salvar traz a tela de volta", async () => {
     const error = "o registro de projetos está indisponível";
     route({
-      get_provider: inOrder(Promise.reject(error), Promise.resolve(VIEW)),
+      get_provider: inOrder(failing(error), Promise.resolve(VIEW)),
       save_provider: () => Promise.resolve(null),
     });
     render(<App />);
@@ -298,8 +304,8 @@ describe("o provedor", () => {
   it("clicar em Perfil do projeto aberto relê o provedor e o perfil", async () => {
     const error = "o registro de projetos está indisponível";
     route({
-      get_provider: inOrder(Promise.reject(error), Promise.resolve(VIEW)),
-      load_profile: inOrder(Promise.reject("o perfil não pôde ser lido"), Promise.resolve(profileOf("Loja da Ana"))),
+      get_provider: inOrder(failing(error), Promise.resolve(VIEW)),
+      load_profile: inOrder(failing("o perfil não pôde ser lido"), Promise.resolve(profileOf("Loja da Ana"))),
     });
     render(<App />);
     await openProfile();
