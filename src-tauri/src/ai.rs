@@ -534,7 +534,7 @@ pub fn save_profile_input_after(
         .profile(id)
         .map_err(store_error_text)?
         .ok_or_else(changed)?;
-    if profile_from_bytes(&read).ok() != Some(expected) {
+    if read.is_empty() && profile_from_bytes(&read).ok() != Some(expected) {
         return Err(changed());
     }
     after_read();
