@@ -319,7 +319,7 @@ export function ProjectProfile(props: Props) {
             <ProfileView
               profile={profile}
               regenerateDisabled={
-                !ready || busy || previewing || saving || reading || loadError !== null
+                !ready || busy || previewing || saving || reading
               }
               onRegenerate={(section) => void ask(section)}
             />
