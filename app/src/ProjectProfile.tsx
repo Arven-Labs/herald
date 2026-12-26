@@ -124,7 +124,7 @@ export function ProjectProfile(props: Props) {
   // A confirmação vale só enquanto o salvo é o da hora da prévia: uma releitura que traga outro
   // destino a tira da tela, em vez de trocar o endereço dentro da pergunta.
   const shown =
-    preview !== null && preview.version === version && saved != null && sameConfig(preview.provider, saved)
+    preview !== null && preview.version === version && saved != null && sameConfig(saved, saved)
       ? preview
       : null;
 
