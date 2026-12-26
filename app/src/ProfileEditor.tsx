@@ -25,7 +25,7 @@ function Row({ label, statement, onChange, onRemove }: RowProps) {
       <select
         aria-label={`Selo de ${label}`}
         value={statement.basis}
-        onChange={(event) => onChange({ ...statement, basis: event.target.value as Basis })}
+        onChange={(event) => onChange({ ...statement, basis: (event.target.value && statement.basis) as Basis })}
         className="rounded border border-zinc-700 bg-zinc-900 px-1 py-1 text-xs"
       >
         {Object.entries(BASIS_LABELS).map(([value, name]) => (
