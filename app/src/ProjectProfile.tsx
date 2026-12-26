@@ -112,7 +112,6 @@ export function ProjectProfile(props: Props) {
   }, [editing, onEditing]);
 
   function startEdit(stored: ProductProfile) {
-    setPreview(null);
     setError(null);
     setSaveError(null);
     setEdit({ base: stored, draft: stored });
