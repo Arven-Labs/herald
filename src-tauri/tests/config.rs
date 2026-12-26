@@ -120,6 +120,7 @@ fn the_only_capability_grants_just_the_app_commands_to_the_main_window() {
             "allow-clear-api-key",
             "allow-preview-profile",
             "allow-generate-profile",
+            "allow-regenerate-section",
             "allow-load-profile",
             "allow-save-profile"
         ])

@@ -795,7 +795,7 @@ describe("o perfil na tela", () => {
       .getAllByRole("heading", { level: 3 })
       .map((heading) => [
         heading.textContent,
-        ...within(heading.parentElement as HTMLElement)
+        ...within(heading.closest("section") as HTMLElement)
           .getAllByRole("group")
           .map((group) => group.querySelector("p")?.textContent),
       ]);
@@ -1332,9 +1332,85 @@ describe("regenerar uma seção", () => {
     expect(button("Regenerar Público")).toBeDisabled();
   });
 
+  it("com a prévia aberta, uma releitura que falhou trava o envio", async () => {
+    await openRegeneration({
+      load_profile: inOrder(
+        Promise.resolve(profileOf("Loja da Ana")),
+        failing("o perfil não pôde ser lido"),
+      ),
+    });
+    await askAudience();
+    expect(button("Enviar")).toBeEnabled();
+    await userEvent.click(button("Perfil de loja"));
+    await screen.findByText("o perfil não pôde ser lido");
+    expect(button("Enviar")).toBeDisabled();
+  });
+
+  it("com a prévia aberta, um perfil que sumiu trava o envio", async () => {
+    await openRegeneration({
+      load_profile: inOrder(Promise.resolve(profileOf("Loja da Ana")), Promise.resolve(null)),
+    });
+    await askAudience();
+    expect(button("Enviar")).toBeEnabled();
+    await userEvent.click(button("Perfil de loja"));
+    await screen.findByText("Este projeto ainda não tem perfil.");
+    expect(button("Enviar")).toBeDisabled();
+  });
+
+  it("com o provedor digitado diferente do salvo não dá para regenerar", async () => {
+    await openRegeneration();
+    const regenerate = await screen.findByRole("button", { name: "Regenerar Público" });
+    expect(regenerate).toBeEnabled();
+    await retype("endereço", "https://digitado.exemplo/v1");
+    expect(regenerate).toBeDisabled();
+  });
+
+  it.each([
+    ["open_project", "Abrir loja"],
+    ["preview_profile", "Ver o que será enviado"],
+  ])("com %s em voo não dá para regenerar", async (command, trigger) => {
+    await openRegeneration({ [command]: () => pending().promise });
+    const regenerate = await screen.findByRole("button", { name: "Regenerar Público" });
+    expect(regenerate).toBeEnabled();
+    await userEvent.click(button(trigger));
+    expect(calls(command)).toHaveLength(1);
+    expect(regenerate).toBeDisabled();
+  });
+
+  it("com um aceite ainda em voo depois do cancelar não dá para regenerar", async () => {
+    const save = pending();
+    await receiveProposal({ save_profile: () => save.promise });
+    await userEvent.click(button("Aceitar"));
+    await userEvent.click(button("Cancelar"));
+    expect(await screen.findByRole("button", { name: "Regenerar Público" })).toBeDisabled();
+    await act(async () => save.resolve(null));
+    expect(button("Regenerar Público")).toBeEnabled();
+  });
+
+  it.each(["preview_profile", "regenerate_section"])(
+    "a recusa de %s recebe o foco, para a tela rolar até ela",
+    async (command) => {
+      await openRegeneration({ [command]: failing(CHANGED) });
+      await userEvent.click(await screen.findByRole("button", { name: "Regenerar Público" }));
+      if (command === "regenerate_section") {
+        await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+      }
+      const refusal = await screen.findByText(CHANGED);
+      expect(document.activeElement).toBe(refusal);
+    },
+  );
+
+  it("a recusa da prévia do perfil inteiro não tira o foco do botão", async () => {
+    await openRegeneration({ preview_profile: failing(CHANGED) });
+    await userEvent.click(button("Ver o que será enviado"));
+    const refusal = await screen.findByText(CHANGED);
+    expect(document.activeElement).not.toBe(refusal);
+  });
+
   it("a prévia e a proposta recebem o foco, para a tela rolar até elas", async () => {
     await openRegeneration();
     await askAudience();
+    expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement).toContainElement(screen.getByText(EXTRA_LINE));
     await userEvent.click(button("Enviar"));
     await screen.findByRole("region", { name: "Proposta de Público" });

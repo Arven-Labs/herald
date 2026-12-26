@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -83,6 +83,29 @@ fn ask(webview: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<V
     .map(|reply| reply.deserialize::<Value>().expect("JSON da resposta"))
 }
 
+/// Lê cabeçalhos e corpo inteiros: responder com corpo por ler faz o cliente ver um reset.
+fn read_request(stream: &mut TcpStream) {
+    let mut request = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    loop {
+        if let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
+            let length = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if request.len() >= end + 4 + length {
+                return;
+            }
+        }
+        match stream.read(&mut chunk) {
+            Ok(n) if n > 0 => request.extend_from_slice(&chunk[..n]),
+            _ => return,
+        }
+    }
+}
+
 /// Atende UM pedido com `section` como resposta do modelo; devolve se algum pedido chegou.
 fn serve_once(section: &Value) -> (String, JoinHandle<bool>) {
     let body = json!({"choices": [{"message": {"content": section.to_string()}}]}).to_string();
@@ -95,8 +118,7 @@ fn serve_once(section: &Value) -> (String, JoinHandle<bool>) {
             if let Ok((mut stream, _)) = listener.accept() {
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
-                let mut chunk = [0_u8; 4096];
-                while matches!(stream.read(&mut chunk), Ok(n) if n == chunk.len()) {}
+                read_request(&mut stream);
                 let _ = stream.write_all(
                     format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -161,6 +183,26 @@ fn regenerating_returns_the_section_and_writes_nothing() {
     let project = ProjectId::new(id);
     assert_eq!(store.profile(project).expect("ler"), None);
     assert!(!store.first_send_done(project).expect("marca"));
+}
+
+#[test]
+fn regenerating_without_the_preview_token_is_refused_by_the_command() {
+    let base = Base::new();
+    let id = base.register();
+    let (_app, webview) = window(&base);
+    let config = json!({"provider": "ollama", "base_url": "http://127.0.0.1:9/v1", "model": "m"});
+    ask(&webview, "save_provider", json!({"config": config})).expect("salvar provedor");
+
+    let reply = ask(
+        &webview,
+        "regenerate_section",
+        json!({"id": id, "section": "audience", "limits": {}, "expected": config}),
+    );
+    let refusal = reply.expect_err("sem token o comando precisa recusar");
+    assert!(
+        refusal.to_string().contains("missing required key token"),
+        "{refusal}"
+    );
 }
 
 #[test]
