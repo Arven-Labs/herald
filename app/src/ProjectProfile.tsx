@@ -195,7 +195,7 @@ export function ProjectProfile(props: Props) {
       } else if (base != null) {
         const value = await regenerateSection(id, section, limits, token, provider);
         setSaveError(null);
-        setEdit({ base, draft: { ...base, [section]: value }, section });
+        setEdit({ base, draft: { ...base, [section]: value && base[section] }, section });
       }
     } catch (failure) {
       setError({ text: errorText(failure), focus: shown.section !== undefined });
