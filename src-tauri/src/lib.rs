@@ -538,13 +538,13 @@ async fn regenerate_section(
     id: i64,
     section: Section,
     limits: LimitsInput,
-    token: String,
+    token: Option<String>,
     expected: ProviderConfig,
 ) -> Result<serde_json::Value, String> {
     let dir = Arc::clone(dir.inner());
     let guard = Arc::clone(guard.inner());
     let state = Arc::clone(state.inner());
-    let prepared = prepare_send(dir, guard, state, id, limits, Some(token), expected).await?;
+    let prepared = prepare_send(dir, guard, state, id, limits, token, expected).await?;
     complete_section(
         &prepared.provider,
         &prepared.collected,
