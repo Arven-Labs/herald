@@ -1,10 +1,11 @@
-//! CLI do herald: `herald scan <pasta>` (ADR 0006, fatia 1b-2). Cliente fino do `herald-core`: resolve
-//! a raiz, varre e imprime o que o núcleo devolveu; o escape, o formato e o código de saída
-//! moram no núcleo (`render`), para os testes não dependerem de um processo.
+//! CLI do herald: `herald scan <pasta>` (ADR 0006, fatia 1b-2) e `herald capture <url> <saida.png>`
+//! (fatia 5c-1, em `capture`). Cliente fino do `herald-core`: resolve a raiz, varre e imprime o que
+//! o núcleo devolveu; o escape, o formato e o código de saída moram no núcleo (`render`), para os
+//! testes não dependerem de um processo.
 //!
-//! Códigos: 0 listagem completa (nunca "seguro para enviar"), 2 raiz inválida, 3 teto excedido,
-//! 4 varredura incompleta, 64 uso errado e 74 erro ao escrever a listagem (os dois últimos fora da
-//! tabela da ADR 0006, decisão da fatia 1b-2). Erros vão para stderr, com todo caminho escapado; o
+//! Códigos: 0 listagem completa (nunca "seguro para enviar") ou captura gravada, 2 entrada inválida,
+//! 3 teto excedido, 4 varredura incompleta, 5 captura recusada, 6 captura que falhou, 64 uso errado
+//! e 74 erro ao escrever. Erros vão para stderr, com todo caminho escapado; o
 //! `main` devolve `ExitCode` e não `Result`, porque o `Termination` de um `Result` imprimiria o
 //! erro com `Debug`. O stderr é escrito com `writeln!` e o erro ignorado: `eprintln!` entra em
 //! pânico (101) se o stderr for um cano fechado.
@@ -22,7 +23,7 @@ use herald_core::limits::Limits;
 use herald_core::render::{exit_code, render};
 use herald_core::scan::scan;
 
-const USAGE: &str = "uso: herald scan <pasta>";
+const USAGE: &str = "uso: herald scan <pasta>\nuso: herald capture <url> <saida.png> [--app-local]";
 
 /// Uma linha no stderr; o erro de escrita não muda nada (não há onde avisar).
 fn warn(message: &str) {
@@ -33,6 +34,10 @@ fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [cmd, dir] if cmd == "scan" => run_scan(Path::new(dir)),
+        [cmd, url, out] if cmd == "capture" => capture::run(url, Path::new(out), false),
+        [cmd, url, out, flag] if cmd == "capture" && flag == "--app-local" => {
+            capture::run(url, Path::new(out), true)
+        }
         _ => {
             warn(USAGE);
             ExitCode::from(64)

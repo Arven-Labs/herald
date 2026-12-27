@@ -122,7 +122,10 @@ fn a_local_app_is_saved_for_the_owner_only() {
     let url = format!("http://{}/", server("<body>ok".to_owned()));
     let output = herald(&["capture", &url, &out, "--app-local"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    assert_eq!(text(&output.stdout), format!("captura gravada em {out}\n"));
+    assert_eq!(
+        text(&output.stdout),
+        format!("herald: captura gravada em {out}\n")
+    );
     assert_eq!(text(&output.stderr), "");
     assert!(fs::read(&out).expect("png").starts_with(b"\x89PNG"));
     let mode = fs::metadata(&out).expect("meta").permissions().mode();
