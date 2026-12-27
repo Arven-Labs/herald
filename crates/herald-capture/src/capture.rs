@@ -394,7 +394,7 @@ pub(crate) fn verdict(
     match there().next_back().map(|entry| entry.outcome) {
         Some(Outcome::Refused(refusal)) => {
             let typed =
-                target.url.host() == url.host() && target.url.port_or_known_default() == Some(port);
+                target.url.host() == url.host() || target.url.port_or_known_default() == Some(port);
             let local = matches!(
                 refusal,
                 Refusal::LocalAddress | Refusal::OwnMachine | Refusal::LocalName
