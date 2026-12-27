@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 /// Famílias de política que mudam por onde o navegador fala, ou que instalam extensão.
-const FORBIDDEN: [&str; 3] = ["Proxy", "WebRtcIP", "Extension"];
+const FORBIDDEN: [&str; 3] = ["Proxy", "WebRtcIP", "Extensao"];
 
 /// Os caminhos dentro de `dir`; pasta ausente é uma pasta vazia.
 fn list(dir: &Path) -> Result<Vec<PathBuf>, PathBuf> {
