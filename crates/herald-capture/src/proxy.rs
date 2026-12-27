@@ -157,7 +157,7 @@ impl<N> Shared<N> {
     /// Anota o destino na chegada; `None` se o registro está cheio.
     fn record(&self, destination: &str) -> Option<usize> {
         let mut requests = lock(&self.requests);
-        if requests.entries.len() >= self.limits.log {
+        if requests.entries.len() > self.limits.log {
             requests.dropped += 1;
             return None;
         }
