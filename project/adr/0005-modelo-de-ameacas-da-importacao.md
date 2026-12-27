@@ -11,7 +11,7 @@ Convenção: cada afirmação sobre ferramenta diz se foi **medida** (rodei, e o
 Chave de API do provedor; conteúdo do repositório (pode ser privado); capturas de tela; perfil do produto, textos gerados e histórico de geração; arquivos locais do usuário fora do repositório; token do GitHub.
 
 ## Atacantes e fronteiras de confiança
-**Atacante:** autor de um repositório, pasta ou README hostil que o usuário importa (uma pasta pode vir de um zip extraído fora do app e com o `.git` junto; **importar zip dentro do app não existe no SPEC e exigiria ADR própria**: zip-slip, bomba, symlink); página navegada pela captura; texto devolvido pela IA (também não confiável); alguém que escreve num diretório que o app lê enquanto ele lê. **Fora de escopo:** malware local do mesmo usuário (lê o keyring e a memória do app de qualquer jeito) e o provedor de IA que o usuário escolheu confiar.
+**Atacante:** autor de um repositório, pasta ou README hostil que o usuário importa (uma pasta pode vir de um zip extraído fora do app e com o `.git` junto; **importar zip dentro do app não existe no SPEC e exigiria ADR própria**: zip-slip, bomba, symlink); página navegada pela captura; texto devolvido pela IA (também não confiável); alguém que escreve num diretório que o app lê enquanto ele lê. **Fora de escopo:** malware local do mesmo usuário (lê o keyring e a memória do app de qualquer jeito) e o provedor de IA que o usuário escolheu confiar. **Risco aceito na captura (dono, 2026-12-27, ADR 0011):** outro usuário da mesma máquina alcança a porta CDP do navegador; rever antes de distribuir o app.
 
 Fronteiras, onde o dado deixa de ser nosso e é validado **na entrada**:
 1. repositório → app (arquivos, nomes, caminhos, symlinks, `.git`, `.gitmodules`);
