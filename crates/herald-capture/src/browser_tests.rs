@@ -254,7 +254,7 @@ fn a_policy_file_that_is_not_understood_refuses() {
 fn a_policy_file_that_cannot_be_read_refuses() {
     let dir = Dir::new();
     let path = dir.write("managed/a.json", "{}");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0)).expect("chmod");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).expect("chmod");
     assert_eq!(managed_policy::check(&dir.0), Err(path));
 }
 
@@ -288,8 +288,12 @@ fn the_proxy_is_proven_only_with_both_probes_in_the_record() {
         "abc.invalid",
         5555
     ));
-    assert!(!proven(&[name.clone()], "abc.invalid", 5555));
-    assert!(!proven(&[loopback.clone()], "abc.invalid", 5555));
+    assert!(!proven(std::slice::from_ref(&name), "abc.invalid", 5555));
+    assert!(!proven(
+        std::slice::from_ref(&loopback),
+        "abc.invalid",
+        5555
+    ));
     assert!(!proven(&[name.clone(), loopback], "abc.invalid", 5556));
     assert!(!proven(
         &[name, entry("127.0.0.1:5555", Outcome::Failed)],
