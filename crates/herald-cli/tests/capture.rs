@@ -76,6 +76,8 @@ fn wrong_usage_exits_64_with_both_lines() {
     for args in [
         &["capture"][..],
         &["capture", "http://a.test"],
+        &["capture", "http://a.test", "--app-local"],
+        &["capture", "http://a.test", "--app-local", "--app-local"],
         &["capture", "http://a.test", "a.png", "--local"],
     ] {
         let output = herald(args);

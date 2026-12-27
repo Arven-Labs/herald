@@ -30,12 +30,19 @@ fn warn(message: &str) {
     let _ = writeln!(std::io::stderr(), "{message}");
 }
 
+/// `--app-local` no lugar da saída é o arquivo esquecido, não um nome (`./--nome` serve).
+fn is_option(argument: &OsString) -> bool {
+    argument.as_bytes().starts_with(b"--")
+}
+
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [cmd, dir] if cmd == "scan" => run_scan(Path::new(dir)),
-        [cmd, url, out] if cmd == "capture" => capture::run(url, Path::new(out), false),
-        [cmd, url, out, flag] if cmd == "capture" && flag == "--app-local" => {
+        [cmd, url, out] if cmd == "capture" && !is_option(out) => {
+            capture::run(url, Path::new(out), false)
+        }
+        [cmd, url, out, flag] if cmd == "capture" && flag == "--app-local" && !is_option(out) => {
             capture::run(url, Path::new(out), true)
         }
         _ => {

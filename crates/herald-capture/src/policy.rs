@@ -210,6 +210,13 @@ pub(crate) fn decide(
     if addrs.iter().any(|ip| classify(*ip) == Class::Forbidden) {
         return Err(Refusal::ForbiddenAddress);
     }
+    // App local que responde também um IP público: o site de fora ganharia a exceção.
+    let mixed = local_app
+        && addrs.iter().any(|ip| classify(*ip) == Class::Public)
+        && addrs.iter().any(|ip| classify(*ip) == Class::Local);
+    if mixed {
+        return Err(Refusal::ForbiddenAddress);
+    }
     for ip in addrs {
         match classify(*ip) {
             Class::Public | Class::Forbidden => {}

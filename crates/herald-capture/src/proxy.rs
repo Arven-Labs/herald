@@ -50,7 +50,10 @@ pub struct Entry {
 pub struct Requests {
     pub entries: Vec<Entry>,
     /// Destinos além do teto de `entries`.
+    #[cfg_attr(not(test), allow(dead_code))] // só os testes do proxy leem
     pub dropped: u64,
+    /// Destinos recusados pela política, inclusive além do teto.
+    pub refused: u64,
     /// Sem destino para registrar: pedido lido sem destino válido (400) ou conexão acima do
     /// teto. Não conta o que o `hyper` recusa antes (linha inválida, cabeçalho grande demais).
     pub rejected: u64,
@@ -171,6 +174,7 @@ impl<N> Shared<N> {
 
     fn settle(&self, index: Option<usize>, outcome: Outcome) {
         let mut requests = lock(&self.requests);
+        requests.refused += u64::from(matches!(outcome, Outcome::Refused(_)));
         if let Some(entry) = index.and_then(|index| requests.entries.get_mut(index)) {
             entry.outcome = outcome;
         }

@@ -3,6 +3,7 @@
 
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
+use std::hash::{BuildHasher, RandomState};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
@@ -28,15 +29,15 @@ fn message(error: &CaptureError) -> (String, u8) {
         ),
         CaptureError::Policy(path) => (
             format!(
-                "captura recusada: uma política do sistema controla o proxy, o WebRTC ou \
-                 extensões: {}",
+                "captura recusada: não consegui garantir que as políticas do sistema deixam o \
+                 proxy valer: {}",
                 shown(path)
             ),
             5,
         ),
         CaptureError::Flag(flag) => (
             format!(
-                "captura recusada: o navegador abriu com uma flag fora da lista aceita: {}",
+                "captura recusada: o navegador não abriu com as flags esperadas: {}",
                 escape(flag.as_bytes())
             ),
             5,
@@ -62,7 +63,9 @@ fn message(error: &CaptureError) -> (String, u8) {
             6,
         ),
         CaptureError::NotLoaded => fixed("a página não carregou; confira o endereço", 6),
-        CaptureError::Browser => fixed("o navegador falhou ou passou de 60 s", 6),
+        CaptureError::Browser => {
+            fixed("o navegador falhou ou a página não terminou de carregar", 6)
+        }
     }
 }
 
@@ -84,8 +87,10 @@ fn write_new(out: &Path, bytes: &[u8]) -> io::Result<()> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let temporary = folder.join(format!(".herald-{}.tmp", std::process::id()));
-    create(&temporary)?;
+    let unique = RandomState::new().hash_one(std::process::id());
+    let temporary = folder.join(format!(".herald-{unique:016x}.tmp"));
+    // Um erro aqui não diz nada sobre a saída: nunca vira "o arquivo já existe".
+    create(&temporary).map_err(io::Error::other)?;
     let published = match fs::hard_link(&temporary, out) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(error),
@@ -171,13 +176,13 @@ mod tests {
             ),
             (
                 CaptureError::Policy("/etc/a\tb".into()),
-                "captura recusada: uma política do sistema controla o proxy, o WebRTC ou \
-                 extensões: /etc/a\\u{9}b",
+                "captura recusada: não consegui garantir que as políticas do sistema deixam o \
+                 proxy valer: /etc/a\\u{9}b",
                 5,
             ),
             (
                 CaptureError::Flag(flag),
-                "captura recusada: o navegador abriu com uma flag fora da lista aceita: --x\\u{1b}",
+                "captura recusada: o navegador não abriu com as flags esperadas: --x\\u{1b}",
                 5,
             ),
             (
@@ -213,7 +218,7 @@ mod tests {
             ),
             (
                 CaptureError::Browser,
-                "o navegador falhou ou passou de 60 s",
+                "o navegador falhou ou a página não terminou de carregar",
                 6,
             ),
         ];

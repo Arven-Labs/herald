@@ -6,6 +6,8 @@ use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use chromiumoxide::browser::{Browser, BrowserConfig};
@@ -13,7 +15,8 @@ use chromiumoxide::cdp::browser_protocol::browser::{
     GetBrowserCommandLineParams, SetDownloadBehaviorBehavior, SetDownloadBehaviorParams,
 };
 use chromiumoxide::cdp::browser_protocol::page::{
-    EventJavascriptDialogOpening, GetFrameTreeParams, HandleJavaScriptDialogParams, NavigateParams,
+    EventFrameStartedLoading, EventFrameStoppedLoading, EventJavascriptDialogOpening,
+    GetFrameTreeParams, HandleJavaScriptDialogParams, NavigateParams,
 };
 use chromiumoxide::handler::viewport::Viewport;
 use chromiumoxide::page::{Page, ScreenshotParams};
@@ -87,6 +90,8 @@ const BROWSERS: [(&str, &str); 2] = [
 
 /// Espera depois do `load`, para o que a página desenha em seguida.
 const SETTLE: Duration = Duration::from_secs(1);
+/// Para a página carregar: o limite que o `chromiumoxide` 0.9.1 dá a uma navegação.
+const NAVIGATION: Duration = Duration::from_secs(30);
 /// Para o navegador fechar antes de ser morto.
 const CLOSE: Duration = Duration::from_secs(5);
 
@@ -129,6 +134,10 @@ struct Profile(PathBuf);
 impl Profile {
     fn create(parent: &Path) -> io::Result<Self> {
         let path = parent.join(format!("herald-capture-{:016x}", random()));
+        // O caminho vai para a linha de comando como texto: fora do UTF-8 o perfil seria outro.
+        if path.to_str().is_none() {
+            return Err(io::Error::from(ErrorKind::InvalidInput));
+        }
         DirBuilder::new().mode(0o700).create(&path)?;
         Ok(Self(path))
     }
@@ -160,12 +169,13 @@ pub(crate) fn capture_with<N: Net>(target: &Target, config: Config<N>) -> Report
     if let Err(path) = managed_policy::check(&browser.policies) {
         return failed(CaptureError::Policy(path));
     }
-    let Ok(profile) = Profile::create(&config.profiles) else {
-        return failed(CaptureError::Browser);
-    };
     // Só o nome do app local é resolvido na partida.
     let Ok(proxy) = Proxy::start_with(target.clone(), config.net, config.limits) else {
         return failed(CaptureError::NotConnected);
+    };
+    // Depois do proxy: nenhuma saída antecipada deixa um perfil para trás.
+    let Ok(profile) = Profile::create(&config.profiles) else {
+        return failed(CaptureError::Browser);
     };
     let result = match Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime.block_on(run(
@@ -214,8 +224,10 @@ async fn run(
         };
     }
     let config = builder.build().map_err(|_| CaptureError::Browser)?;
-    let (mut browser, mut handler) = Browser::launch(config)
+    // A conexão com o navegador não tem prazo próprio; o `launch_timeout` só cobre o endereço.
+    let (mut browser, mut handler) = timeout_at(deadline, Browser::launch(config))
         .await
+        .map_err(|_| CaptureError::Browser)?
         .map_err(|_| CaptureError::Browser)?;
     let events = tokio::spawn(async move {
         let mut errors = 0_u32;
@@ -307,15 +319,53 @@ async fn session(
     }
     let mark = before.entries.len();
 
-    let answer = page
-        .execute(NavigateParams::new(target.url.as_str()))
+    // Cargas do documento principal começadas e terminadas. Um script pode começar outra depois do
+    // `load`, e o print não pode sair com ela no meio.
+    let main = page.mainframe().await.map_err(broken)?;
+    let loading = Arc::new(AtomicI64::new(0));
+    let mut started = page
+        .event_listener::<EventFrameStartedLoading>()
         .await
         .map_err(broken)?;
+    let mut stopped = page
+        .event_listener::<EventFrameStoppedLoading>()
+        .await
+        .map_err(broken)?;
+    let (frame, count) = (main.clone(), loading.clone());
+    tokio::spawn(async move {
+        while let Some(event) = started.next().await {
+            if Some(&event.frame_id) == frame.as_ref() {
+                count.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    });
+    let (frame, count) = (main, loading.clone());
+    tokio::spawn(async move {
+        while let Some(event) = stopped.next().await {
+            if Some(&event.frame_id) == frame.as_ref() {
+                count.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+    });
+    let navigation = page.execute(NavigateParams::new(target.url.as_str()));
+    let Ok(Ok(answer)) = timeout(NAVIGATION, navigation).await else {
+        // Download ou resposta sem documento: o navegador continua na página em branco.
+        return Err(match timeout(CLOSE, location(&page)).await {
+            Ok(Ok((url, None))) if url == "about:blank" => CaptureError::NotLoaded,
+            _ => CaptureError::Browser,
+        });
+    };
     let error = answer.result.error_text.clone();
     if error.as_ref().is_some_and(|e| e.contains("ERR_CERT_")) {
         return Err(CaptureError::Certificate);
     }
-    sleep(SETTLE).await;
+    // Cada volta é uma espera; o prazo da captura corta quem nunca para de carregar.
+    loop {
+        sleep(SETTLE).await;
+        if loading.load(Ordering::SeqCst) <= 0 {
+            break;
+        }
+    }
 
     let judge = || async {
         let (url, unreachable) = location(&page).await?;
@@ -336,15 +386,9 @@ async fn session(
     judge().await?;
 
     let after = proxy.requests();
-    let refused = after.entries[mark..]
-        .iter()
-        .filter(|entry| matches!(entry.outcome, Outcome::Refused(_)))
-        .count();
     Ok(Capture {
         png,
-        blocked: u64::try_from(refused).unwrap_or(u64::MAX)
-            + (after.dropped - before.dropped)
-            + (after.rejected - before.rejected),
+        blocked: (after.refused - before.refused) + (after.rejected - before.rejected),
     })
 }
 
@@ -375,12 +419,13 @@ pub(crate) fn verdict(
         return Err(CaptureError::NotLoaded);
     };
     let destination = format!("{host}:{port}");
-    let outcome = entries
-        .iter()
-        .rev()
-        .find(|entry| entry.destination == destination)
-        .map(|entry| entry.outcome);
-    match outcome {
+    let there = || entries.iter().filter(|e| e.destination == destination);
+    let went_through = there().any(|e| e.outcome == Outcome::Allowed);
+    // Fora da página de erro, um pedido que passou basta: os outros são da própria página.
+    if unreachable.is_none() && went_through {
+        return Ok(());
+    }
+    match there().next_back().map(|entry| entry.outcome) {
         Some(Outcome::Refused(refusal)) => {
             let typed =
                 target.url.host() == url.host() && target.url.port_or_known_default() == Some(port);
@@ -388,14 +433,14 @@ pub(crate) fn verdict(
                 refusal,
                 Refusal::LocalAddress | Refusal::OwnMachine | Refusal::LocalName
             );
-            if target.local.is_none() && typed && local {
+            // Depois de um pedido que passou, sugerir a flag daria a exceção a quem trocou o DNS.
+            if target.local.is_none() && typed && local && !went_through {
                 Err(CaptureError::LocalAddress)
             } else {
                 Err(CaptureError::Blocked)
             }
         }
         Some(Outcome::Failed) => Err(CaptureError::NotConnected),
-        Some(Outcome::Allowed) if unreachable.is_none() => Ok(()),
         _ => Err(CaptureError::NotLoaded),
     }
 }
