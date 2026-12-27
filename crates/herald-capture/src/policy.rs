@@ -1,8 +1,9 @@
 //! Para onde a captura pode ir. Puro: não toca a rede.
 //!
 //! As faixas vêm dos registros IANA "Special-Purpose Address" (IPv4 e IPv6), lidos em 2026-12-27.
-//! Onde o registro diz que um pedaço de faixa especial é alcançável (`192.0.0.9`, `2001:20::/28`),
-//! ele segue recusado: recusar a mais não abre nada.
+//! Onde o registro diz que um pedaço de uma faixa recusada é alcançável (`192.0.0.9`,
+//! `2001:20::/28`), ele segue recusado. As faixas que são alcançáveis por inteiro (AS112, AMT)
+//! são tratadas como públicas.
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};

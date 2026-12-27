@@ -20,7 +20,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::TcpStream;
 use tokio::runtime::Builder;
 use tokio::sync::{oneshot, Semaphore};
-use tokio::time::timeout;
+use tokio::time::{timeout, Instant};
 use url::Host;
 
 use crate::policy::{decide, is_dot_local, is_localhost, Origin, Refusal, Target};
@@ -118,8 +118,18 @@ impl Net for SystemNet {
         };
         let socket = UdpSocket::bind((any, 0))?;
         socket.connect(destination)?;
-        let source = socket.local_addr()?.ip();
-        Ok(source.to_canonical() == destination.ip().to_canonical())
+        let ip = destination.ip().to_canonical();
+        if socket.local_addr()?.ip().to_canonical() == ip {
+            return Ok(true);
+        }
+        // Um IPv4 secundário não é a origem escolhida, mas aceita `bind`. Onde o sistema deixa
+        // fazer `bind` em endereço alheio (`ip_nonlocal_bind`), o teste não diz nada e é ignorado.
+        let foreign: IpAddr = if ip.is_ipv4() {
+            Ipv4Addr::new(192, 0, 2, 1).into()
+        } else {
+            Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 1).into()
+        };
+        Ok(UdpSocket::bind((ip, 0)).is_ok() && UdpSocket::bind((foreign, 0)).is_err())
     }
 }
 
@@ -138,16 +148,29 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl<N> Shared<N> {
-    fn record(&self, destination: &str, outcome: Outcome) {
+    /// Anota o destino na chegada; `None` se o registro está cheio.
+    fn record(&self, destination: &str) -> Option<usize> {
         let mut requests = lock(&self.requests);
-        if requests.entries.len() < self.limits.log {
-            requests.entries.push(Entry {
-                destination: destination.chars().take(DESTINATION_CHARS).collect(),
-                outcome,
-            });
-        } else {
+        if requests.entries.len() >= self.limits.log {
             requests.dropped += 1;
+            return None;
         }
+        requests.entries.push(Entry {
+            destination: destination.chars().take(DESTINATION_CHARS).collect(),
+            outcome: Outcome::Pending,
+        });
+        Some(requests.entries.len() - 1)
+    }
+
+    fn settle(&self, index: Option<usize>, outcome: Outcome) {
+        let mut requests = lock(&self.requests);
+        if let Some(entry) = index.and_then(|index| requests.entries.get_mut(index)) {
+            entry.outcome = outcome;
+        }
+    }
+
+    fn reject(&self) {
+        lock(&self.requests).rejected += 1;
     }
 }
 
@@ -169,6 +192,7 @@ async fn destination<N: Net>(
     if !local && is_dot_local(host) {
         return Err(Failure::Refused(Refusal::LocalName));
     }
+    let deadline = Instant::now() + shared.limits.connect;
     let attempt = async {
         let addrs: Vec<IpAddr> = match host {
             Host::Ipv4(ip) => vec![(*ip).into()],
@@ -197,8 +221,14 @@ async fn destination<N: Net>(
             }
             reachable.push(addr);
         }
-        for addr in reachable {
-            if let Ok(stream) = shared.net.connect(addr).await {
+        // Cada endereço leva a sua parte do prazo que resta: um que não responde não pode
+        // gastar o tempo dos outros.
+        let count = reachable.len();
+        for (tried, addr) in reachable.into_iter().enumerate() {
+            let left = count - tried;
+            let share = deadline.saturating_duration_since(Instant::now())
+                / u32::try_from(left).unwrap_or(u32::MAX);
+            if let Ok(Ok(stream)) = timeout(share, shared.net.connect(addr)).await {
                 return Ok(stream);
             }
         }
@@ -224,7 +254,12 @@ fn requested(request: &Request<Incoming>) -> Option<(Host<String>, u16)> {
         if uri.scheme_str() != Some("http") {
             return None;
         }
-        uri.port_u16().unwrap_or(80)
+        match uri.port_u16() {
+            Some(port) => port,
+            // Uma porta escrita e ilegível (`:99999`) não vira 80.
+            None if uri.authority()?.as_str() == uri.host()? => 80,
+            None => return None,
+        }
     };
     Some((Host::parse(uri.host()?).ok()?, port))
 }
@@ -321,32 +356,33 @@ async fn handle<N: Net>(
     pending: Pending,
 ) -> Response<Body> {
     let Some((host, port)) = requested(&request) else {
+        shared.reject();
         return status(StatusCode::BAD_REQUEST);
     };
-    let name = format!("{host}:{port}");
+    let entry = shared.record(&format!("{host}:{port}"));
     let stream = match destination(&shared, &host, port).await {
         Ok(stream) => stream,
         Err(Failure::Refused(refusal)) => {
-            shared.record(&name, Outcome::Refused(refusal));
+            shared.settle(entry, Outcome::Refused(refusal));
             return status(StatusCode::FORBIDDEN);
         }
         Err(Failure::Failed) => {
-            shared.record(&name, Outcome::Failed);
+            shared.settle(entry, Outcome::Failed);
             return status(StatusCode::BAD_GATEWAY);
         }
     };
     if request.method() == Method::CONNECT {
         *lock(&pending) = Some((hyper::upgrade::on(&mut request), stream));
-        shared.record(&name, Outcome::Allowed);
+        shared.settle(entry, Outcome::Allowed);
         return status(StatusCode::OK);
     }
     match forward(request, stream, &host, port, shared.limits.response).await {
         Some(response) => {
-            shared.record(&name, Outcome::Allowed);
+            shared.settle(entry, Outcome::Allowed);
             response
         }
         None => {
-            shared.record(&name, Outcome::Failed);
+            shared.settle(entry, Outcome::Failed);
             status(StatusCode::BAD_GATEWAY)
         }
     }
@@ -390,6 +426,7 @@ async fn accept<N: Net>(shared: Arc<Shared<N>>, listener: tokio::net::TcpListene
         };
         // Acima do teto a conexão é fechada.
         let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
+            shared.reject();
             continue;
         };
         let shared = Arc::clone(&shared);
@@ -421,7 +458,10 @@ pub struct Proxy {
 }
 
 impl Proxy {
-    /// Sobe o proxy numa thread com runtime próprio.
+    /// Sobe o proxy numa thread com runtime próprio. Bloqueia quem chama enquanto resolve o nome
+    /// do app local (até 10 s): em código async, use `spawn_blocking`.
+    ///
+    /// O navegador deve morrer antes do `Proxy`: depois, outro processo pode ocupar a porta.
     pub fn start(target: Target) -> io::Result<Self> {
         Self::start_with(target, SystemNet, Limits::default())
     }
