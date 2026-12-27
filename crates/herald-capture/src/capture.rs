@@ -400,7 +400,7 @@ pub(crate) fn verdict(
                 Refusal::LocalAddress | Refusal::OwnMachine | Refusal::LocalName
             );
             // Depois de um pedido que passou, sugerir a flag daria a exceção a quem trocou o DNS.
-            if target.local.is_none() && typed && local && !went_through {
+            if target.local.is_none() && typed && local {
                 Err(CaptureError::LocalAddress)
             } else {
                 Err(CaptureError::Blocked)
