@@ -162,7 +162,7 @@ impl<N> Shared<N> {
             return None;
         }
         requests.entries.push(Entry {
-            destination: destination.chars().take(DESTINATION_CHARS).collect(),
+            destination: destination.chars().take(DESTINATION_CHARS * 2).collect(),
             outcome: Outcome::Pending,
         });
         Some(requests.entries.len() - 1)
