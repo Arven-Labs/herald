@@ -342,10 +342,7 @@ async fn forward(
         .ok()?
         .ok()?;
     // Um 407 pareceria pedido de senha do proxy; um 101 não foi pedido.
-    if matches!(
-        response.status(),
-        StatusCode::PROXY_AUTHENTICATION_REQUIRED | StatusCode::SWITCHING_PROTOCOLS
-    ) {
+    if matches!(response.status(), StatusCode::SWITCHING_PROTOCOLS) {
         return None;
     }
     let (mut parts, body) = response.into_parts();
