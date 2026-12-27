@@ -348,8 +348,7 @@ async fn forward(
     ) {
         return None;
     }
-    let (mut parts, body) = response.into_parts();
-    strip_hop_by_hop(&mut parts.headers);
+    let (parts, body) = response.into_parts();
     Some(Response::from_parts(parts, body.boxed_unsync()))
 }
 
