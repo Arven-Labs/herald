@@ -95,7 +95,8 @@ pub(crate) trait Net: Send + Sync + 'static {
 
     fn connect(&self, addr: SocketAddr) -> impl Future<Output = io::Result<TcpStream>> + Send;
 
-    /// O destino é desta máquina? Não envia pacote. `Err` quando não há rota.
+    /// O destino é desta máquina? Não envia pacote. `Err` quando não deu para conferir (sem rota,
+    /// sem descritor livre).
     fn is_own_address(&self, destination: SocketAddr) -> io::Result<bool>;
 }
 
@@ -221,7 +222,7 @@ async fn destination<N: Net>(
                 match shared.net.is_own_address(addr) {
                     Ok(true) => return Err(Failure::Refused(Refusal::OwnMachine)),
                     Ok(false) => {}
-                    // Sem rota não há como conferir: este endereço fica de fora.
+                    // Não deu para conferir: este endereço fica de fora.
                     Err(_) => continue,
                 }
             }

@@ -434,6 +434,9 @@ fn requests_without_a_proxy_destination_are_rejected() {
         "GET ftp://a.test/ HTTP/1.1",
         "GET https://a.test/ HTTP/1.1",
         "GET http://user@a.test/ HTTP/1.1",
+        // Com porta, só a checagem do `@` recusa.
+        "GET http://user@a.test:8080/ HTTP/1.1",
+        "CONNECT user@a.test:443 HTTP/1.1",
     ];
     let wrong: Vec<String> = lines
         .iter()
