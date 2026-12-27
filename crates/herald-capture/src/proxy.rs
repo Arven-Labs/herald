@@ -206,7 +206,7 @@ async fn destination<N: Net>(
             Host::Domain(_) if is_localhost(host) => {
                 vec![Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()]
             }
-            Host::Domain(_) if local => shared.pinned.clone(),
+            Host::Domain(_) if local && port == 0 => shared.pinned.clone(),
             Host::Domain(name) => shared
                 .net
                 .resolve(name, port)
