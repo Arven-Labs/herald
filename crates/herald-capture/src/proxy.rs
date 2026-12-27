@@ -217,7 +217,7 @@ async fn destination<N: Net>(
         let mut reachable = Vec::new();
         for ip in addrs {
             let addr = SocketAddr::new(ip, port);
-            if !local {
+            if !local && port == 0 {
                 match shared.net.is_own_address(addr) {
                     Ok(true) => return Err(Failure::Refused(Refusal::OwnMachine)),
                     Ok(false) => {}
