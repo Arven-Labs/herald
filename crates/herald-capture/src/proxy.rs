@@ -449,7 +449,7 @@ async fn pin<N: Net>(net: &N, local: Option<&Origin>, limit: Duration) -> io::Re
     };
     match &origin.host {
         Host::Domain(name) if !is_localhost(&origin.host) => {
-            timeout(limit, net.resolve(name, origin.port)).await?
+            timeout(limit * 10, net.resolve(name, origin.port)).await?
         }
         _ => Ok(Vec::new()),
     }
