@@ -2,6 +2,18 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 23, fatia 5b: o proxy que decide para onde a captura vai
+
+- **Sessão individual, plano aprovado pelo dono** (#326). Não conta para o produto da vez (anchor). Ninguém usa ainda: a 5c liga o navegador no proxy.
+- **Entrega:** crate `herald-capture` (`policy.rs`, `proxy.rs`), ADR 0012, P-08 atualizado.
+- **Decidido pelo dono:** app local libera só o host:porta digitado; `hyper` + `tokio`. O plano aceitou o `httpdate` (único crate novo no lock).
+- **CI:** rodada vermelha do plano em `ff8541e` (35 caíram, 2 passaram; a 1ª tentativa, `78bf58a`, parou no clippy e não conta). Rodada vermelha dos achados das revisões em `a1504a3` (5 caíram, 39 passaram). Head de código `70bb0cc` verde.
+- **Revisões:** `security-auditor` e `arquiteto` no plano; `security-auditor` e `adversarial-reviewer` no diff e nos dois deltas; `arquiteto` também no diff. Sem achado crítico ou alto. Corrigidos no diff: IPv4 secundário da própria máquina, pedido abandonado fora do registro, primeiro IP mudo gastando o prazo todo, porta ilegível virando 80, teste do teto que passava sem o teto, erro do `bind` lido como "não é meu".
+- **Mutações:** 40, base `2cadcd6` (PRs #327 a #366, fechados). 37 caíram nos testes previstos. Uma sobreviveu (m19, sem a checagem de `@`): o teste não tinha userinfo com porta; reforçado em `70bb0cc` e refeita (#368), caiu. Duas pararam no compilador ou no clippy e foram refeitas (#367, #369), caíram. Cinco tinham sido recusadas pelo `rustfmt` antes de publicar e foram reformatadas. Runs `Desktop` das mutações cancelados: o `src-tauri` não usa o crate.
+- **Sem prova, por falta de como montar o caso no CI:** o `bind` de controle (`ip_nonlocal_bind`), o braço de erro do `bind`, o `runtime.shutdown_background`. A comparação pela origem é coberta também pelo `bind` e não foi mutada.
+- **Não verificado:** Chrome real contra o proxy (inclusive `ws://`), macOS, Windows, rede só com NAT64.
+- **Próximo:** fatia 5c, o navegador ligado no proxy, com as flags, o teste positivo e a lista de flags aceitas (P-08; não li o resto da ADR 0006 para esta linha).
+
 ### 2026-12-27 — Sessão 22, fatia 5a: medir o navegador antes da captura
 
 - **Sessão individual, plano aprovado pelo dono. Sem código de produto.** Workflow e harness numa branch descartável (PR #322, fechado sem merge, branch apagada); na `main` entram só o relatório e a cópia do harness. Não conta para o produto da vez (anchor).
