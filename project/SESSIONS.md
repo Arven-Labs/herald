@@ -8,7 +8,7 @@ Mais recente no topo.
 - **Entrega:** `medicoes/2026-12-27-captura/`; notas "Medido" na ADR 0011 (uma frase dela estava errada: `0.0.0.0` e `[::]` vão ao proxy); P-08 atualizado.
 - **Revisão do plano:** `security-auditor` (6 achados altos: várias linhas da tabela podiam dar resposta falsa).
 - **Resultado:** runs `52062072750` e `52062583038`, os dois verdes. Verde aqui quer dizer que o script terminou, não que o navegador se comportou bem.
-- **Decidido pelo dono (2026-12-27, ADR 0011):** CDP por porta local, com o risco de outro usuário da máquina aceito (rever antes de distribuir); lista de flags aceitas na linha de comando efetiva.
+- **Decidido pelo dono (2026-12-27, ADR 0011):** CDP por porta local, com o risco de outro usuário da máquina aceito (rever antes de distribuir ou de usar em máquina com outros usuários); lista de flags aceitas na linha de comando efetiva.
 - **Não verificado:** snap, extensão forçada, outras distros, o PC do dono.
 - **Próximo:** fatia 5b, o proxy com checagem de IP (P-08 (1)).
 
