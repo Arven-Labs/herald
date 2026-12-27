@@ -406,7 +406,7 @@ pub(crate) fn verdict(
                 Err(CaptureError::Blocked)
             }
         }
-        Some(Outcome::Failed) => Err(CaptureError::NotConnected),
+        Some(Outcome::Failed) => Err(CaptureError::NotLoaded),
         _ => Err(CaptureError::NotLoaded),
     }
 }
