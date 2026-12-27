@@ -263,7 +263,7 @@ fn requested(request: &Request<Incoming>) -> Option<(Host<String>, u16)> {
         match uri.port_u16() {
             Some(port) => port,
             // Uma porta escrita e ilegível (`:99999`) não vira 80.
-            None if uri.authority()?.as_str() == uri.host()? => 80,
+            None if uri.host().is_some() => 80,
             None => return None,
         }
     };
