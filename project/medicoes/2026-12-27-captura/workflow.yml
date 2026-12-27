@@ -1,0 +1,35 @@
+name: Medicao captura
+
+# Descartável (fatia 5a): só existe na branch mut/medicao-captura. Nunca vai para a main.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  navegador:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compilar antes de qualquer sudo
+        run: cargo build --locked --manifest-path medicao/Cargo.toml
+      - name: certutil
+        run: command -v certutil || (sudo apt-get update -qq && sudo apt-get install -y -qq libnss3-tools)
+      - name: Medir
+        run: python3 -I medicao/run.py a medicao/target/debug/drive
+
+  rede:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compilar antes de qualquer sudo
+        run: cargo build --locked --manifest-path medicao/Cargo.toml
+      - name: Medir
+        run: python3 -I medicao/run.py b medicao/target/debug/drive
