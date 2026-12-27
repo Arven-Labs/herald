@@ -335,9 +335,7 @@ fn section_prompt(section: Section) -> Result<String, Error> {
         serde_json::from_str(&format!("{{{example}")).map_err(|_| Error::Encode)?;
     let example = example.get(section.key()).ok_or(Error::Encode)?;
     let example = serde_json::to_string_pretty(example).map_err(|_| Error::Encode)?;
-    Ok(format!(
-        "{rules}\nEste pedido é de uma única seção do perfil: devolva o objeto dela, sem envolvê-lo em outra chave.\n{example}\n"
-    ))
+    Ok(format!("{rules}\n{example}\n"))
 }
 
 /// Pede ao provedor uma seção do perfil e a devolve validada. Não grava nada.
