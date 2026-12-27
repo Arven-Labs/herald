@@ -173,7 +173,7 @@ pub(crate) fn classify(ip: IpAddr) -> Class {
         IpAddr::V6(ip) => {
             let unique_local = ip.segments()[0] & 0xfe00 == 0xfc00;
             let global_unicast = ip.segments()[0] & 0xe000 == 0x2000;
-            if METADATA_V6.contains(&ip) {
+            if METADATA_V6.contains(&ip) && !unique_local {
                 Class::Forbidden
             } else if ip.is_loopback() || unique_local {
                 Class::Local
