@@ -629,10 +629,12 @@ def write_policy(data):
 def b2(ip):
     counts, ports = listeners(ip)
     flag = ("webrtc-ip-handling-policy", "disable_non_proxied_udp")
-    cases = (("sem a flag", [], None), ("com a flag", [flag], None),
-             ("com a flag e politica default", [flag], {"WebRtcIPHandling": "default"}))
-    for label, extra, policy, base, no_default in [
-            (f"{c}, {name}", e, p, b, nd) for c, b, nd in configs() for name, e, p in cases]:
+    cases = (("sem proxy e sem a flag (controle)", [], None, False), ("sem a flag", [], None, True),
+             ("com a flag", [flag], None, True),
+             ("com a flag e politica default", [flag], {"WebRtcIPHandling": "default"}, True))
+    for label, extra, policy, proxied, base, no_default in [
+            (f"{c}, {name}", e, p, x, b, nd) for c, b, nd in configs() for name, e, p, x in cases]:
+        mark = len(HITS)
         for key in counts:
             counts[key] = 0
         write_policy(policy)
@@ -641,9 +643,13 @@ def b2(ip):
                            ports["webtransport"])
             out = run([goto(f"http://127.0.0.1:{PORTS['dest']}/page", "g"),
                        {"do": "eval", "label": "rtc", "js": js}],
-                      args=[*base, proxy_arg(), *extra], no_default_args=no_default)
+                      args=[*base, *([proxy_arg()] if proxied else []), *extra],
+                      no_default_args=no_default)
         finally:
             write_policy(None)
+        connects = {host for who, _, host in HITS[mark:] if who == "proxy-connect"}
+        say("B2", f"{label}: CONNECT no proxy para " +
+                  str({n: f"{ip}:{ports[n]}" in connects for n in ("turn-tcp", "webtransport")}))
         say("B2", f"{label}: pagina={short(out.get('g'))} js={short(out.get('rtc'))}"
                   f" webtransport={(out.get('rtc') or {}).get('value')} pacotes={dict(counts)}"
                   f" {out.get('aborted', '')}")
