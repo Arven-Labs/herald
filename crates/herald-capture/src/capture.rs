@@ -321,7 +321,7 @@ async fn session(
     let Ok(Ok(answer)) = timeout(NAVIGATION, navigation).await else {
         // Download ou resposta sem documento: o navegador continua na página em branco.
         return Err(match timeout(CLOSE, location(&page)).await {
-            Ok(Ok((url, None))) if url == "about:blank" => CaptureError::NotLoaded,
+            Ok(Ok((url, None))) if url == "about:blank" => CaptureError::Browser,
             _ => CaptureError::Browser,
         });
     };
