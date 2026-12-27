@@ -6,8 +6,6 @@ use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::Arc;
 use std::time::Duration;
 
 use chromiumoxide::browser::{Browser, BrowserConfig};
@@ -15,8 +13,7 @@ use chromiumoxide::cdp::browser_protocol::browser::{
     GetBrowserCommandLineParams, SetDownloadBehaviorBehavior, SetDownloadBehaviorParams,
 };
 use chromiumoxide::cdp::browser_protocol::page::{
-    EventFrameStartedLoading, EventFrameStoppedLoading, EventJavascriptDialogOpening,
-    GetFrameTreeParams, HandleJavaScriptDialogParams, NavigateParams,
+    EventJavascriptDialogOpening, GetFrameTreeParams, HandleJavaScriptDialogParams, NavigateParams,
 };
 use chromiumoxide::handler::viewport::Viewport;
 use chromiumoxide::page::{Page, ScreenshotParams};
@@ -320,34 +317,6 @@ async fn session(
     }
     let mark = before.entries.len();
 
-    // Cargas do documento principal começadas e terminadas. Um script pode começar outra depois do
-    // `load`, e o print não pode sair com ela no meio.
-    let main = page.mainframe().await.map_err(broken)?;
-    let loading = Arc::new(AtomicI64::new(0));
-    let mut started = page
-        .event_listener::<EventFrameStartedLoading>()
-        .await
-        .map_err(broken)?;
-    let mut stopped = page
-        .event_listener::<EventFrameStoppedLoading>()
-        .await
-        .map_err(broken)?;
-    let (frame, count) = (main.clone(), loading.clone());
-    tokio::spawn(async move {
-        while let Some(event) = started.next().await {
-            if Some(&event.frame_id) == frame.as_ref() {
-                count.fetch_add(1, Ordering::SeqCst);
-            }
-        }
-    });
-    let (frame, count) = (main, loading.clone());
-    tokio::spawn(async move {
-        while let Some(event) = stopped.next().await {
-            if Some(&event.frame_id) == frame.as_ref() {
-                count.fetch_sub(1, Ordering::SeqCst);
-            }
-        }
-    });
     let navigation = page.execute(NavigateParams::new(target.url.as_str()));
     let Ok(Ok(answer)) = timeout(NAVIGATION, navigation).await else {
         // Download ou resposta sem documento: o navegador continua na página em branco.
@@ -360,13 +329,7 @@ async fn session(
     if error.as_ref().is_some_and(|e| e.contains("ERR_CERT_")) {
         return Err(CaptureError::Certificate);
     }
-    // Cada volta é uma espera; o prazo da captura corta quem nunca para de carregar.
-    loop {
-        sleep(SETTLE).await;
-        if loading.load(Ordering::SeqCst) <= 0 {
-            break;
-        }
-    }
+    sleep(SETTLE).await;
 
     let judge = || async {
         let (url, unreachable) = location(&page).await?;
