@@ -323,8 +323,6 @@ async fn forward(
     };
     parts.uri = path.parse().ok()?;
     parts.version = Version::HTTP_11;
-    // Antes de inserir o `Host`: um `Connection: host` o apagaria.
-    strip_hop_by_hop(&mut parts.headers);
     let authority = if port == 80 {
         host.to_string()
     } else {
@@ -333,6 +331,7 @@ async fn forward(
     parts
         .headers
         .insert(header::HOST, HeaderValue::from_str(&authority).ok()?);
+    strip_hop_by_hop(&mut parts.headers);
     let (mut sender, connection) = client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .ok()?;
