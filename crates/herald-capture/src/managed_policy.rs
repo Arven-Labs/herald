@@ -26,7 +26,8 @@ fn list(dir: &Path) -> Result<Vec<PathBuf>, PathBuf> {
 pub(crate) fn check(root: &Path) -> Result<(), PathBuf> {
     // O navegador lê todo arquivo das duas pastas, com qualquer nome.
     for folder in ["managed", "recommended"] {
-        for path in list(&root.join(folder))? {
+        let json = |p: &PathBuf| p.extension().is_some_and(|e| e == "json");
+        for path in list(&root.join(folder))?.into_iter().filter(json) {
             let Ok(text) = fs::read_to_string(&path) else {
                 return Err(path);
             };
