@@ -132,7 +132,7 @@ impl Net for SystemNet {
         };
         match UdpSocket::bind((ip, 0)) {
             Ok(_) => Ok(UdpSocket::bind((foreign, 0)).is_err()),
-            Err(error) if error.kind() == io::ErrorKind::AddrNotAvailable => Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::AddrNotAvailable => Ok(true),
             // Outro erro (falta de descritor, por exemplo) não prova que o endereço é alheio.
             Err(error) => Err(error),
         }
