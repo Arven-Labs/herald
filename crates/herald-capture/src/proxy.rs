@@ -240,7 +240,7 @@ async fn destination<N: Net>(
         }
         Err(Failure::Failed)
     };
-    timeout(shared.limits.connect, attempt)
+    timeout(shared.limits.connect * 10, attempt)
         .await
         .unwrap_or(Err(Failure::Failed))
 }
