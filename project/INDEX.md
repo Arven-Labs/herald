@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-27 (Sessão 22: medição do navegador da captura, fatia 5a)
+> Última atualização: 2026-12-27 (Sessão 23: proxy da captura, fatia 5b)
 
 ## Como usar este arquivo
 
