@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 21, P-07: o navegador da captura é o do sistema (ADR 0011)
+
+- **Sessão individual, plano aprovado pelo dono. Só docs.** Chrome ou Chromium instalado no sistema; o herald não baixa nem empacota. Não conta para o produto da vez (anchor).
+- **Revisão:** `arquiteto` no plano (políticas da máquina, custo de reverter, gatilho de reabertura); `security-auditor` na ADR (3 altas, 4 médias, 5 baixas, leitura de fonte sem executar navegador).
+- **Mudança além do plano, reversível:** a ADR passou a exigir da fatia 5 certificado TLS validado (o `chromiumoxide` ignora erro por padrão), proxy conferido a cada captura, flags contra o desvio por loopback e WebRTC e conferência da linha de comando efetiva. Custo: máquina com política de proxy, ou com flag proibida no lançador, não captura.
+- **Em aberto (dono):** CDP por TCP em loopback ou exigir pipe; lista de flags aceitas ou proibidas (P-08).
+- **Não verificado:** nada foi executado; as fontes do Chromium são da `main`.
+- **Próximo:** plano do spike de captura (fatia 5), com o P-08 (1) e o `security-auditor` antes do código (ADR 0006, linha da fatia 5).
+
 ### 2026-12-26 — Sessão 20, fatia 4d-3: regenerar uma seção do perfil (PR #289)
 
 - **Plano aprovado pelo dono. A sessão caiu no meio (o PC desligou) e outra a retomou do estado do git, do PR e do CI.** Decisões: a seção nova chega como proposta, com "Antes" e "Proposta", e só grava se aceita; o token da prévia é exigido sempre; o texto do perfil não vai ao provedor. Não conta para o produto da vez (anchor).

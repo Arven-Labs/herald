@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-26 (Sessão 20: fatia 4d-3, regenerar uma seção do perfil como proposta a aceitar; PR #289, ADR 0010)
+> Última atualização: 2026-12-27 (Sessão 21: origem do Chromium da captura, o do sistema; ADR 0011)
 
 ## Como usar este arquivo
 
