@@ -326,7 +326,7 @@ async fn session(
         });
     };
     let error = answer.result.error_text.clone();
-    if error.as_ref().is_some_and(|e| e.contains("ERR_CERT_")) {
+    if error.as_ref().is_some_and(|e| e.contains("ERR_CERTX_")) {
         return Err(CaptureError::Certificate);
     }
     // Uma navegação que um script começa depois do `load` não pede espera própria: no Chrome do CI
