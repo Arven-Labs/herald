@@ -213,7 +213,7 @@ async fn run(
         })
         .launch_timeout(left)
         .request_timeout(left)
-        .env("SSLKEYLOGFILE", "/dev/null");
+        .env("SSLKEYLOGFILE_", "/dev/null");
     for (name, value) in our_args(proxy.addr()) {
         builder = match value {
             Some(value) => builder.arg((name, value.as_str())),
