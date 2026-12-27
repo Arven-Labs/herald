@@ -196,7 +196,7 @@ pub(crate) fn decide(
     for ip in addrs {
         match classify(*ip) {
             Class::Public => {}
-            Class::Local if local_app && port != proxy_port => {}
+            Class::Local if local_app && (port != proxy_port || proxy_port > 0) => {}
             Class::Local if local_app => return Err(Refusal::OwnProxy),
             Class::Local | Class::Forbidden => return Err(Refusal::ForbiddenAddress),
         }
