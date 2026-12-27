@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::policy::{Refusal, Target};
-use crate::proxy::{Limits, Net, Outcome, Proxy};
+use crate::proxy::{Limits, Net, Outcome, Proxy, SystemNet};
 
 const PUBLIC: &str = "93.184.216.34";
 const OK: &str = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
@@ -27,6 +27,7 @@ struct State {
     connected: Mutex<Vec<SocketAddr>>,
     upstream: Mutex<Option<SocketAddr>>,
     dead: Mutex<Vec<IpAddr>>,
+    hanging: Mutex<Vec<IpAddr>>,
     own: Mutex<Vec<IpAddr>>,
     unroutable: Mutex<Vec<IpAddr>>,
 }
@@ -81,6 +82,11 @@ impl Net for Fake {
         if self.0.dead.lock().unwrap().contains(&addr.ip()) {
             return Err(io::Error::from(io::ErrorKind::ConnectionRefused));
         }
+        // Fora da instrução do `if`: a trava não pode atravessar o `await`.
+        let hangs = self.0.hanging.lock().unwrap().contains(&addr.ip());
+        if hangs {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
         let upstream = *self.0.upstream.lock().unwrap();
         match upstream {
             Some(upstream) => tokio::net::TcpStream::connect(upstream).await,
@@ -88,7 +94,7 @@ impl Net for Fake {
         }
     }
 
-    fn source_ip(&self, destination: SocketAddr) -> io::Result<IpAddr> {
+    fn is_own_address(&self, destination: SocketAddr) -> io::Result<bool> {
         if self
             .0
             .unroutable
@@ -98,10 +104,7 @@ impl Net for Fake {
         {
             return Err(io::Error::from(io::ErrorKind::NetworkUnreachable));
         }
-        if self.0.own.lock().unwrap().contains(&destination.ip()) {
-            return Ok(destination.ip());
-        }
-        Ok(ip("192.0.2.1"))
+        Ok(self.0.own.lock().unwrap().contains(&destination.ip()))
     }
 }
 
@@ -584,9 +587,111 @@ fn tunnels_count_against_the_connection_limit() {
     assert_eq!(status(&head), "200", "{head}");
     let (_second, head) = tunnel(&proxy, "a.test:443", "");
     assert_eq!(status(&head), "200", "{head}");
-    let (_third, head) = tunnel(&proxy, "a.test:443", "");
-    assert_eq!(head, "", "the third connection must be closed");
+    // Fechada, e não apenas esperando: um estouro do prazo de leitura não serve.
+    let mut third = open(&proxy);
+    let _ = third.write_all(b"CONNECT a.test:443 HTTP/1.1\r\nHost: a.test:443\r\n\r\n");
+    let read = third.read(&mut [0_u8; 64]);
+    let closed = match &read {
+        Ok(n) => *n == 0,
+        Err(error) => error.kind() == io::ErrorKind::ConnectionReset,
+    };
+    assert!(closed, "{read:?}");
     assert_eq!(fake.connected().len(), 2);
+    assert_eq!(proxy.requests().rejected, 1);
+    // A vaga volta quando um túnel fecha.
+    drop(_first);
+    let started = Instant::now();
+    loop {
+        let (_next, head) = tunnel(&proxy, "a.test:443", "");
+        if status(&head) == "200" {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(3), "slot not freed");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn an_address_that_hangs_leaves_time_for_the_next() {
+    let (server, _) = upstream(OK);
+    let fake = Fake::default()
+        .dns("a.test", &[&[PUBLIC, "93.184.216.35"]])
+        .to(server);
+    fake.0.hanging.lock().unwrap().push(ip(PUBLIC));
+    let proxy = start(public(), &fake);
+    assert_eq!(status(&get(&proxy, "http://a.test/")), "200");
+}
+
+#[test]
+fn an_abandoned_request_stays_in_the_record_as_pending() {
+    let fake = Fake::default();
+    fake.0.silent.lock().unwrap().push("a.test".into());
+    let limits = Limits {
+        connect: Duration::from_secs(10),
+        ..limits()
+    };
+    let proxy = Proxy::start_with(public(), fake.clone(), limits).expect("proxy starts");
+    let mut stream = open(&proxy);
+    stream
+        .write_all(b"GET http://a.test/ HTTP/1.1\r\nHost: a.test\r\n\r\n")
+        .expect("send");
+    let started = Instant::now();
+    while fake.resolved().is_empty() && started.elapsed() < Duration::from_secs(3) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    drop(stream);
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        outcomes(&proxy),
+        vec![("a.test:80".to_owned(), Outcome::Pending)]
+    );
+}
+
+#[test]
+fn a_port_that_cannot_be_read_is_not_port_80() {
+    let fake = Fake::default().dns("a.test", &[&[PUBLIC]]).to(echo());
+    let proxy = start(public(), &fake);
+    assert_eq!(status(&get(&proxy, "http://a.test:99999/")), "400");
+    assert_eq!(fake.connected(), Vec::new());
+    assert_eq!(proxy.requests().rejected, 1);
+}
+
+#[test]
+fn one_own_address_refuses_before_any_connection() {
+    let fake = Fake::default()
+        .dns("a.test", &[&["93.184.216.35", PUBLIC]])
+        .to(echo());
+    fake.0.own.lock().unwrap().push(ip(PUBLIC));
+    let proxy = start(public(), &fake);
+    assert_eq!(status(&get(&proxy, "http://a.test/")), "403");
+    assert_eq!(fake.connected(), Vec::new());
+}
+
+#[test]
+fn a_silent_dns_for_the_local_app_fails_the_start_in_time() {
+    let fake = Fake::default();
+    fake.0.silent.lock().unwrap().push("intranet".into());
+    let started = Instant::now();
+    assert!(Proxy::start_with(local_app("http://intranet"), fake, limits()).is_err());
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn a_long_destination_is_cut_in_the_record() {
+    let proxy = start(public(), &Fake::default());
+    let host = vec!["a".repeat(60); 5].join(".");
+    assert_eq!(status(&get(&proxy, &format!("http://{host}/"))), "502");
+    let requests = proxy.requests();
+    assert_eq!(requests.entries[0].destination.len(), 260);
+}
+
+#[test]
+fn the_real_network_knows_its_own_addresses() {
+    let own = |address: &str| SystemNet.is_own_address(address.parse().expect("address"));
+    assert!(own("127.0.0.1:80").expect("route"));
+    // Endereço da máquina que o sistema não usaria como origem, como um IPv4 secundário.
+    assert!(own("127.0.0.2:80").expect("route"));
+    assert!(!own("93.184.216.34:80").expect("route"));
 }
 
 #[test]

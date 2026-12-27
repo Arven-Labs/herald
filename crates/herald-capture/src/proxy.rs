@@ -25,10 +25,16 @@ use url::Host;
 
 use crate::policy::{decide, is_dot_local, is_localhost, Origin, Refusal, Target};
 
+/// O que foi feito de um destino.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
+    /// Ainda sem resultado, ou o navegador desistiu antes: algo pode ter saído.
+    Pending,
+    /// Aprovado e conectado. Num `CONNECT`, só diz que o TCP abriu.
     Allowed,
+    /// Barrado pela política: nada foi conectado.
     Refused(Refusal),
+    /// DNS, conexão ou resposta falhou. O pedido pode ter sido enviado.
     Failed,
 }
 
@@ -39,11 +45,14 @@ pub struct Entry {
     pub outcome: Outcome,
 }
 
-/// O que o proxy recebeu. `dropped` conta o que passou do teto.
+/// O que o proxy recebeu.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Requests {
     pub entries: Vec<Entry>,
+    /// Destinos além do teto de `entries`.
     pub dropped: u64,
+    /// Sem destino para registrar: pedido malformado (400) ou conexão acima do teto.
+    pub rejected: u64,
 }
 
 /// Um nome DNS tem até 253 caracteres; mais a porta.
@@ -85,11 +94,11 @@ pub(crate) trait Net: Send + Sync + 'static {
 
     fn connect(&self, addr: SocketAddr) -> impl Future<Output = io::Result<TcpStream>> + Send;
 
-    /// IP de origem que o sistema usaria para este destino. Não envia pacote.
-    fn source_ip(&self, destination: SocketAddr) -> io::Result<IpAddr>;
+    /// O destino é desta máquina? Não envia pacote. `Err` quando não há rota.
+    fn is_own_address(&self, destination: SocketAddr) -> io::Result<bool>;
 }
 
-struct SystemNet;
+pub(crate) struct SystemNet;
 
 impl Net for SystemNet {
     async fn resolve(&self, host: &str, port: u16) -> io::Result<Vec<IpAddr>> {
@@ -101,7 +110,7 @@ impl Net for SystemNet {
         TcpStream::connect(addr).await
     }
 
-    fn source_ip(&self, destination: SocketAddr) -> io::Result<IpAddr> {
+    fn is_own_address(&self, destination: SocketAddr) -> io::Result<bool> {
         let any: IpAddr = if destination.is_ipv4() {
             Ipv4Addr::UNSPECIFIED.into()
         } else {
@@ -109,7 +118,8 @@ impl Net for SystemNet {
         };
         let socket = UdpSocket::bind((any, 0))?;
         socket.connect(destination)?;
-        Ok(socket.local_addr()?.ip())
+        let source = socket.local_addr()?.ip();
+        Ok(source.to_canonical() == destination.ip().to_canonical())
     }
 }
 
@@ -178,11 +188,9 @@ async fn destination<N: Net>(
         for ip in addrs {
             let addr = SocketAddr::new(ip, port);
             if !local {
-                match shared.net.source_ip(addr) {
-                    Ok(own) if own.to_canonical() == ip.to_canonical() => {
-                        return Err(Failure::Refused(Refusal::OwnMachine));
-                    }
-                    Ok(_) => {}
+                match shared.net.is_own_address(addr) {
+                    Ok(true) => return Err(Failure::Refused(Refusal::OwnMachine)),
+                    Ok(false) => {}
                     // Sem rota não há como conferir: este endereço fica de fora.
                     Err(_) => continue,
                 }
