@@ -214,7 +214,7 @@ pub(crate) fn decide(
     let mixed = local_app
         && addrs.iter().any(|ip| classify(*ip) == Class::Public)
         && addrs.iter().any(|ip| classify(*ip) == Class::Local);
-    if mixed {
+    if mixed && port == 0 {
         return Err(Refusal::ForbiddenAddress);
     }
     for ip in addrs {
