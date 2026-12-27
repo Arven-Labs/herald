@@ -160,7 +160,7 @@ fn in_v6(ip: Ipv6Addr, (first, second, length): (u16, u16, u32)) -> bool {
 
 pub(crate) fn classify(ip: IpAddr) -> Class {
     // IPv4 mapeado em IPv6 é julgado como IPv4.
-    match ip.to_canonical() {
+    match ip {
         IpAddr::V4(ip) => {
             if ip == AZURE || FORBIDDEN_V4.iter().any(|block| in_v4(ip, *block)) {
                 Class::Forbidden
