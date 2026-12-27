@@ -449,8 +449,11 @@ fn requests_past_the_record_are_counted_only_when_refused() {
     let (other, _) = server(|_| page("red", ""));
     let (addr, _) = server(move |path| {
         if path == "/" {
-            let mut extra: String = (0..10).map(|i| format!("<img src=/{i}.png>")).collect();
-            extra.push_str(&format!("<img src=http://{other}/x.png>"));
+            // Primeiro muitos liberados; o barrado só no `onload`, já com o registro cheio.
+            let mut extra: String = (0..40).map(|i| format!("<img src=/{i}.png>")).collect();
+            extra.push_str(&format!(
+                "<script>onload=()=>new Image().src='http://{other}/x.png'</script>"
+            ));
             page("white", &extra)
         } else {
             page("red", "")
@@ -458,7 +461,8 @@ fn requests_past_the_record_are_counted_only_when_refused() {
     });
     let run = Run::new();
     let mut config = run.config(SystemNet);
-    config.limits.log = 6;
+    // Cabem o teste positivo e a página; as imagens passam do teto.
+    config.limits.log = 25;
     let report = capture_with(&local_app(addr), config);
     assert_eq!(report.result.expect("capture").blocked, 1);
 }
