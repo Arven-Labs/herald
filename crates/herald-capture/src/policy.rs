@@ -177,7 +177,9 @@ pub(crate) fn classify(ip: IpAddr) -> Class {
                 Class::Forbidden
             } else if ip.is_loopback() || unique_local {
                 Class::Local
-            } else if !global_unicast || SPECIAL_V6.iter().any(|block| in_v6(ip, *block)) {
+            } else if (!global_unicast && ip.is_multicast())
+                || SPECIAL_V6.iter().any(|block| in_v6(ip, *block))
+            {
                 Class::Forbidden
             } else {
                 Class::Public
