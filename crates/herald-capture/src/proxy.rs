@@ -123,3 +123,7 @@ impl Proxy {
         Requests::default()
     }
 }
+
+impl Drop for Proxy {
+    fn drop(&mut self) {}
+}
