@@ -363,7 +363,7 @@ async fn session(
     // Cada volta é uma espera; o prazo da captura corta quem nunca para de carregar.
     loop {
         sleep(SETTLE).await;
-        if loading.load(Ordering::SeqCst) <= 0 {
+        if loading.load(Ordering::SeqCst) < 1_000 {
             break;
         }
     }
