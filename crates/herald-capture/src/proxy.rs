@@ -174,7 +174,6 @@ impl<N> Shared<N> {
 
     fn settle(&self, index: Option<usize>, outcome: Outcome) {
         let mut requests = lock(&self.requests);
-        requests.refused += u64::from(matches!(outcome, Outcome::Refused(_)));
         if let Some(entry) = index.and_then(|index| requests.entries.get_mut(index)) {
             entry.outcome = outcome;
         }
