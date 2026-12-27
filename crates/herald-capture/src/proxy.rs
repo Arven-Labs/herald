@@ -432,7 +432,6 @@ async fn accept<N: Net>(shared: Arc<Shared<N>>, listener: tokio::net::TcpListene
         };
         // Acima do teto a conexão é fechada.
         let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
-            shared.reject();
             continue;
         };
         let shared = Arc::clone(&shared);
