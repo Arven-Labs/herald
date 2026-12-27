@@ -20,7 +20,7 @@ fn ip(text: &str) -> IpAddr {
 }
 
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     dns: Mutex<HashMap<String, VecDeque<Vec<IpAddr>>>>,
     silent: Mutex<Vec<String>>,
     resolved: Mutex<Vec<String>>,
@@ -33,11 +33,11 @@ struct State {
 }
 
 #[derive(Clone, Default)]
-struct Fake(Arc<State>);
+pub(crate) struct Fake(Arc<State>);
 
 impl Fake {
     /// Cada resposta vale para uma consulta; a última se repete.
-    fn dns(self, name: &str, answers: &[&[&str]]) -> Self {
+    pub(crate) fn dns(self, name: &str, answers: &[&[&str]]) -> Self {
         let answers = answers
             .iter()
             .map(|a| a.iter().map(|i| ip(i)).collect())
@@ -46,7 +46,7 @@ impl Fake {
         self
     }
 
-    fn to(self, upstream: SocketAddr) -> Self {
+    pub(crate) fn to(self, upstream: SocketAddr) -> Self {
         *self.0.upstream.lock().unwrap() = Some(upstream);
         self
     }

@@ -494,7 +494,7 @@ impl Proxy {
                 runtime.block_on(async move {
                     let prepared = async {
                         let listener = tokio::net::TcpListener::from_std(listener)?;
-                        let Target(local) = target;
+                        let local = target.local;
                         let pinned = pin(&net, local.as_ref(), limits.connect).await?;
                         let shared = Shared {
                             net,

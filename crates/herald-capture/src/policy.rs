@@ -12,7 +12,12 @@ use url::{Host, Url};
 
 /// O que o dono pediu para capturar. Construído uma vez, da URL digitada.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Target(pub(crate) Option<Origin>);
+pub struct Target {
+    /// A URL digitada, já validada.
+    pub(crate) url: Url,
+    /// Preenchido só no app local.
+    pub(crate) local: Option<Origin>,
+}
 
 /// Origem do "app local": a única que pode apontar para o próprio PC ou para a rede de casa.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,8 +46,10 @@ impl std::error::Error for TargetError {}
 /// Por que o proxy recusou um destino.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    /// Endereço proibido (especial, ou local fora do app local).
+    /// Endereço proibido: ninguém alcança.
     ForbiddenAddress,
+    /// Endereço local fora do app local.
+    LocalAddress,
     /// A própria máquina pelo IP global.
     OwnMachine,
     /// A porta do próprio proxy.
@@ -54,16 +61,21 @@ pub enum Refusal {
 impl Target {
     /// URL de um site: nunca ganha a exceção do app local.
     pub fn public(url: &str) -> Result<Self, TargetError> {
-        origin(url).map(|_| Self(None))
+        let (url, _) = parse(url)?;
+        Ok(Self { url, local: None })
     }
 
     /// URL de um app que já está rodando no PC ou na rede de casa.
     pub fn local_app(url: &str) -> Result<Self, TargetError> {
-        origin(url).map(|origin| Self(Some(origin)))
+        let (url, origin) = parse(url)?;
+        Ok(Self {
+            url,
+            local: Some(origin),
+        })
     }
 }
 
-fn origin(text: &str) -> Result<Origin, TargetError> {
+fn parse(text: &str) -> Result<(Url, Origin), TargetError> {
     let url = Url::parse(text).map_err(|_| TargetError::Url)?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err(TargetError::Scheme);
@@ -71,13 +83,14 @@ fn origin(text: &str) -> Result<Origin, TargetError> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err(TargetError::Url);
     }
-    match (url.host(), url.port_or_known_default()) {
-        (Some(host), Some(port)) => Ok(Origin {
-            host: host.to_owned(),
-            port,
-        }),
-        _ => Err(TargetError::Url),
-    }
+    let (Some(host), Some(port)) = (url.host(), url.port_or_known_default()) else {
+        return Err(TargetError::Url);
+    };
+    let origin = Origin {
+        host: host.to_owned(),
+        port,
+    };
+    Ok((url, origin))
 }
 
 /// O nome é `label` ou termina em `.label`, com ou sem o ponto final.
