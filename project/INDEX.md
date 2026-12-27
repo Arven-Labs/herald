@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-27 (Sessão 23: proxy da captura, fatia 5b)
+> Última atualização: 2026-12-27 (Sessão 24: `herald capture`, fatia 5c-1)
 
 ## Como usar este arquivo
 

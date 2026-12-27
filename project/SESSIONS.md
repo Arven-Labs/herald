@@ -2,6 +2,20 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 24, fatia 5c-1: `herald capture` tira um print pelo proxy
+
+- **Sessão individual, plano aprovado pelo dono** (#370). Não conta para o produto da vez (anchor).
+- **Entrega:** `herald capture <url> <saida.png> [--app-local]` (códigos 5 e 6), `herald-capture` com o Chromium do sistema atrás do proxy, `chromiumoxide` 0.9.1 (42 crates novas no lock). ADRs 0004, 0006, 0011 e 0012 e P-08 atualizados.
+- **Decidido pelo dono no plano:** captura e comando na mesma fatia; binário direto; Chromium do pacman; textos "causa e saída". **Depois das revisões:** um pedido que passou basta fora da página de erro (muda o passo 9 do plano); página sem `load` segue sem print; textos de política, flag e prazo que valem em todas as causas; app local com resposta pública e local é recusado.
+- **Desvios do plano:** `capture` devolve `Report { result, leftover }`; entrou `Refusal::LocalAddress` (testes antigos mudaram); saída começando com `--` é uso errado.
+- **CI:** rodadas vermelhas em `410c6e9` (27 caíram), `3318f20` (1, o dos textos da CLI) e `3744515` (7, achados das revisões). Os testes de processo da CLI não tiveram rodada vermelha. `requests_past_the_record...` mudou depois do vermelho (registro pequeno demais) e a versão final não teve rodada vermelha.
+- **Revisões:** `security-auditor` e `arquiteto` no plano; os dois e o `adversarial-reviewer` no diff; auditor e revisor nos dois deltas. Sem achado crítico ou alto. Corrigidos: sugestão de `--app-local` depois de troca de DNS, aviso contando como barrado o que passou, pedido aberto derrubando captura boa, download com texto errado, `--app-local` lido como nome de arquivo, "arquivo já existe" falso, abertura sem prazo.
+- **Medido:** a espera por navegação iniciada por script não muda o resultado dos testes (#371, `workflow_dispatch`); o código foi apagado.
+- **Mutações:** 17, base `fd00bfb` (#372 a #388, fechados), todas caíram. Na m15 (`decide` sem exigir app local) caíram os testes de política e de proxy, mas não `without_the_local_app_nothing_reaches_the_server`, que eu previa: outra camada segura esse caso (hipótese, não li o log). A m03 foi recusada uma vez pelo `rustfmt` e reformatada.
+- **Não verificado:** o Chromium do Arch, captura `https` com sucesso, o chaveiro, e o peso da compilação.
+- **Falta o dono:** `herald capture https://example.com /tmp/ex.png` no seu PC.
+- **Próximo:** fatia 5c-2 (P-08: alvos novos e permissões, viewport, `full_page`; não li a ADR 0006 além da linha da fatia 5).
+
 ### 2026-12-27 — Sessão 23, fatia 5b: o proxy que decide para onde a captura vai
 
 - **Sessão individual, plano aprovado pelo dono** (#326). Não conta para o produto da vez (anchor). Ninguém usa ainda: a 5c liga o navegador no proxy.

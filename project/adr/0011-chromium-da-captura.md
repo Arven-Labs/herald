@@ -40,6 +40,11 @@ O que o navegador do sistema e os padrões do `chromiumoxide` exigem da fatia 5:
 
 **Reabre se:** o spike não funcionar com o Chrome do runner, nem com `chromiumoxide` nem com `headless_chrome` (ADR 0004); ou ao escolher o formato do instalador.
 
+## Fixado na fatia 5c-1
+- **Caminhos:** `/usr/lib/chromium/chromium` e `/opt/google/chrome/chrome`, o binário direto (decisão do dono): `chromium-flags.conf` não é lido.
+- **Políticas:** todo arquivo de `managed/` e `recommended/` da pasta do navegador; chave `Proxy*`, `WebRtcIP*` ou `Extension*`, arquivo que não se entende ou token em `enrollment/` recusam a captura.
+- **Flags aceitas:** as nossas, as que o `chromiumoxide` sempre põe e as que o Chrome acrescenta, em `crates/herald-capture/src/browser.rs`. A conferência olha nome, valor, repetição e ausência. A lista vem do Chrome do CI: o Chromium do Arch pode acrescentar outra, e a captura recusa dizendo qual.
+
 ## Limites e não verificado
 - **Perfil novo não isola a captura da máquina.** As políticas do sistema (`/etc/opt/chrome/policies`, `/etc/chromium/policies`, `/etc/chromium-browser/policies`) continuam valendo: podem forçar extensões, e `ProxySettings` ou `ProxyMode` fazem o Chrome ignorar o `--proxy-server` do T7. Uma extensão que controle o proxy também vence a flag, e `--disable-extensions` não barra a forçada por política. Políticas podem ainda proibir o headless ou a depuração remota, e aí a captura falha sempre naquela máquina.
 - **O Chrome não manda ao proxy, por padrão,** `localhost`, `*.localhost`, `127.0.0.0/8`, `::1`, `169.254/16` (onde fica o endereço de metadados de nuvem), `fe80::/10` ~~e os endereços não especificados~~ (errado: `0.0.0.0` e `[::]` foram ao proxy, medido na Sessão 22). Sem `<-loopback>`, o proxy do T7 não vê esses destinos.

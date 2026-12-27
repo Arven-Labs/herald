@@ -182,13 +182,17 @@ fn decide_refuses_the_whole_answer() {
     let public = ip("93.184.216.34");
     assert_eq!(decide(&[public], 80, 40000, false), Ok(()));
     let cases = [
-        vec![public, ip("127.0.0.1")],
-        vec![ip("127.0.0.1"), public],
-        vec![public, ip("fe80::1")],
+        (vec![public, ip("127.0.0.1")], Refusal::LocalAddress),
+        (vec![ip("127.0.0.1"), public], Refusal::LocalAddress),
+        (vec![public, ip("fe80::1")], Refusal::ForbiddenAddress),
+        (
+            vec![ip("127.0.0.1"), ip("fe80::1")],
+            Refusal::ForbiddenAddress,
+        ),
     ];
     let wrong: Vec<_> = cases
         .iter()
-        .filter(|c| decide(c, 80, 40000, false) != Err(Refusal::ForbiddenAddress))
+        .filter(|(c, why)| decide(c, 80, 40000, false) != Err(*why))
         .collect();
     assert!(wrong.is_empty(), "{wrong:?}");
 }
@@ -197,16 +201,26 @@ fn decide_refuses_the_whole_answer() {
 fn decide_local_app_allows_local_but_never_forbidden() {
     let local = [ip("127.0.0.1"), ip("192.168.1.10"), ip("fc00::1")];
     assert_eq!(decide(&local, 80, 40000, true), Ok(()));
-    assert_eq!(
-        decide(&local, 80, 40000, false),
-        Err(Refusal::ForbiddenAddress)
-    );
+    assert_eq!(decide(&local, 80, 40000, false), Err(Refusal::LocalAddress));
     let forbidden = ["0.0.0.0", "169.254.1.1", "fe80::1", "fd00:ec2::254", "::"];
     let wrong: Vec<_> = forbidden
         .iter()
         .filter(|a| decide(&[ip(a)], 80, 40000, true) != Err(Refusal::ForbiddenAddress))
         .collect();
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn a_local_app_never_mixes_public_and_local_addresses() {
+    let (public, local) = (ip("93.184.216.34"), ip("192.168.1.10"));
+    for answer in [[public, local], [local, public]] {
+        assert_eq!(
+            decide(&answer, 80, 40000, true),
+            Err(Refusal::ForbiddenAddress),
+            "{answer:?}"
+        );
+    }
+    assert_eq!(decide(&[public], 80, 40000, true), Ok(()));
 }
 
 #[test]

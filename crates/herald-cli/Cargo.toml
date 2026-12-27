@@ -16,4 +16,5 @@ name = "herald"
 path = "src/main.rs"
 
 [dependencies]
+herald-capture = { path = "../herald-capture" }
 herald-core = { path = "../herald-core" }

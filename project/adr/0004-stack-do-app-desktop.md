@@ -42,6 +42,8 @@ Dados do crates.io e do GitHub lidos em 2026-12-08. Licença, atividade e uso da
 
 Veredito provisório para `chromiumoxide`: **adotar com ressalva** (confiança **baixa**). Release de 9 meses e nenhum teste nosso. `cargo audit` e `cargo tree` ainda não foram rodados. A adoção de fato só vale depois do spike abaixo e de aprovação própria (dependência nova, AGENTS.md §3 E).
 
+**Adotado (fatia 5c-1, 2026-12-27):** `chromiumoxide` 0.9.1 sem a feature `fetcher`, com o spike feito na fatia 5a e a dependência aprovada no plano. Entraram 42 crates no lock, sem advisory no `cargo audit` e sem download de navegador.
+
 ## Consequências
 - Não há sidecar nem PyInstaller; o app é um binário Tauri mais um Chromium. **Isso não reduz a superfície de segurança da captura:** continua havendo um Chromium em processo filho, além do webview do Tauri.
 - **Riscos da captura por CDP, abertos** (a SPEC §5.3 manda navegar numa URL do usuário, e §8 trata o repositório como não confiável). Entram no P-04 e precisam de decisão **antes do spike**: lista de esquemas permitidos (só `http` e `https`; barrar `file:`, `chrome:`, `view-source:`, `javascript:`); política para IP privado, loopback e link-local, com exceção só quando o usuário configurar "app local" (§8.5); checagem de cada redirecionamento e subrequisição; perfil de navegador descartável, sem cookies nem credenciais; captura nunca enviada a provedor sem confirmação; sandbox do Chromium ligado em produção (o CI que precisar desligá-lo é exceção documentada, não herdada); canal de CDP não exposto a outros processos (pipe ou loopback efêmero). Não li o `chromiumoxide`, então o que ele faz por padrão é desconhecido. **(Canal de CDP decidido na ADR 0011, 2026-12-27: porta local em loopback, com o risco aceito.)**

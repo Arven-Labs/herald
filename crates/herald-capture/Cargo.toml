@@ -1,7 +1,7 @@
 [package]
 name = "herald-capture"
 version = "0.0.0"
-description = "Captura de tela: o proxy local que decide para onde o navegador pode ir (ADR 0012, fatia 5b)"
+description = "Captura de tela: o Chromium do sistema atrás do proxy local que decide para onde ele vai (ADR 0012)"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -13,11 +13,17 @@ workspace = true
 
 [dependencies]
 # Proxy HTTP (ADR 0012; dono, 2026-12-27). Todas já estavam no lock da raiz pelo `reqwest`; só o
-# `httpdate` entrou, exigido pelo modo servidor do hyper. Sem `macros` no tokio (traria
-# `tokio-macros`) e sem os modos `auto`/`http2` do hyper-util (trariam `h2`).
+# `httpdate` entrou, exigido pelo modo servidor do hyper. O proxy não usa os `macros` do
+# tokio, e ficou sem os modos `auto`/`http2` do hyper-util (trariam `h2`).
 hyper = { version = "=1.13.1", default-features = false, features = ["client", "server", "http1"] }
 hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio"] }
 http-body-util = "=0.1.5"
 tokio = { version = "=1.55.0", features = ["net", "rt", "io-util", "time", "sync"] }
 # Lê a URL digitada e o host do pedido como o navegador lê (WHATWG).
 url = "=2.5.9"
+# Navegador por CDP (ADR 0004; fatia 5c-1). Sem a feature `fetcher`: nada é baixado. Ela liga
+# `macros`, `process`, `fs` e `rt-multi-thread` do tokio.
+chromiumoxide = "=0.9.1"
+futures-util = "=0.3.34"
+# Lê as políticas gerenciadas do sistema.
+serde_json = "=1.0.157"

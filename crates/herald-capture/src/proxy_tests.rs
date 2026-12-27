@@ -20,7 +20,7 @@ fn ip(text: &str) -> IpAddr {
 }
 
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     dns: Mutex<HashMap<String, VecDeque<Vec<IpAddr>>>>,
     silent: Mutex<Vec<String>>,
     resolved: Mutex<Vec<String>>,
@@ -33,11 +33,11 @@ struct State {
 }
 
 #[derive(Clone, Default)]
-struct Fake(Arc<State>);
+pub(crate) struct Fake(Arc<State>);
 
 impl Fake {
     /// Cada resposta vale para uma consulta; a última se repete.
-    fn dns(self, name: &str, answers: &[&[&str]]) -> Self {
+    pub(crate) fn dns(self, name: &str, answers: &[&[&str]]) -> Self {
         let answers = answers
             .iter()
             .map(|a| a.iter().map(|i| ip(i)).collect())
@@ -46,7 +46,7 @@ impl Fake {
         self
     }
 
-    fn to(self, upstream: SocketAddr) -> Self {
+    pub(crate) fn to(self, upstream: SocketAddr) -> Self {
         *self.0.upstream.lock().unwrap() = Some(upstream);
         self
     }
@@ -271,7 +271,7 @@ fn mixed_answer_is_refused_without_connecting() {
     assert_eq!(fake.connected(), Vec::new());
     assert_eq!(
         outcomes(&proxy),
-        vec![refused("a.test:80", Refusal::ForbiddenAddress)]
+        vec![refused("a.test:80", Refusal::LocalAddress)]
     );
 }
 
@@ -327,9 +327,15 @@ fn other_spellings_of_local_addresses_are_refused() {
     let recorded = outcomes(&proxy);
     assert_eq!(recorded.len(), hosts.len(), "{recorded:?}");
     assert!(
-        recorded
-            .iter()
-            .all(|(_, o)| *o == Outcome::Refused(Refusal::ForbiddenAddress)),
+        recorded.iter().all(|(host, o)| {
+            // O endereço de metadados ninguém alcança; os outros são locais.
+            let why = if host.starts_with("169.254.") {
+                Refusal::ForbiddenAddress
+            } else {
+                Refusal::LocalAddress
+            };
+            *o == Outcome::Refused(why)
+        }),
         "{recorded:?}"
     );
     assert_eq!(fake.connected(), Vec::new());
@@ -744,7 +750,7 @@ fn dot_local_names_are_refused_outside_the_typed_app() {
 fn the_real_network_reaches_the_typed_local_app() {
     let (server, _) = upstream(OK);
     let url = format!("http://{server}");
-    let proxy = Proxy::start(local_app(&url)).expect("proxy starts");
+    let proxy = Proxy::start_with(local_app(&url), SystemNet, Limits::default()).expect("starts");
     let answer = get(&proxy, &format!("{url}/"));
     assert_eq!(status(&answer), "200", "{answer}");
 }
@@ -752,7 +758,7 @@ fn the_real_network_reaches_the_typed_local_app() {
 #[test]
 fn the_real_network_never_reaches_loopback_for_a_public_target() {
     let (server, heads) = upstream(OK);
-    let proxy = Proxy::start(public()).expect("proxy starts");
+    let proxy = Proxy::start_with(public(), SystemNet, Limits::default()).expect("starts");
     assert_eq!(status(&get(&proxy, &format!("http://{server}/"))), "403");
     assert!(heads.recv_timeout(Duration::from_millis(300)).is_err());
 }

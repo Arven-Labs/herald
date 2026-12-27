@@ -1,14 +1,20 @@
-//! Captura de tela do herald. Por enquanto só o proxy local que decide para onde o navegador pode
-//! ir (ADR 0005 T7, ADR 0012). Sozinho ele não protege: quem faz o navegador passar por ele são as
-//! flags e o teste positivo, da fatia 5c.
+//! Captura de tela do herald: a fronteira da ADR 0004. `capture` abre o Chromium do sistema atrás
+//! do proxy local (ADR 0005 T7, ADR 0012) e devolve o PNG, ou recusa dizendo por quê.
 
+mod browser;
+mod capture;
+mod managed_policy;
 mod policy;
 mod proxy;
 
+#[cfg(test)]
+mod browser_tests;
+#[cfg(test)]
+mod capture_tests;
 #[cfg(test)]
 mod policy_tests;
 #[cfg(test)]
 mod proxy_tests;
 
-pub use policy::{Refusal, Target, TargetError};
-pub use proxy::{Entry, Outcome, Proxy, Requests};
+pub use capture::{capture, Capture, CaptureError, Report};
+pub use policy::{Target, TargetError};
