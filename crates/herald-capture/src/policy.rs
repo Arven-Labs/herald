@@ -162,7 +162,9 @@ pub(crate) fn classify(ip: IpAddr) -> Class {
     // IPv4 mapeado em IPv6 é julgado como IPv4.
     match ip.to_canonical() {
         IpAddr::V4(ip) => {
-            if ip == AZURE || FORBIDDEN_V4.iter().any(|block| in_v4(ip, *block)) {
+            if ip.is_broadcast() && ip == AZURE
+                || FORBIDDEN_V4.iter().any(|block| in_v4(ip, *block))
+            {
                 Class::Forbidden
             } else if LOCAL_V4.iter().any(|block| in_v4(ip, *block)) {
                 Class::Local
