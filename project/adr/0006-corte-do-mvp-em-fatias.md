@@ -40,6 +40,8 @@ O clone do GitHub (ADR 0005, T4) entra entre as fatias 3 e 4, quando o dono quis
 
 **Fatia 1b-2 (implementada, PR #45): o que a CLI fixou além da tabela.** `64` uso errado (`herald`, `herald scan`, argumento a mais ou comando desconhecido; `-h` e `--version` **não** existem e saem 64) e `74` erro ao escrever o stdout que **não** é `BrokenPipe` (disco cheio, E/S): sem ele a listagem truncada sairia `0`. `BrokenPipe` (`| head`) mantém o código da varredura. **Formato (uma saída só, em seções):** `raiz: <raiz resolvida, escapada>`; `== usuário ==` (`caminho⇥permitido⇥tamanho` ou `caminho⇥ignorado: <motivo>⇥tamanho`); `== prompt ==` (`caminho⇥tamanho`); `== resumo ==` (`permitido⇥N`, uma linha `ignorado: <motivo>⇥N` por motivo com contagem, uma linha `.gitignore não lido por inteiro⇥<caminho>` por arquivo e `varredura⇥<nota>`). Com teto excedido saem só o cabeçalho e `varredura⇥teto excedido: <teto>`, sem lista. Erros no stderr. **A nota de "incompleta" não promete que consertar leva a `0`** e diz que, sem as regras de um `.gitignore` não lido, o que ele excluiria pode constar como permitido (a lista do prompt fica maior). Motivos: `fora da lista`, `nome parece segredo`, `segredo no conteúdo` (fatia 4a), `não é texto`, `acima do teto`, `sem acesso`, `podada`, `caminho acima do teto`, `symlink`, `arquivo especial`, `outro dispositivo`, `gitignore`.
 
+**Fatia 5c-1 (`herald capture <url> <saida.png> [--app-local]`):** dois códigos novos, `5` captura recusada (política, flag, proxy não confirmado, destino) e `6` captura que falhou (navegador, conexão, certificado, página). `2` também vale para URL inválida e saída que já existe, `74` para erro de gravação.
+
 **Ação por teto:**
 
 | Teto | Ao passar |
