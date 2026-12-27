@@ -30,6 +30,8 @@ Canais: navegação, redirecionamento a partir de origem pública, `fetch`, redi
 | `0.0.0.0`, `[::]`, IP não loopback do runner | via proxy | via proxy |
 | `[fe80::77]` (sem zona) | não feito | via proxy |
 
+A página de origem "pública" alcançou o loopback por `fetch`, sem erro no JS. Isso não diz como o Chrome trata rede local fora daqui: essa página foi servida por um proxy em `127.0.0.1`. Para o herald, quem tem de recusar o destino é o proxy.
+
 Na 2ª rodada, o canal service worker de uma configuração (padrão, sem `<-loopback>`) estourou o prazo de 25 s: esse canal, nessa configuração, só foi medido na 1ª.
 
 ### B2: WebRTC e WebTransport, para o IP do próprio runner
