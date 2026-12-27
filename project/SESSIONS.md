@@ -2,6 +2,16 @@
 
 Mais recente no topo.
 
+### 2026-12-27 — Sessão 22, fatia 5a: medir o navegador antes da captura
+
+- **Sessão individual, plano aprovado pelo dono. Sem código de produto.** Workflow e harness numa branch descartável (PR #322, fechado sem merge, branch apagada); na `main` entram só o relatório e a cópia do harness. Não conta para o produto da vez (anchor).
+- **Entrega:** `medicoes/2026-12-27-captura/`; notas "Medido" na ADR 0011 (uma frase dela estava errada: `0.0.0.0` e `[::]` vão ao proxy); P-08 atualizado.
+- **Revisão do plano:** `security-auditor` (6 achados altos: várias linhas da tabela podiam dar resposta falsa).
+- **Resultado:** runs `52062072750` e `52062583038`, os dois verdes. Verde aqui quer dizer que o script terminou, não que o navegador se comportou bem.
+- **Em aberto (dono):** CDP por TCP em loopback ou exigir pipe; lista de flags aceitas ou proibidas (P-08).
+- **Não verificado:** snap, extensão forçada, outras distros, o PC do dono.
+- **Próximo:** fatia 5b, o proxy com checagem de IP (P-08 (1)).
+
 ### 2026-12-27 — Sessão 21, P-07: o navegador da captura é o do sistema (ADR 0011)
 
 - **Sessão individual, plano aprovado pelo dono. Só docs.** Chrome ou Chromium instalado no sistema; o herald não baixa nem empacota. Não conta para o produto da vez (anchor).

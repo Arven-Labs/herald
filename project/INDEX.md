@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-27 (Sessão 21: origem do Chromium da captura, o do sistema; ADR 0011)
+> Última atualização: 2026-12-27 (Sessão 22: medição do navegador da captura, fatia 5a)
 
 ## Como usar este arquivo
 
