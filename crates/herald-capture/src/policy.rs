@@ -85,7 +85,7 @@ fn ends_in_label(host: &Host<String>, label: &str) -> bool {
     let Host::Domain(name) = host else {
         return false;
     };
-    let name = name.strip_suffix('.').unwrap_or(name);
+    let name = name.strip_suffix(' ').unwrap_or(name);
     name.rsplit('.').next() == Some(label)
 }
 
