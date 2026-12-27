@@ -9,6 +9,7 @@ Mais recente no topo.
 - **Revisão do plano:** `security-auditor` (6 achados altos: várias linhas da tabela podiam dar resposta falsa).
 - **Resultado:** runs `52062072750` e `52062583038`, os dois verdes. Verde aqui quer dizer que o script terminou, não que o navegador se comportou bem.
 - **Decidido pelo dono (2026-12-27, ADR 0011):** CDP por porta local, com o risco de outro usuário da máquina aceito (rever antes de distribuir ou de usar em máquina com outros usuários); lista de flags aceitas na linha de comando efetiva.
+- **Dependência (dono aprovou):** `zbus` 6.8.0 → 6.9.0 (#325), porque o `RUSTSEC-2026-0724` derrubava `audit` e `desktop-audit`; `security-auditor` sem achados. O chaveiro real não foi exercitado com a 6.9.0 (P-16 (1)).
 - **Não verificado:** snap, extensão forçada, outras distros, o PC do dono.
 - **Próximo:** fatia 5b, o proxy com checagem de IP (P-08 (1)).
 
