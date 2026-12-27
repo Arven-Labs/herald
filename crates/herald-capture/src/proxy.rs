@@ -51,7 +51,8 @@ pub struct Requests {
     pub entries: Vec<Entry>,
     /// Destinos além do teto de `entries`.
     pub dropped: u64,
-    /// Sem destino para registrar: pedido malformado (400) ou conexão acima do teto.
+    /// Sem destino para registrar: pedido lido sem destino válido (400) ou conexão acima do
+    /// teto. Não conta o que o `hyper` recusa antes (linha inválida, cabeçalho grande demais).
     pub rejected: u64,
 }
 
@@ -129,7 +130,12 @@ impl Net for SystemNet {
         } else {
             Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 1).into()
         };
-        Ok(UdpSocket::bind((ip, 0)).is_ok() && UdpSocket::bind((foreign, 0)).is_err())
+        match UdpSocket::bind((ip, 0)) {
+            Ok(_) => Ok(UdpSocket::bind((foreign, 0)).is_err()),
+            Err(error) if error.kind() == io::ErrorKind::AddrNotAvailable => Ok(false),
+            // Outro erro (falta de descritor, por exemplo) não prova que o endereço é alheio.
+            Err(error) => Err(error),
+        }
     }
 }
 
