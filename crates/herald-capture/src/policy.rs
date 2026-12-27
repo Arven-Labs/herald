@@ -54,7 +54,7 @@ pub enum Refusal {
 impl Target {
     /// URL de um site: nunca ganha a exceção do app local.
     pub fn public(url: &str) -> Result<Self, TargetError> {
-        origin(url).map(|_| Self(None))
+        origin(url).map(|origin| Self(Some(origin)))
     }
 
     /// URL de um app que já está rodando no PC ou na rede de casa.
