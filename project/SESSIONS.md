@@ -2,6 +2,19 @@
 
 Mais recente no topo.
 
+### 2026-12-26 — Sessão 20, fatia 4d-3: regenerar uma seção do perfil (PR #289)
+
+- **Plano aprovado pelo dono. A sessão caiu no meio (o PC desligou) e outra a retomou do estado do git, do PR e do CI.** Decisões: a seção nova chega como proposta, com "Antes" e "Proposta", e só grava se aceita; o token da prévia é exigido sempre; o texto do perfil não vai ao provedor. Não conta para o produto da vez (anchor).
+- **Entrega:** comando `regenerate_section` (manifest e capability), pedido de uma seção em `herald-analysis`, botão "Regenerar" por seção e a proposta na tela, gravada pelo `save_profile` com `expected`. ADRs 0006 e 0010 atualizados; limites no P-17.
+- **Mudança fora do plano, reversível:** a recusa de um pedido de seção recebe o foco (os botões ficam embaixo e o aviso aparece no topo). Junto saiu a condição morta `editing` do botão. O custo do foco está no P-17 (37).
+- **Revisão:** `security-auditor` e `adversarial-reviewer` no diff (`75ff673`) e em dois deltas (até `fdde818`). Corrigido: envio liberado com a releitura falha ou o perfil sumido; recusa sem rolar até ela; a mesma recusa repetida sem foco. Último delta: nenhum crítico nem importante.
+- **Testes novos:** 9 `#[test]` em Rust e 22 declarações `it`/`it.each` na tela (135 testes de tela verdes).
+- **Rodadas vermelhas:** `ddc99bb` (25 no `desktop`, sendo 19 de tela e 6 de Rust, e 4 no `Rust`; os 19 de tela pararam no botão "Regenerar" ausente, então só provam o botão); `ebd17fd` (3 de tela); `68ac01a` (1 de tela). `75ff673` caiu no CI por dois testes desatualizados (lista de capabilities e o cabeçalho da seção na tela), corrigidos em `ebd17fd`. **Sem vermelha própria** (passaram de primeira; a prova é a das mutações): perfil sumido, provedor digitado, `open_project` e `preview_profile` em voo, aceite em voo, as recusas do perfil inteiro que não tomam o foco, 2 testes Rust e uma frase exigida no prompt.
+- **Mutações:** 30 PRs `mut/4d3-*` (#290 a #318 e #320, fechados), base `fdde818`. A r01 parou no formato e foi refeita como r01b. **29/29 caíram no teste previsto.** Além da previsão: f14 derrubou também "a mesma recusa, repetida, recebe o foco de novo". A f16 caiu no teste já renomeado. f01 e f20 também quebraram o build do front; o `Front test` rodou e caiu no previsto. Runs que não podiam provar a mutação foram cancelados.
+- **Janela real:** PR descartável #319 (fechado sem merge, branch apagada), run 52026246814, head `5670521`, código de `fdde818`, ubuntu, provedor de mentira: 0 falhas. Regenerar e aceitar, cancelar, recusa por teto inválido, conflito; prévia, proposta e recusa com foco e à vista; `first_send` mantido.
+- **Não verificado:** o WebKitGTK e o chaveiro do PC do dono; OpenAI e Ollama reais; a mesma recusa duas vezes seguidas na janela real (só em jsdom).
+- **Próximo:** a defesa nativa contra webview comprometida (P-17 (2) e (15)) ou a decisão do P-17 (37) e (38).
+
 ### 2026-12-26 — Sessão 19, fatia 4d-2: editar e salvar o perfil (PR #256)
 
 - **Sessão individual, plano aprovado pelo dono.** Decisões: selo escolhido por afirmação; listas com editar, adicionar e remover (item novo nasce "suposição"); o Rust compara o salvo com o que a tela leu e recusa sem gravar; rascunho aberto trava "Perfil" (todos) e o "Remover" daquele projeto; textos de conflito e de campo vazio escolhidos pelo dono. Não conta para o produto da vez (anchor).
