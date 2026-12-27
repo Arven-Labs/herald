@@ -437,8 +437,8 @@ async fn accept<N: Net>(shared: Arc<Shared<N>>, listener: tokio::net::TcpListene
         };
         let shared = Arc::clone(&shared);
         tokio::spawn(async move {
-            serve(shared, stream).await;
             drop(permit);
+            serve(shared, stream).await;
         });
     }
 }
