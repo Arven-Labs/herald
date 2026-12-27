@@ -386,7 +386,9 @@ pub(crate) fn verdict(
     };
     let destination = format!("{host}:{port}");
     let there = || entries.iter().filter(|e| e.destination == destination);
-    let went_through = there().any(|e| e.outcome == Outcome::Allowed);
+    let went_through = there()
+        .next_back()
+        .is_some_and(|e| e.outcome == Outcome::Allowed);
     // Fora da página de erro, um pedido que passou basta: os outros são da própria página.
     if unreachable.is_none() && went_through {
         return Ok(());
