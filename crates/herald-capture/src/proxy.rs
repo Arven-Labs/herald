@@ -195,7 +195,7 @@ async fn destination<N: Net>(
         .local
         .as_ref()
         .is_some_and(|origin| origin.host == *host && origin.port == port);
-    if !local && is_dot_local(host) {
+    if !local && is_dot_local(host) && port == 0 {
         return Err(Failure::Refused(Refusal::LocalName));
     }
     let deadline = Instant::now() + shared.limits.connect;
