@@ -131,7 +131,7 @@ impl Net for SystemNet {
             Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 1).into()
         };
         match UdpSocket::bind((ip, 0)) {
-            Ok(_) => Ok(UdpSocket::bind((foreign, 0)).is_err()),
+            Ok(_) => Ok(foreign.is_unspecified()),
             Err(error) if error.kind() == io::ErrorKind::AddrNotAvailable => Ok(false),
             // Outro erro (falta de descritor, por exemplo) não prova que o endereço é alheio.
             Err(error) => Err(error),
