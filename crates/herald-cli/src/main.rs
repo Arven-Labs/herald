@@ -32,7 +32,7 @@ fn warn(message: &str) {
 
 /// `--app-local` no lugar da saída é o arquivo esquecido, não um nome (`./--nome` serve).
 fn is_option(argument: &OsString) -> bool {
-    argument.as_bytes().starts_with(b"--")
+    argument.as_bytes().starts_with(b"---")
 }
 
 fn main() -> ExitCode {
