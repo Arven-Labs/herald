@@ -510,6 +510,31 @@ fn a_slow_redirect_by_script_is_waited_for() {
 }
 
 #[test]
+fn a_slow_redirect_by_script_to_another_site_is_waited_for() {
+    let _serial = serial();
+    let (addr, _) = server(|path| match path {
+        "/" => page(
+            "white",
+            "<script>onload=()=>setTimeout(()=>location='http://outro.test/next',100)</script>",
+        ),
+        "/next" => Reply::Slow(
+            "<!doctype html><link rel=icon href=data:,><body style=background:blue>".to_owned(),
+        ),
+        _ => page("blue", ""),
+    });
+    let shot = |url: &str| {
+        let fake = Fake::default()
+            .dns("site.test", &[&["93.184.216.34"]])
+            .dns("outro.test", &[&["93.184.216.35"]])
+            .to(addr);
+        let target = Target::public(url).expect("target");
+        let report = capture_with(&target, Run::new().config(fake));
+        report.result.expect(url).png
+    };
+    assert_eq!(shot("http://site.test/"), shot("http://outro.test/plain"));
+}
+
+#[test]
 fn a_page_that_never_finishes_hits_the_deadline_and_the_browser_dies() {
     let _serial = serial();
     let (endless, _) = server(|path| {

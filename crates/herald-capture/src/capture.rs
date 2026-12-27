@@ -225,7 +225,8 @@ async fn run(
     }
     let config = builder.build().map_err(|_| CaptureError::Browser)?;
     // A conexão com o navegador não tem prazo próprio; o `launch_timeout` só cobre o endereço.
-    let (mut browser, mut handler) = timeout_at(deadline, Browser::launch(config))
+    // Com folga: o `launch_timeout` vence antes, e a biblioteca mata o processo e espera por ele.
+    let (mut browser, mut handler) = timeout_at(deadline + CLOSE, Browser::launch(config))
         .await
         .map_err(|_| CaptureError::Browser)?
         .map_err(|_| CaptureError::Browser)?;
