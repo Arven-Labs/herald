@@ -329,6 +329,8 @@ async fn session(
     if error.as_ref().is_some_and(|e| e.contains("ERR_CERT_")) {
         return Err(CaptureError::Certificate);
     }
+    // Uma navegação que um script começa depois do `load` não pede espera própria: no Chrome do CI
+    // o print já a aguarda (testes `a_slow_redirect_by_script_*`, com destino de 2 s).
     sleep(SETTLE).await;
 
     let judge = || async {
