@@ -388,7 +388,7 @@ pub(crate) fn verdict(
     let there = || entries.iter().filter(|e| e.destination == destination);
     let went_through = there().any(|e| e.outcome == Outcome::Allowed);
     // Fora da página de erro, um pedido que passou basta: os outros são da própria página.
-    if unreachable.is_none() && went_through {
+    if (unreachable.is_none() || went_through) && went_through {
         return Ok(());
     }
     match there().next_back().map(|entry| entry.outcome) {
