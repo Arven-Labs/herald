@@ -354,7 +354,9 @@ async fn session(
     let after = proxy.requests();
     Ok(Capture {
         png,
-        blocked: (after.refused - before.refused) + (after.rejected - before.rejected),
+        blocked: (after.refused - before.refused)
+            + (after.rejected - before.rejected)
+            + (after.dropped - before.dropped),
     })
 }
 
