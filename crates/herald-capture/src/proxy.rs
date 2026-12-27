@@ -163,7 +163,7 @@ impl<N> Shared<N> {
         }
         requests.entries.push(Entry {
             destination: destination.chars().take(DESTINATION_CHARS).collect(),
-            outcome: Outcome::Pending,
+            outcome: Outcome::Failed,
         });
         Some(requests.entries.len() - 1)
     }
