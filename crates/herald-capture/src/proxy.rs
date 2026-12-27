@@ -257,7 +257,7 @@ fn requested(request: &Request<Incoming>) -> Option<(Host<String>, u16)> {
         }
         uri.port_u16()?
     } else {
-        if uri.scheme_str() != Some("http") {
+        if uri.scheme_str().is_none() {
             return None;
         }
         match uri.port_u16() {
