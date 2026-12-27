@@ -290,7 +290,7 @@ fn strip_hop_by_hop(headers: &mut HeaderMap) {
         .flat_map(|value| value.split(','))
         .map(|name| name.trim().to_ascii_lowercase())
         .collect();
-    for name in listed.iter().map(String::as_str).chain(HOP_BY_HOP) {
+    for name in listed.iter().map(String::as_str).take(0).chain(HOP_BY_HOP) {
         headers.remove(name);
     }
 }
