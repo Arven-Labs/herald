@@ -7,18 +7,18 @@ Duas rodadas no GitHub Actions: runs `52062072750` (head `7572915`) e `520625830
 Aqui ficam a cópia do harness: `run.py`, `main.rs`, `Cargo.toml` (sem o lock) e `workflow.yml` (inerte nesta pasta).
 
 ## Como ler
-Cada pedido levou um nonce, procurado no log do proxy de teste e no do destino: **via proxy**, **direto** ou **não feito** (nenhum dos dois; não prova bloqueio). O proxy responde por tabela fixa e não encaminha para fora. "Padrão" é a lista de flags do `chromiumoxide`; "candidata" é a mesma sem `disable-popup-blocking`.
+Cada pedido levou um nonce, procurado no log do proxy de teste e no do destino: **via proxy**, **direto** ou **não feito** (nenhum dos dois; não prova bloqueio). O proxy responde por tabela fixa e não encaminha para fora. "Padrão" é a lista de flags do `chromiumoxide`; "candidata" é a mesma sem `disable-popup-blocking`. A candidata só rodou em B1, B2, B3/B4 e no popup, com o mesmo resultado da padrão em B1 a B4; o resto (navegador, download e DNS) rodou só com a padrão.
 
 ## Navegador
 | # | Pergunta | Resultado |
 |---|---|---|
 | A1 | Sandbox no `/opt/google/chrome` | **Ativo**: renderer com `Seccomp: 2` e namespaces `user`, `pid` e `net` próprios. Controle `no_sandbox`: `Seccomp: 0`, namespaces do host. Igual pelo lançador `/usr/bin/google-chrome`. `apparmor_restrict_unprivileged_userns=1`. O Chromium em zip do runner **não abre** (`No usable sandbox`) |
-| A2 | `full_page` | Página de 3000 px capturada inteira. **A 2ª captura sai com 780 px de largura** (a 1ª sai com o viewport pedido, 800 ou 1200). Causa lida: o `chromiumoxide` limpa o override de métricas depois do `full_page` (`handler/page.rs:445-446`), e o viewport se perde. 1 mensagem CDP inválida por execução (não identificada) |
-| A3 | Certificado | **O padrão aceita certificado inválido** e o servidor recebe o HTTP. Com `respect_https_errors()`: `ERR_CERT_AUTHORITY_INVALID`, servidor não recebe o HTTP; certificado válido (CA no NSS do `HOME`) segue aceito. Os quatro casos passaram por `CONNECT` no proxy |
-| A4 | `Browser.getBrowserCommandLine` | **Mostra o que o lançador acrescenta** (lançador de teste: `--no-sandbox`, `--no-proxy-server` e um 2º `--proxy-bypass-list`, os três visíveis). O `google-chrome` do runner não acrescentou flag em relação ao binário. O Chrome acrescenta flags próprias (`--flag-switches-begin/end`, `--noerrdialogs`, `--ozone-*`, `--use-angle`), que uma lista de aceitas teria de incluir. Qual `--proxy-bypass-list` vence: não medido |
+| A2 | `full_page` | Página de 3000 px capturada inteira. **A 2ª captura sai com 780 px de largura** (a 1ª sai com o viewport pedido, 800 ou 1200). Causa lida: o `chromiumoxide` limpa o override de métricas depois do `full_page` (`handler/page.rs:445-446`), e o viewport se perde. 1 erro no fluxo do handler por execução do A2 (tipo não registrado) |
+| A3 | Certificado | **O padrão aceita certificado inválido** e o servidor recebe o HTTP. Com `respect_https_errors()`: `ERR_CERT_AUTHORITY_INVALID`, servidor não recebe o HTTP; certificado válido (CA no NSS do `HOME`) segue aceito. Os casos passam pelo proxy por `CONNECT` (nos dois com `respect_https_errors()` isso é dedução: a coluna do log acumula os anteriores, mas `*.test` não resolve fora do proxy) |
+| A4 | `Browser.getBrowserCommandLine` | **Mostra o que o lançador acrescenta** (lançador de teste: `--no-sandbox`, `--no-proxy-server` e um 2º `--proxy-bypass-list`, os três visíveis). O `google-chrome` do runner não acrescentou **nome** de flag em relação ao binário (os valores não foram comparados, fora o `--proxy-bypass-list`). O Chrome acrescenta flags próprias (`--flag-switches-begin/end`, `--noerrdialogs`, `--ozone-*`, `--use-angle`), que uma lista de aceitas teria de incluir. Qual `--proxy-bypass-list` vence: não medido |
 | A5 | Outro usuário | **`nobody` leu o `webSocketDebuggerUrl`** em `http://127.0.0.1:<porta>/json/version`. Só a leitura foi medida; que quem tem essa URL controla o navegador é o funcionamento do CDP, não testado aqui |
-| A6 | Sobras | `close`, `kill` e `drop`: nenhum processo vivo; o perfil passado pelo chamador fica no disco. `/tmp/com.google.Chrome.*` sobrou com `kill` e `drop` nas duas rodadas, e com `close` em uma delas. **`SIGKILL` no programa: o navegador continua vivo (12 processos)**. O Chrome também escreve em `HOME` (`.local/share`, `.cache/fontconfig`; o teste usou um `HOME` temporário) |
-| A7 | Ambiente herdado | **`SSLKEYLOGFILE` age**: o navegador grava as chaves TLS. O `chromiumoxide` 0.9.1 só acrescenta variáveis (`envs`); não há `env_clear` nem `env_remove` no código dele |
+| A6 | Sobras | Contados os processos com o caminho do perfil na linha de comando, 3 s depois. `close`, `kill` e `drop`: nenhum processo vivo; o perfil passado pelo chamador fica no disco. `/tmp/com.google.Chrome.*` sobrou com `kill` e `drop` nas duas rodadas, e com `close` em uma delas. **`SIGKILL` no programa: o navegador continua vivo (12 processos)**. Algo também escreve em `HOME` (`.local/share`, `.cache/fontconfig`; o teste usou um `HOME` temporário e o lançador `/usr/bin/google-chrome`, então parte pode ser dele) |
+| A7 | Variável de ambiente | **Medido:** com `SSLKEYLOGFILE` (passada por `BrowserConfig::env`), o navegador grava as chaves TLS. **Lido, não medido:** o ambiente do processo pai é herdado, porque o `chromiumoxide` 0.9.1 só acrescenta variáveis (`envs`), sem `env_clear` nem `env_remove` |
 
 ## Rede
 ### B1: o que desvia do proxy
@@ -54,12 +54,12 @@ Critério positivo candidato: o proxy recebe o pedido a um nome que só ele reso
 | `ProxyMode=fixed_servers` e PAC para outro proxy | não (o nome vai ao outro proxy) |
 | Flags `--no-proxy-server` e `--proxy-pac-url` | não |
 
-O critério **falhou nos 7 casos** em que algo venceu a flag e passou nos 2 sem. Ele não enxerga `WebRtcIPHandling`. **Não medido:** extensão forçada por política (exige CRX assinado) e política alterada durante a captura.
+O critério **falhou nos 7 casos** em que algo venceu a flag e passou nos 2 sem. **Os 7 trocam o proxy inteiro.** O teste só prova o caminho dos dois hosts que pede: um desvio por host (um `--proxy-bypass-list` a mais, uma extensão que escolha por endereço) não foi medido, e pela regra da flag passaria. Ele não substitui a conferência da linha de comando, e não enxerga `WebRtcIPHandling`. **Não medido:** extensão forçada por política (exige CRX assinado) e política alterada durante a captura.
 
 ### B5: downloads, popups e DNS
 - **Download:** sem negar, o arquivo é gravado; com `Browser.setDownloadBehavior=deny`, não.
-- **Popup sem gesto:** abre com o padrão do `chromiumoxide`; bloqueado com a lista candidata.
-- **DNS:** sem proxy, o `tcpdump` viu o nome navegado e o `dns-prefetch`; com proxy, nenhum dos dois. `--host-resolver-rules` não mudou nada do que foi observado.
+- **Popup sem gesto:** abre com o padrão do `chromiumoxide`; bloqueado com a lista candidata. **Com gesto do usuário abre nas duas** (canal `window.open` de B1): tirar a flag não basta para negar alvos novos.
+- **DNS:** sem proxy, o `tcpdump` viu o nome navegado e o `dns-prefetch`; com proxy, não viu nenhum dos dois. O harness não registrou se, com proxy, a navegação e o `dns-prefetch` aconteceram, e por isso também não diz se `--host-resolver-rules` tem efeito.
 
 ## Fora do que foi medido
-Chromium snap; autenticação do proxy em "app local"; extensão forçada; política pela nuvem; qual de duas flags repetidas vence; IPv6 global; destinos fora do próprio runner; uso de memória de uma página muito alta com `full_page`.
+Chromium snap; autenticação do proxy em "app local"; extensão forçada; política pela nuvem; qual de duas flags repetidas vence; IPv6 global; destinos fora do próprio runner; `https` e `wss` nos destinos de B1 (tudo foi `http` e `ws`); IP em octal ou hexadecimal; download em alvo novo; outros valores de `WebRtcIPHandling`; variáveis que os lançadores leem; uso de memória de uma página muito alta com `full_page`.

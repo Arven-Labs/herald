@@ -45,7 +45,7 @@ O que o navegador do sistema e os padrões do `chromiumoxide` exigem da fatia 5:
 - **O Chrome não manda ao proxy, por padrão,** `localhost`, `*.localhost`, `127.0.0.0/8`, `::1`, `169.254/16` (onde fica o endereço de metadados de nuvem), `fe80::/10` ~~e os endereços não especificados~~ (errado: `0.0.0.0` e `[::]` foram ao proxy, medido na Sessão 22). Sem `<-loopback>`, o proxy do T7 não vê esses destinos.
 - **O WebRTC usa, por padrão, todas as interfaces de rede,** fora do proxy.
 - **Contenção completa da rede** exigiria isolamento do sistema operacional, que não está decidido.
-- A versão do navegador muda sem nós e o CDP acompanha; a última release do `chromiumoxide` é de 2026-02-25. Compatibilidade não testada.
+- A versão do navegador muda sem nós e o CDP acompanha; a última release do `chromiumoxide` é de 2026-02-25. ~~Compatibilidade não testada.~~ Testada em parte na fatia 5a, com o Chrome 158.
 - A detecção não cobre Flatpak nem instalações fora dos caminhos da lista. O Chromium do Ubuntu é snap, e **hipótese** (de memória): o snap tem `/tmp` próprio, e o perfil pode falhar ou sobrar onde o herald não apaga.
 - **CDP por TCP em `127.0.0.1`, sem autenticação** (`--remote-debugging-port=0`; o `chromiumoxide` 0.9.1 não tem pipe). Outro **usuário** da mesma máquina que ache a porta controla o navegador que roda como a vítima. A ADR 0004 pede canal não exposto a outros processos, e a ADR 0005 só deixa fora do modelo o malware do mesmo usuário. **Não decidido:** aceitar o risco ou exigir pipe; o dono decide no plano do spike.
 - **Os padrões do `chromiumoxide` são permissivos:** desliga o bloqueio de popup e não nega downloads, e o T7 manda negar os dois.
@@ -57,7 +57,7 @@ Chrome 158 num runner `ubuntu-24.04`, headless; relatório em `../medicoes/2026-
 
 - **Confirmado:** `<-loopback>` leva ao proxy os destinos medidos; o `chromiumoxide` aceita certificado inválido por padrão e `respect_https_errors()` corrige; políticas de proxy e PAC vencem o `--proxy-server`; a linha por CDP mostra o que um lançador acrescenta; outro usuário alcança a porta CDP; `SIGKILL` deixa o navegador vivo.
 - **A flag do WebRTC não basta:** a política `WebRtcIPHandling: default` a anula, e o teste positivo do proxy não enxerga isso.
-- **Novo para o desenho:** o navegador herda o ambiente (`SSLKEYLOGFILE` age) e o `chromiumoxide` não limpa variáveis; a 2ª captura `full_page` perde o viewport.
+- **Novo para o desenho:** o navegador obedece a `SSLKEYLOGFILE` (medido) e o `chromiumoxide` não limpa o ambiente herdado (lido); a 2ª captura `full_page` perde o viewport.
 - **Não medido:** snap, extensão forçada, política pela nuvem, outras distros, o PC do dono.
 
 **Fontes externas**, lidas em 2026-12-27 e não executadas: código do `chromiumoxide` 0.9.1 e do `chromiumoxide_fetcher` 0.9.1; fontes e políticas do Chromium na `main` (não na tag 158), entre elas `ProxySettings.yaml`, `ProxyMode.yaml` e `net/docs/proxy.md`; lançadores de Arch, AUR e Debian; README e JSON do [Chrome for Testing](https://github.com/GoogleChromeLabs/chrome-for-testing); [restrições AppArmor do Chromium](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md); [readme da imagem do runner](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md). Os tamanhos são a medição da ADR 0004.
