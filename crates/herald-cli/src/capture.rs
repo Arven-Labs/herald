@@ -1,6 +1,8 @@
 //! `herald capture <url> <saida.png> [--app-local]`: cliente fino do `herald-capture`. Os textos e
 //! os códigos moram aqui, porque a saída que eles sugerem é a da CLI.
 
+#![allow(dead_code, unused_variables)] // esqueleto da rodada vermelha
+
 use std::ffi::OsStr;
 use std::path::Path;
 use std::process::ExitCode;
