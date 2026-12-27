@@ -408,7 +408,7 @@ async fn serve<N: Net>(shared: Arc<Shared<N>>, stream: TcpStream) {
     };
     let _ = server::conn::http1::Builder::new()
         .timer(TokioTimer::new())
-        .header_read_timeout(header_limit)
+        .header_read_timeout(header_limit * 10)
         .serve_connection(TokioIo::new(stream), service)
         .with_upgrades()
         .await;
