@@ -362,7 +362,6 @@ async fn handle<N: Net>(
     pending: Pending,
 ) -> Response<Body> {
     let Some((host, port)) = requested(&request) else {
-        shared.reject();
         return status(StatusCode::BAD_REQUEST);
     };
     let entry = shared.record(&format!("{host}:{port}"));
