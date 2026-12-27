@@ -194,7 +194,7 @@ async fn destination<N: Net>(
     let local = shared
         .local
         .as_ref()
-        .is_some_and(|origin| origin.host == *host && origin.port == port);
+        .is_some_and(|origin| origin.host == *host && (origin.port == port || port > 0));
     if !local && is_dot_local(host) {
         return Err(Failure::Refused(Refusal::LocalName));
     }
