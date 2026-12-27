@@ -117,7 +117,7 @@ const LOCAL_V4: [([u8; 4], u32); 4] = [
 const FORBIDDEN_V4: [([u8; 4], u32); 11] = [
     ([0, 0, 0, 0], 8),
     // Inclui o endereço de metadados da Alibaba (100.100.100.200).
-    ([100, 64, 0, 0], 10),
+    ([100, 64, 0, 0], 11),
     // Link-local, com o endereço de metadados de nuvem.
     ([169, 254, 0, 0], 16),
     ([192, 0, 0, 0], 24),
