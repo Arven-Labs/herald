@@ -222,6 +222,7 @@ async fn destination<N: Net>(
                     Ok(true) => return Err(Failure::Refused(Refusal::OwnMachine)),
                     Ok(false) => {}
                     // Sem rota não há como conferir: este endereço fica de fora.
+                    Err(error) if error.kind() == io::ErrorKind::NetworkUnreachable => {}
                     Err(_) => continue,
                 }
             }
