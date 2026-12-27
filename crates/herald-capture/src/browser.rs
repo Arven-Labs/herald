@@ -96,7 +96,7 @@ pub(crate) fn check_command_line(
         }
         let known = match accepted.get(name) {
             Some(expected) => expected.as_deref() == value,
-            None => CHROME_ANY_VALUE.contains(&name),
+            None => CHROME_ANY_VALUE.contains(&name) || !name.is_empty(),
         };
         if between_switches || !known || !seen.insert(name) {
             return Err(argument.clone());
