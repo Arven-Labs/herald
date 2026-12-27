@@ -126,6 +126,11 @@ impl Run {
 
     /// Nenhum processo usa a pasta dos perfis e ela ficou vazia.
     fn assert_clean(&self) {
+        // Os filhos do navegador saem logo depois dele.
+        let until = Instant::now() + Duration::from_secs(5);
+        while processes(&self.profiles.0) > 0 && Instant::now() < until {
+            thread::sleep(Duration::from_millis(100));
+        }
         assert_eq!(processes(&self.profiles.0), 0, "browser still alive");
         let left: Vec<_> = fs::read_dir(&self.profiles.0).expect("profiles").collect();
         assert!(left.is_empty(), "profile left: {left:?}");

@@ -206,12 +206,16 @@ pub(crate) fn decide(
     proxy_port: u16,
     local_app: bool,
 ) -> Result<(), Refusal> {
+    // Antes dos locais: com os dois na resposta, o motivo é o que ninguém alcança.
+    if addrs.iter().any(|ip| classify(*ip) == Class::Forbidden) {
+        return Err(Refusal::ForbiddenAddress);
+    }
     for ip in addrs {
         match classify(*ip) {
-            Class::Public => {}
+            Class::Public | Class::Forbidden => {}
             Class::Local if local_app && port != proxy_port => {}
             Class::Local if local_app => return Err(Refusal::OwnProxy),
-            Class::Local | Class::Forbidden => return Err(Refusal::ForbiddenAddress),
+            Class::Local => return Err(Refusal::LocalAddress),
         }
     }
     Ok(())

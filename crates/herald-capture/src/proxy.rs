@@ -469,10 +469,6 @@ impl Proxy {
     /// do app local (até 10 s): em código async, use `spawn_blocking`.
     ///
     /// O navegador deve morrer antes do `Proxy`: depois, outro processo pode ocupar a porta.
-    pub fn start(target: Target) -> io::Result<Self> {
-        Self::start_with(target, SystemNet, Limits::default())
-    }
-
     pub(crate) fn start_with<N: Net>(target: Target, net: N, limits: Limits) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;

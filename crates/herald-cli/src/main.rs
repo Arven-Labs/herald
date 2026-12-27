@@ -9,6 +9,8 @@
 //! erro com `Debug`. O stderr é escrito com `writeln!` e o erro ignorado: `eprintln!` entra em
 //! pânico (101) se o stderr for um cano fechado.
 
+mod capture;
+
 use std::ffi::OsString;
 use std::io::{ErrorKind, Write};
 use std::os::unix::ffi::OsStrExt;

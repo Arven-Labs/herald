@@ -1,10 +1,31 @@
 //! A ordem de uma captura, o prazo, o veredito do registro do proxy e a limpeza.
 
-use std::path::PathBuf;
+use std::fs::{self, DirBuilder};
+use std::hash::{BuildHasher, RandomState};
+use std::io::{self, ErrorKind};
+use std::net::{Ipv4Addr, TcpListener};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::policy::Target;
-use crate::proxy::{Entry, Limits, Net};
+use chromiumoxide::browser::{Browser, BrowserConfig};
+use chromiumoxide::cdp::browser_protocol::browser::{
+    GetBrowserCommandLineParams, SetDownloadBehaviorBehavior, SetDownloadBehaviorParams,
+};
+use chromiumoxide::cdp::browser_protocol::page::{
+    EventJavascriptDialogOpening, GetFrameTreeParams, HandleJavaScriptDialogParams, NavigateParams,
+};
+use chromiumoxide::handler::viewport::Viewport;
+use chromiumoxide::page::{Page, ScreenshotParams};
+use futures_util::StreamExt;
+use tokio::runtime::Builder;
+use tokio::time::{sleep, timeout, timeout_at, Instant};
+use url::Url;
+
+use crate::browser::{check_command_line, our_args};
+use crate::managed_policy;
+use crate::policy::{Refusal, Target};
+use crate::proxy::{Entry, Limits, Net, Outcome, Proxy, SystemNet};
 
 /// Um print feito pelo proxy.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,25 +79,286 @@ pub(crate) struct Config<N> {
     pub(crate) deadline: Duration,
 }
 
-/// Captura a URL do alvo. Bloqueia: em código async, use `spawn_blocking`.
+/// O binário direto, nunca o script da distribuição: ele acrescenta flags próprias.
+const BROWSERS: [(&str, &str); 2] = [
+    ("/usr/lib/chromium/chromium", "/etc/chromium/policies"),
+    ("/opt/google/chrome/chrome", "/etc/opt/chrome/policies"),
+];
+
+/// Espera depois do `load`, para o que a página desenha em seguida.
+const SETTLE: Duration = Duration::from_secs(1);
+/// Para o navegador fechar antes de ser morto.
+const CLOSE: Duration = Duration::from_secs(5);
+
+/// Captura a URL do alvo. Bloqueia (até cerca de um minuto): em código async, use `spawn_blocking`.
 #[must_use]
 pub fn capture(target: &Target) -> Report {
+    let browsers = BROWSERS
+        .iter()
+        .map(|(executable, policies)| Candidate {
+            executable: executable.into(),
+            policies: policies.into(),
+        })
+        .collect();
+    capture_with(
+        target,
+        Config {
+            browsers,
+            profiles: std::env::temp_dir(),
+            net: SystemNet,
+            limits: Limits::default(),
+            deadline: Duration::from_secs(60),
+        },
+    )
+}
+
+fn failed(error: CaptureError) -> Report {
     Report {
-        result: Err(CaptureError::Browser),
+        result: Err(error),
         leftover: None,
+    }
+}
+
+fn random() -> u64 {
+    RandomState::new().hash_one(std::process::id())
+}
+
+/// Perfil novo, só do dono. O `Drop` é a rede de segurança; o normal é `remove`.
+struct Profile(PathBuf);
+
+impl Profile {
+    fn create(parent: &Path) -> io::Result<Self> {
+        let path = parent.join(format!("herald-capture-{:016x}", random()));
+        DirBuilder::new().mode(0o700).create(&path)?;
+        Ok(Self(path))
+    }
+
+    /// `Some` é a pasta que ficou. Os processos filhos do navegador ainda podem estar saindo.
+    fn remove(self) -> Option<PathBuf> {
+        for _ in 0..20 {
+            match fs::remove_dir_all(&self.0) {
+                Ok(()) => return None,
+                Err(error) if error.kind() == ErrorKind::NotFound => return None,
+                Err(_) => std::thread::sleep(Duration::from_millis(100)),
+            }
+        }
+        Some(self.0.clone())
+    }
+}
+
+impl Drop for Profile {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
 pub(crate) fn capture_with<N: Net>(target: &Target, config: Config<N>) -> Report {
-    Report {
-        result: Err(CaptureError::Browser),
-        leftover: None,
+    let deadline = Instant::now() + config.deadline;
+    let Some(browser) = config.browsers.iter().find(|b| b.executable.exists()) else {
+        return failed(CaptureError::NoBrowser);
+    };
+    if let Err(path) = managed_policy::check(&browser.policies) {
+        return failed(CaptureError::Policy(path));
     }
+    let Ok(profile) = Profile::create(&config.profiles) else {
+        return failed(CaptureError::Browser);
+    };
+    // Só o nome do app local é resolvido na partida.
+    let Ok(proxy) = Proxy::start_with(target.clone(), config.net, config.limits) else {
+        return failed(CaptureError::NotConnected);
+    };
+    let result = match Builder::new_current_thread().enable_all().build() {
+        Ok(runtime) => runtime.block_on(run(
+            target,
+            &browser.executable,
+            &profile.0,
+            &proxy,
+            deadline,
+        )),
+        Err(_) => Err(CaptureError::Browser),
+    };
+    // O navegador já morreu: só agora a porta do proxy pode ser solta.
+    drop(proxy);
+    Report {
+        result,
+        leftover: profile.remove(),
+    }
+}
+
+/// Abre o navegador, faz a captura dentro do prazo e sempre o encerra.
+async fn run(
+    target: &Target,
+    executable: &Path,
+    profile: &Path,
+    proxy: &Proxy,
+    deadline: Instant,
+) -> Result<Capture, CaptureError> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    let mut builder = BrowserConfig::builder()
+        .chrome_executable(executable)
+        .user_data_dir(profile)
+        .disable_default_args()
+        .respect_https_errors()
+        .viewport(Viewport {
+            width: 1280,
+            height: 800,
+            ..Viewport::default()
+        })
+        .launch_timeout(left)
+        .request_timeout(left)
+        .env("SSLKEYLOGFILE", "/dev/null");
+    for (name, value) in our_args(proxy.addr()) {
+        builder = match value {
+            Some(value) => builder.arg((name, value.as_str())),
+            None => builder.arg(name),
+        };
+    }
+    let config = builder.build().map_err(|_| CaptureError::Browser)?;
+    let (mut browser, mut handler) = Browser::launch(config)
+        .await
+        .map_err(|_| CaptureError::Browser)?;
+    let events = tokio::spawn(async move {
+        let mut errors = 0_u32;
+        while let Some(event) = handler.next().await {
+            errors += u32::from(event.is_err());
+            if errors > 200 {
+                break;
+            }
+        }
+    });
+
+    let result = timeout_at(deadline, session(target, &browser, profile, proxy))
+        .await
+        .unwrap_or(Err(CaptureError::Browser));
+
+    let closed = timeout(CLOSE, async {
+        browser.close().await.is_ok() && browser.wait().await.is_ok()
+    })
+    .await;
+    if closed != Ok(true) {
+        // `kill` também espera o processo sair.
+        let _ = browser.kill().await;
+    }
+    events.abort();
+    result
+}
+
+/// Onde o documento principal está, e a URL que não carregou, se for uma página de erro.
+async fn location(page: &Page) -> Result<(String, Option<String>), CaptureError> {
+    let tree = page
+        .execute(GetFrameTreeParams::default())
+        .await
+        .map_err(|_| CaptureError::Browser)?;
+    let frame = &tree.result.frame_tree.frame;
+    Ok((frame.url.clone(), frame.unreachable_url.clone()))
+}
+
+async fn session(
+    target: &Target,
+    browser: &Browser,
+    profile: &Path,
+    proxy: &Proxy,
+) -> Result<Capture, CaptureError> {
+    let broken = |_| CaptureError::Browser;
+    let line = browser
+        .execute(GetBrowserCommandLineParams::default())
+        .await
+        .map_err(broken)?;
+    check_command_line(&line.result.arguments, proxy.addr(), profile)
+        .map_err(CaptureError::Flag)?;
+
+    let page = browser.new_page("about:blank").await.map_err(broken)?;
+    browser
+        .execute(SetDownloadBehaviorParams::new(
+            SetDownloadBehaviorBehavior::Deny,
+        ))
+        .await
+        .map_err(broken)?;
+    // Um `alert` seguraria o `load` para sempre.
+    let mut dialogs = page
+        .event_listener::<EventJavascriptDialogOpening>()
+        .await
+        .map_err(broken)?;
+    let answering = page.clone();
+    tokio::spawn(async move {
+        while dialogs.next().await.is_some() {
+            let _ = answering
+                .execute(HandleJavaScriptDialogParams::new(false))
+                .await;
+        }
+    });
+
+    // Teste positivo: um nome que só o proxy vê e uma porta desta máquina.
+    let name = format!("h{:016x}.invalid", random());
+    let held = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| CaptureError::Browser)?;
+    let port = held.local_addr().map_err(|_| CaptureError::Browser)?.port();
+    for url in [
+        format!("http://{name}/"),
+        format!("http://127.0.0.1:{port}/"),
+        "about:blank".to_owned(),
+    ] {
+        page.execute(NavigateParams::new(url))
+            .await
+            .map_err(broken)?;
+    }
+    let before = proxy.requests();
+    if !proven(&before.entries, &name, port) {
+        return Err(CaptureError::ProxyUnproven);
+    }
+    let mark = before.entries.len();
+
+    let answer = page
+        .execute(NavigateParams::new(target.url.as_str()))
+        .await
+        .map_err(broken)?;
+    let error = answer.result.error_text.clone();
+    if error.as_ref().is_some_and(|e| e.contains("ERR_CERT_")) {
+        return Err(CaptureError::Certificate);
+    }
+    sleep(SETTLE).await;
+
+    let judge = || async {
+        let (url, unreachable) = location(&page).await?;
+        let requests = proxy.requests();
+        verdict(
+            target,
+            &url,
+            unreachable.as_deref(),
+            &requests.entries[mark..],
+        )
+    };
+    judge().await?;
+    let png = page
+        .screenshot(ScreenshotParams::builder().build())
+        .await
+        .map_err(broken)?;
+    // A página pode ter navegado entre a conferência e o print.
+    judge().await?;
+
+    let after = proxy.requests();
+    let refused = after.entries[mark..]
+        .iter()
+        .filter(|entry| matches!(entry.outcome, Outcome::Refused(_)))
+        .count();
+    Ok(Capture {
+        png,
+        blocked: u64::try_from(refused).unwrap_or(u64::MAX)
+            + (after.dropped - before.dropped)
+            + (after.rejected - before.rejected),
+    })
 }
 
 /// O teste positivo passou: os dois pedidos de prova estão no registro.
 pub(crate) fn proven(entries: &[Entry], name: &str, port: u16) -> bool {
-    false
+    // O nome em qualquer porta: o navegador pode tentar `https`.
+    let named = entries.iter().any(|entry| {
+        entry
+            .destination
+            .rsplit_once(':')
+            .is_some_and(|(host, _)| host == name)
+    });
+    let loopback = format!("127.0.0.1:{port}");
+    named && entries.iter().any(|entry| entry.destination == loopback)
 }
 
 /// O print é da página? `entries` são as posteriores ao teste positivo.
@@ -86,5 +368,34 @@ pub(crate) fn verdict(
     unreachable: Option<&str>,
     entries: &[Entry],
 ) -> Result<(), CaptureError> {
-    Err(CaptureError::Browser)
+    let url = Url::parse(unreachable.unwrap_or(final_url)).map_err(|_| CaptureError::NotLoaded)?;
+    let (Some(host), Some(port), "http" | "https") =
+        (url.host(), url.port_or_known_default(), url.scheme())
+    else {
+        return Err(CaptureError::NotLoaded);
+    };
+    let destination = format!("{host}:{port}");
+    let outcome = entries
+        .iter()
+        .rev()
+        .find(|entry| entry.destination == destination)
+        .map(|entry| entry.outcome);
+    match outcome {
+        Some(Outcome::Refused(refusal)) => {
+            let typed =
+                target.url.host() == url.host() && target.url.port_or_known_default() == Some(port);
+            let local = matches!(
+                refusal,
+                Refusal::LocalAddress | Refusal::OwnMachine | Refusal::LocalName
+            );
+            if target.local.is_none() && typed && local {
+                Err(CaptureError::LocalAddress)
+            } else {
+                Err(CaptureError::Blocked)
+            }
+        }
+        Some(Outcome::Failed) => Err(CaptureError::NotConnected),
+        Some(Outcome::Allowed) if unreachable.is_none() => Ok(()),
+        _ => Err(CaptureError::NotLoaded),
+    }
 }

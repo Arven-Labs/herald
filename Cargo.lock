@@ -564,6 +564,7 @@ dependencies = [
 name = "herald-cli"
 version = "0.0.0"
 dependencies = [
+ "herald-capture",
  "herald-core",
 ]
 
