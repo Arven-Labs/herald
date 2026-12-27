@@ -317,26 +317,43 @@ fn the_final_destination_allowed_is_a_capture_even_if_the_typed_one_never_shows(
 }
 
 #[test]
-fn the_last_entry_of_the_final_destination_decides() {
+fn a_loaded_page_needs_one_request_that_went_through() {
     let allowed = entry("a.test:80", Outcome::Allowed);
     let refused = entry("a.test:80", Outcome::Refused(Refusal::LocalAddress));
     let failed = entry("a.test:80", Outcome::Failed);
     let pending = entry("a.test:80", Outcome::Pending);
     let at = "http://a.test/";
+    for after in [refused.clone(), failed.clone(), pending.clone()] {
+        assert_eq!(
+            judge(at, at, &[allowed.clone(), after.clone()]),
+            Ok(()),
+            "{after:?}"
+        );
+    }
     assert_eq!(
-        judge(at, at, &[allowed.clone(), refused.clone()]),
+        judge(at, at, std::slice::from_ref(&refused)),
         Err(CaptureError::LocalAddress)
     );
-    assert_eq!(judge(at, at, &[refused, allowed.clone()]), Ok(()));
+    assert_eq!(judge(at, at, &[failed]), Err(CaptureError::NotConnected));
+    assert_eq!(judge(at, at, &[pending]), Err(CaptureError::NotLoaded));
+    assert_eq!(judge(at, at, &[]), Err(CaptureError::NotLoaded));
+}
+
+#[test]
+fn an_error_page_follows_the_last_request_and_never_suggests_after_one_went_through() {
+    let allowed = entry("a.test:80", Outcome::Allowed);
+    let refused = entry("a.test:80", Outcome::Refused(Refusal::LocalAddress));
+    let at = "http://a.test/";
+    let page = |entries: &[Entry]| verdict(&public(at), "about:blank", Some(at), entries);
+    // O nome respondeu público e depois local: sugerir a flag daria a exceção ao site.
     assert_eq!(
-        judge(at, at, &[allowed.clone(), failed]),
+        page(&[allowed.clone(), refused]),
+        Err(CaptureError::Blocked)
+    );
+    assert_eq!(
+        page(&[allowed, entry("a.test:80", Outcome::Failed)]),
         Err(CaptureError::NotConnected)
     );
-    assert_eq!(
-        judge(at, at, &[allowed, pending]),
-        Err(CaptureError::NotLoaded)
-    );
-    assert_eq!(judge(at, at, &[]), Err(CaptureError::NotLoaded));
 }
 
 #[test]

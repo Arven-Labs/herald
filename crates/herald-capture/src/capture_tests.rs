@@ -38,6 +38,22 @@ enum Reply {
     Redirect(String),
     /// Cabeçalho e depois um corpo que nunca termina.
     Endless,
+    /// A resposta inteira.
+    Raw(&'static str),
+    /// Fecha sem responder.
+    Drop,
+    /// Recebe e nunca responde.
+    Silent,
+    /// Responde depois de dois segundos.
+    Slow(String),
+}
+
+fn ok(body: &str) -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\
+         Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
 }
 
 /// Servidor local. Devolve o endereço e os caminhos pedidos.
@@ -59,11 +75,17 @@ fn server(route: impl Fn(&str) -> Reply + Send + Sync + 'static) -> (SocketAddr,
                 let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
                 let _ = paths.send(path.clone());
                 let answer = match route(&path) {
-                    Reply::Html(body) => format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\
-                         Content-Length: {}\r\n\r\n{body}",
-                        body.len()
-                    ),
+                    Reply::Html(body) => ok(&body),
+                    Reply::Raw(answer) => answer.to_owned(),
+                    Reply::Drop => return,
+                    Reply::Silent => {
+                        thread::sleep(Duration::from_secs(40));
+                        return;
+                    }
+                    Reply::Slow(body) => {
+                        thread::sleep(Duration::from_secs(2));
+                        ok(&body)
+                    }
                     Reply::Redirect(to) => format!(
                         "HTTP/1.1 302 Found\r\nLocation: {to}\r\nConnection: close\r\n\
                          Content-Length: 0\r\n\r\n"
@@ -337,10 +359,7 @@ fn a_flag_added_by_a_launcher_stops_before_the_page_is_asked() {
         let mut run = Run::new();
         run.executable = launcher(&scripts, "", &format!("'{extra}'"));
         let result = run.capture(&local_app(addr)).result;
-        assert!(
-            matches!(result, Err(CaptureError::Flag(_))),
-            "{extra}: {result:?}"
-        );
+        assert_eq!(result, Err(CaptureError::Flag(extra.to_owned())));
         assert!(paths.try_recv().is_err(), "{extra}");
         run.assert_clean();
     }
@@ -370,6 +389,120 @@ fn without_a_browser_there_is_no_capture() {
     run.executable = run.policies.0.join("missing");
     let target = Target::public("http://a.test/").expect("target");
     assert_eq!(run.capture(&target).result, Err(CaptureError::NoBrowser));
+}
+
+#[test]
+fn a_request_still_open_or_broken_does_not_spoil_a_loaded_page() {
+    let _serial = serial();
+    let run = Run::new();
+    for broken in [Reply::Silent, Reply::Drop] {
+        let (addr, paths) = server(move |path| {
+            if path == "/" {
+                page("red", "<script>onload=()=>fetch('/api')</script>")
+            } else {
+                broken.clone()
+            }
+        });
+        run.capture(&local_app(addr)).result.expect("capture");
+        assert_eq!(paths.try_recv(), Ok("/".to_owned()));
+        assert_eq!(paths.try_recv(), Ok("/api".to_owned()));
+    }
+}
+
+/// O nome responde público e, na segunda consulta, um endereço local.
+#[test]
+fn a_reload_the_proxy_refuses_is_an_error_page_and_not_a_capture() {
+    let _serial = serial();
+    let reload = "<script>onload=()=>setTimeout(()=>location.reload(),100)</script>";
+    let (addr, _) = server(move |_| page("red", reload));
+    let fake = Fake::default()
+        .dns("site.test", &[&["93.184.216.34"], &["127.0.0.1"]])
+        .to(addr);
+    let target = Target::public("http://site.test/").expect("target");
+    let report = capture_with(&target, Run::new().config(fake));
+    assert_eq!(report.result, Err(CaptureError::Blocked));
+}
+
+#[test]
+fn a_reload_that_gets_no_answer_is_an_error_page_and_not_a_capture() {
+    let _serial = serial();
+    let asked = std::sync::atomic::AtomicBool::new(false);
+    let (addr, _) = server(move |_| {
+        if asked.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            Reply::Drop
+        } else {
+            page(
+                "red",
+                "<script>onload=()=>setTimeout(()=>location.reload(),100)</script>",
+            )
+        }
+    });
+    assert_eq!(
+        Run::new().capture(&local_app(addr)).result,
+        Err(CaptureError::NotConnected)
+    );
+}
+
+#[test]
+fn requests_past_the_record_are_counted_only_when_refused() {
+    let _serial = serial();
+    let (other, _) = server(|_| page("red", ""));
+    let (addr, _) = server(move |path| {
+        if path == "/" {
+            let mut extra: String = (0..10).map(|i| format!("<img src=/{i}.png>")).collect();
+            extra.push_str(&format!("<img src=http://{other}/x.png>"));
+            page("white", &extra)
+        } else {
+            page("red", "")
+        }
+    });
+    let run = Run::new();
+    let mut config = run.config(SystemNet);
+    config.limits.log = 6;
+    let report = capture_with(&local_app(addr), config);
+    assert_eq!(report.result.expect("capture").blocked, 1);
+}
+
+#[test]
+fn an_address_without_a_page_is_not_loaded() {
+    let _serial = serial();
+    for answer in [
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: \
+         attachment\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx",
+        "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n",
+    ] {
+        let (addr, _) = server(move |_| Reply::Raw(answer));
+        let run = Run::new();
+        assert_eq!(
+            run.capture(&local_app(addr)).result,
+            Err(CaptureError::NotLoaded),
+            "{answer}"
+        );
+        run.assert_clean();
+    }
+}
+
+#[test]
+fn a_slow_redirect_by_script_is_waited_for() {
+    let _serial = serial();
+    let (addr, _) = server(|path| {
+        if path == "/" {
+            page(
+                "white",
+                "<script>onload=()=>setTimeout(()=>location='/next',100)</script>",
+            )
+        } else {
+            Reply::Slow(
+                "<!doctype html><link rel=icon href=data:,><body style=background:blue>".to_owned(),
+            )
+        }
+    });
+    let (blue, _) = server(|_| page("blue", ""));
+    let shot = |addr| {
+        let report = Run::new().capture(&local_app(addr));
+        report.result.expect("capture").png
+    };
+    assert_eq!(shot(addr), shot(blue));
 }
 
 #[test]

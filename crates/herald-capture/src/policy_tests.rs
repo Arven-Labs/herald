@@ -211,6 +211,19 @@ fn decide_local_app_allows_local_but_never_forbidden() {
 }
 
 #[test]
+fn a_local_app_never_mixes_public_and_local_addresses() {
+    let (public, local) = (ip("93.184.216.34"), ip("192.168.1.10"));
+    for answer in [[public, local], [local, public]] {
+        assert_eq!(
+            decide(&answer, 80, 40000, true),
+            Err(Refusal::ForbiddenAddress),
+            "{answer:?}"
+        );
+    }
+    assert_eq!(decide(&[public], 80, 40000, true), Ok(()));
+}
+
+#[test]
 fn decide_refuses_the_proxy_port_on_local_addresses() {
     assert_eq!(
         decide(&[ip("127.0.0.1")], 40000, 40000, true),
