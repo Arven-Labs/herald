@@ -248,7 +248,7 @@ async fn destination<N: Net>(
 /// Destino de um pedido de proxy. O cabeçalho `Host` recebido nunca escolhe o destino.
 fn requested(request: &Request<Incoming>) -> Option<(Host<String>, u16)> {
     let uri = request.uri();
-    if uri.authority()?.as_str().contains('@') {
+    if uri.authority()?.as_str().contains(' ') {
         return None;
     }
     let port = if request.method() == Method::CONNECT {
