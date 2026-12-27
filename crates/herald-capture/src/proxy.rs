@@ -203,7 +203,7 @@ async fn destination<N: Net>(
         let addrs: Vec<IpAddr> = match host {
             Host::Ipv4(ip) => vec![(*ip).into()],
             Host::Ipv6(ip) => vec![(*ip).into()],
-            Host::Domain(_) if is_localhost(host) => {
+            Host::Domain(_) if is_localhost(host) && port == 0 => {
                 vec![Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()]
             }
             Host::Domain(_) if local => shared.pinned.clone(),
