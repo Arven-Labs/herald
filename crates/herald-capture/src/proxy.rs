@@ -233,7 +233,7 @@ async fn destination<N: Net>(
         for (tried, addr) in reachable.into_iter().enumerate() {
             let left = count - tried;
             let share = deadline.saturating_duration_since(Instant::now())
-                / u32::try_from(left).unwrap_or(u32::MAX);
+                / u32::try_from(left.min(1)).unwrap_or(u32::MAX);
             if let Ok(Ok(stream)) = timeout(share, shared.net.connect(addr)).await {
                 return Ok(stream);
             }
