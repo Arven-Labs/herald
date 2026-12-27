@@ -1,13 +1,29 @@
-//! O proxy local (`CONNECT` e `http://` absoluto).
+//! O proxy local (`CONNECT` e `http://` absoluto). Resolve cada destino, decide com `policy` e
+//! conecta no mesmo `SocketAddr` que conferiu.
 
+use std::convert::Infallible;
 use std::future::Future;
-use std::io::{self, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
+use http_body_util::combinators::UnsyncBoxBody;
+use http_body_util::{BodyExt, Empty};
+use hyper::body::{Bytes, Incoming};
+use hyper::header::{self, HeaderMap, HeaderValue};
+use hyper::service::service_fn;
+use hyper::upgrade::OnUpgrade;
+use hyper::{client, server, Method, Request, Response, StatusCode, Version};
+use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::TcpStream;
+use tokio::runtime::Builder;
+use tokio::sync::{oneshot, Semaphore};
+use tokio::time::timeout;
+use url::Host;
 
-use crate::policy::{Refusal, Target};
+use crate::policy::{decide, is_dot_local, is_localhost, Origin, Refusal, Target};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -29,6 +45,9 @@ pub struct Requests {
     pub entries: Vec<Entry>,
     pub dropped: u64,
 }
+
+/// Um nome DNS tem até 253 caracteres; mais a porta.
+const DESTINATION_CHARS: usize = 260;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
@@ -74,7 +93,8 @@ struct SystemNet;
 
 impl Net for SystemNet {
     async fn resolve(&self, host: &str, port: u16) -> io::Result<Vec<IpAddr>> {
-        Ok(Vec::new())
+        let addrs = tokio::net::lookup_host((host, port)).await?;
+        Ok(addrs.map(|addr| addr.ip()).collect())
     }
 
     async fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream> {
@@ -82,33 +102,378 @@ impl Net for SystemNet {
     }
 
     fn source_ip(&self, destination: SocketAddr) -> io::Result<IpAddr> {
-        Ok(destination.ip())
+        let any: IpAddr = if destination.is_ipv4() {
+            Ipv4Addr::UNSPECIFIED.into()
+        } else {
+            Ipv6Addr::UNSPECIFIED.into()
+        };
+        let socket = UdpSocket::bind((any, 0))?;
+        socket.connect(destination)?;
+        Ok(socket.local_addr()?.ip())
+    }
+}
+
+struct Shared<N> {
+    net: N,
+    limits: Limits,
+    local: Option<Origin>,
+    /// Endereços do nome do app local, fixados na partida.
+    pinned: Vec<IpAddr>,
+    port: u16,
+    requests: Arc<Mutex<Requests>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl<N> Shared<N> {
+    fn record(&self, destination: &str, outcome: Outcome) {
+        let mut requests = lock(&self.requests);
+        if requests.entries.len() < self.limits.log {
+            requests.entries.push(Entry {
+                destination: destination.chars().take(DESTINATION_CHARS).collect(),
+                outcome,
+            });
+        } else {
+            requests.dropped += 1;
+        }
+    }
+}
+
+enum Failure {
+    Refused(Refusal),
+    Failed,
+}
+
+/// Resolve, decide e conecta. Só endereço aprovado chega ao `connect`.
+async fn destination<N: Net>(
+    shared: &Shared<N>,
+    host: &Host<String>,
+    port: u16,
+) -> Result<TcpStream, Failure> {
+    let local = shared
+        .local
+        .as_ref()
+        .is_some_and(|origin| origin.host == *host && origin.port == port);
+    if !local && is_dot_local(host) {
+        return Err(Failure::Refused(Refusal::LocalName));
+    }
+    let attempt = async {
+        let addrs: Vec<IpAddr> = match host {
+            Host::Ipv4(ip) => vec![(*ip).into()],
+            Host::Ipv6(ip) => vec![(*ip).into()],
+            Host::Domain(_) if is_localhost(host) => {
+                vec![Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()]
+            }
+            Host::Domain(_) if local => shared.pinned.clone(),
+            Host::Domain(name) => shared
+                .net
+                .resolve(name, port)
+                .await
+                .map_err(|_| Failure::Failed)?,
+        };
+        decide(&addrs, port, shared.port, local).map_err(Failure::Refused)?;
+        let mut reachable = Vec::new();
+        for ip in addrs {
+            let addr = SocketAddr::new(ip, port);
+            if !local {
+                match shared.net.source_ip(addr) {
+                    Ok(own) if own.to_canonical() == ip.to_canonical() => {
+                        return Err(Failure::Refused(Refusal::OwnMachine));
+                    }
+                    Ok(_) => {}
+                    // Sem rota não há como conferir: este endereço fica de fora.
+                    Err(_) => continue,
+                }
+            }
+            reachable.push(addr);
+        }
+        for addr in reachable {
+            if let Ok(stream) = shared.net.connect(addr).await {
+                return Ok(stream);
+            }
+        }
+        Err(Failure::Failed)
+    };
+    timeout(shared.limits.connect, attempt)
+        .await
+        .unwrap_or(Err(Failure::Failed))
+}
+
+/// Destino de um pedido de proxy. O cabeçalho `Host` recebido nunca escolhe o destino.
+fn requested(request: &Request<Incoming>) -> Option<(Host<String>, u16)> {
+    let uri = request.uri();
+    if uri.authority()?.as_str().contains('@') {
+        return None;
+    }
+    let port = if request.method() == Method::CONNECT {
+        if uri.scheme().is_some() {
+            return None;
+        }
+        uri.port_u16()?
+    } else {
+        if uri.scheme_str() != Some("http") {
+            return None;
+        }
+        uri.port_u16().unwrap_or(80)
+    };
+    Some((Host::parse(uri.host()?).ok()?, port))
+}
+
+const HOP_BY_HOP: [&str; 9] = [
+    "connection",
+    "proxy-connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
+
+fn strip_hop_by_hop(headers: &mut HeaderMap) {
+    let listed: Vec<String> = headers
+        .get_all(header::CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(|name| name.trim().to_ascii_lowercase())
+        .collect();
+    for name in listed.iter().map(String::as_str).chain(HOP_BY_HOP) {
+        headers.remove(name);
+    }
+}
+
+type Body = UnsyncBoxBody<Bytes, hyper::Error>;
+
+fn status(code: StatusCode) -> Response<Body> {
+    let body = Empty::<Bytes>::new()
+        .map_err(|never| match never {})
+        .boxed_unsync();
+    let mut response = Response::new(body);
+    *response.status_mut() = code;
+    response
+}
+
+/// Reenvia um pedido `http://` numa conexão nova. `None` é falha do destino.
+async fn forward(
+    request: Request<Incoming>,
+    stream: TcpStream,
+    host: &Host<String>,
+    port: u16,
+    limit: Duration,
+) -> Option<Response<Body>> {
+    let (mut parts, body) = request.into_parts();
+    let path = parts.uri.path_and_query().map_or("/", |path| path.as_str());
+    let path = if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("/{path}")
+    };
+    parts.uri = path.parse().ok()?;
+    parts.version = Version::HTTP_11;
+    // Antes de inserir o `Host`: um `Connection: host` o apagaria.
+    strip_hop_by_hop(&mut parts.headers);
+    let authority = if port == 80 {
+        host.to_string()
+    } else {
+        format!("{host}:{port}")
+    };
+    parts
+        .headers
+        .insert(header::HOST, HeaderValue::from_str(&authority).ok()?);
+    let (mut sender, connection) = client::conn::http1::handshake(TokioIo::new(stream))
+        .await
+        .ok()?;
+    tokio::spawn(connection);
+    let response = timeout(limit, sender.send_request(Request::from_parts(parts, body)))
+        .await
+        .ok()?
+        .ok()?;
+    // Um 407 pareceria pedido de senha do proxy; um 101 não foi pedido.
+    if matches!(
+        response.status(),
+        StatusCode::PROXY_AUTHENTICATION_REQUIRED | StatusCode::SWITCHING_PROTOCOLS
+    ) {
+        return None;
+    }
+    let (mut parts, body) = response.into_parts();
+    strip_hop_by_hop(&mut parts.headers);
+    Some(Response::from_parts(parts, body.boxed_unsync()))
+}
+
+/// Túnel aceito, esperando o hyper entregar a conexão.
+type Pending = Arc<Mutex<Option<(OnUpgrade, TcpStream)>>>;
+
+async fn handle<N: Net>(
+    shared: Arc<Shared<N>>,
+    mut request: Request<Incoming>,
+    pending: Pending,
+) -> Response<Body> {
+    let Some((host, port)) = requested(&request) else {
+        return status(StatusCode::BAD_REQUEST);
+    };
+    let name = format!("{host}:{port}");
+    let stream = match destination(&shared, &host, port).await {
+        Ok(stream) => stream,
+        Err(Failure::Refused(refusal)) => {
+            shared.record(&name, Outcome::Refused(refusal));
+            return status(StatusCode::FORBIDDEN);
+        }
+        Err(Failure::Failed) => {
+            shared.record(&name, Outcome::Failed);
+            return status(StatusCode::BAD_GATEWAY);
+        }
+    };
+    if request.method() == Method::CONNECT {
+        *lock(&pending) = Some((hyper::upgrade::on(&mut request), stream));
+        shared.record(&name, Outcome::Allowed);
+        return status(StatusCode::OK);
+    }
+    match forward(request, stream, &host, port, shared.limits.response).await {
+        Some(response) => {
+            shared.record(&name, Outcome::Allowed);
+            response
+        }
+        None => {
+            shared.record(&name, Outcome::Failed);
+            status(StatusCode::BAD_GATEWAY)
+        }
+    }
+}
+
+/// Uma conexão do navegador, inclusive o túnel que sair dela.
+async fn serve<N: Net>(shared: Arc<Shared<N>>, stream: TcpStream) {
+    let pending = Pending::default();
+    let header_limit = shared.limits.header;
+    let service = {
+        let pending = Arc::clone(&pending);
+        service_fn(move |request| {
+            let shared = Arc::clone(&shared);
+            let pending = Arc::clone(&pending);
+            async move { Ok::<_, Infallible>(handle(shared, request, pending).await) }
+        })
+    };
+    let _ = server::conn::http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(header_limit)
+        .serve_connection(TokioIo::new(stream), service)
+        .with_upgrades()
+        .await;
+    let accepted = lock(&pending).take();
+    let Some((upgrade, mut upstream)) = accepted else {
+        return;
+    };
+    if let Ok(upgraded) = upgrade.await {
+        let mut browser = TokioIo::new(upgraded);
+        let _ = tokio::io::copy_bidirectional(&mut browser, &mut upstream).await;
+    }
+}
+
+async fn accept<N: Net>(shared: Arc<Shared<N>>, listener: tokio::net::TcpListener) {
+    let permits = Arc::new(Semaphore::new(shared.limits.connections));
+    loop {
+        let Ok((stream, _)) = listener.accept().await else {
+            // Sem descritor livre, por exemplo: esperar em vez de girar.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            continue;
+        };
+        // Acima do teto a conexão é fechada.
+        let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
+            continue;
+        };
+        let shared = Arc::clone(&shared);
+        tokio::spawn(async move {
+            serve(shared, stream).await;
+            drop(permit);
+        });
+    }
+}
+
+async fn pin<N: Net>(net: &N, local: Option<&Origin>, limit: Duration) -> io::Result<Vec<IpAddr>> {
+    let Some(origin) = local else {
+        return Ok(Vec::new());
+    };
+    match &origin.host {
+        Host::Domain(name) if !is_localhost(&origin.host) => {
+            timeout(limit, net.resolve(name, origin.port)).await?
+        }
+        _ => Ok(Vec::new()),
     }
 }
 
 /// O proxy em `127.0.0.1`. O `Drop` o encerra e fecha os túneis.
 pub struct Proxy {
     addr: SocketAddr,
+    requests: Arc<Mutex<Requests>>,
+    stop: Option<oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl Proxy {
+    /// Sobe o proxy numa thread com runtime próprio.
     pub fn start(target: Target) -> io::Result<Self> {
         Self::start_with(target, SystemNet, Limits::default())
     }
 
     pub(crate) fn start_with<N: Net>(target: Target, net: N, limits: Limits) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        listener.set_nonblocking(true)?;
         let addr = listener.local_addr()?;
-        std::thread::spawn(move || {
-            for mut stream in listener.incoming().flatten() {
-                let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
-                let _ = stream.read(&mut [0_u8; 4096]);
-                let _ = stream.write_all(
-                    b"HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                );
-            }
-        });
-        Ok(Self { addr })
+        let requests = Arc::new(Mutex::new(Requests::default()));
+        let record = Arc::clone(&requests);
+        let (ready, started) = mpsc::channel::<io::Result<()>>();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let thread = std::thread::Builder::new()
+            .name("herald-proxy".into())
+            .spawn(move || {
+                let runtime = match Builder::new_current_thread().enable_all().build() {
+                    Ok(runtime) => runtime,
+                    Err(error) => {
+                        let _ = ready.send(Err(error));
+                        return;
+                    }
+                };
+                runtime.block_on(async move {
+                    let prepared = async {
+                        let listener = tokio::net::TcpListener::from_std(listener)?;
+                        let Target(local) = target;
+                        let pinned = pin(&net, local.as_ref(), limits.connect).await?;
+                        let shared = Shared {
+                            net,
+                            limits,
+                            local,
+                            pinned,
+                            port: addr.port(),
+                            requests: record,
+                        };
+                        Ok::<_, io::Error>((Arc::new(shared), listener))
+                    };
+                    match prepared.await {
+                        Ok((shared, listener)) => {
+                            tokio::spawn(accept(shared, listener));
+                            let _ = ready.send(Ok(()));
+                            let _ = stopped.await;
+                        }
+                        Err(error) => {
+                            let _ = ready.send(Err(error));
+                        }
+                    }
+                });
+                // Não espera um DNS preso no pool de threads.
+                runtime.shutdown_background();
+            })?;
+        started
+            .recv()
+            .map_err(|_| io::Error::other("proxy thread stopped"))??;
+        Ok(Self {
+            addr,
+            requests,
+            stop: Some(stop),
+            thread: Some(thread),
+        })
     }
 
     /// Endereço para o `--proxy-server` do navegador.
@@ -120,10 +485,17 @@ impl Proxy {
     /// Os destinos pedidos até agora e o que foi feito de cada um.
     #[must_use]
     pub fn requests(&self) -> Requests {
-        Requests::default()
+        lock(&self.requests).clone()
     }
 }
 
 impl Drop for Proxy {
-    fn drop(&mut self) {}
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
