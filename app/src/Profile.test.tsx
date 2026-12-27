@@ -795,7 +795,7 @@ describe("o perfil na tela", () => {
       .getAllByRole("heading", { level: 3 })
       .map((heading) => [
         heading.textContent,
-        ...within(heading.parentElement as HTMLElement)
+        ...within(heading.closest("section") as HTMLElement)
           .getAllByRole("group")
           .map((group) => group.querySelector("p")?.textContent),
       ]);
@@ -856,7 +856,7 @@ describe("o perfil na tela", () => {
 });
 
 const EDIT_CONFLICT =
-  "o perfil salvo mudou desde que você começou a editar: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual";
+  "o perfil salvo mudou: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual";
 const EMPTY_FIELDS = "preencha ou remova os campos vazios antes de salvar";
 
 const editor = (label: string) => screen.getByLabelText(label) as HTMLTextAreaElement;
@@ -1145,5 +1145,294 @@ describe("editar o perfil", () => {
       await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
     }
     expect(edit).toBeDisabled();
+  });
+});
+
+const EXTRA_LINE = "Regenerar só a seção Público. O texto do seu perfil não é enviado.";
+const WARNING = "Aceitar troca a seção inteira, inclusive o que você editou nela.";
+const REPLACES = "Gerar de novo substitui o perfil guardado.";
+const AUDIENCE = {
+  target_audience: s("alvo novo", "inferred"),
+  customer_profiles: [s("cliente novo", "assumption")],
+  user_pain_points: [] as ReturnType<typeof s>[],
+};
+
+const proposal = () => screen.getByRole("region", { name: "Proposta de Público" });
+const noProposal = () => screen.queryByRole("region", { name: "Proposta de Público" });
+
+async function openRegeneration(handlers: Record<string, Handler> = {}) {
+  route({
+    load_profile: () => Promise.resolve(profileOf("Loja da Ana")),
+    regenerate_section: () => Promise.resolve(AUDIENCE),
+    ...handlers,
+  });
+  render(<App />);
+  await openProfile();
+  await loaded();
+}
+
+async function askAudience() {
+  await userEvent.click(await screen.findByRole("button", { name: "Regenerar Público" }));
+  await screen.findByText(EXTRA_LINE);
+}
+
+async function receiveProposal(handlers: Record<string, Handler> = {}) {
+  await openRegeneration(handlers);
+  await askAudience();
+  await userEvent.click(button("Enviar"));
+  await screen.findByRole("region", { name: "Proposta de Público" });
+}
+
+describe("regenerar uma seção", () => {
+  it.each([
+    ["Identidade", "identity"],
+    ["Problema e solução", "problem_and_solution"],
+    ["Funcionalidades", "features"],
+    ["Público", "audience"],
+    ["Posicionamento", "positioning"],
+    ["Recomendações de marketing", "marketing_recommendations"],
+  ] as const)("%s pede a própria seção", async (label, section) => {
+    await openRegeneration({ regenerate_section: () => pending().promise });
+    await userEvent.click(await screen.findByRole("button", { name: `Regenerar ${label}` }));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    expect(calls("regenerate_section")).toEqual([
+      ["regenerate_section", { id: 1, section, limits: {}, token: "t1", expected: CONFIG }],
+    ]);
+  });
+
+  it("mostra o que vai sair, o destino e a linha da seção, sem enviar", async () => {
+    await openRegeneration();
+    await askAudience();
+    expect(screen.getByText(SENTENCE)).toBeInTheDocument();
+    expect(screen.getByText("README.md (120 B)")).toBeInTheDocument();
+    expect(calls("regenerate_section")).toEqual([]);
+    expect(calls("generate_profile")).toEqual([]);
+  });
+
+  it("a prévia do perfil inteiro não diz que é de uma seção", async () => {
+    await openRegeneration();
+    await askAudience();
+    await userEvent.click(button("Ver o que será enviado"));
+    await screen.findByText(SENTENCE);
+    await waitFor(() => expect(screen.queryByText(EXTRA_LINE)).not.toBeInTheDocument());
+  });
+
+  it("a frase sobre substituir o perfil some enquanto a prévia da seção está aberta", async () => {
+    await openRegeneration();
+    expect(await screen.findByText(REPLACES)).toBeInTheDocument();
+    await askAudience();
+    expect(screen.queryByText(REPLACES)).not.toBeInTheDocument();
+    await userEvent.click(button("Cancelar"));
+    expect(screen.getByText(REPLACES)).toBeInTheDocument();
+  });
+
+  it("mostra a seção como estava e a proposta, com o aviso, sem gravar", async () => {
+    await receiveProposal();
+    const before = within(proposal()).getByRole("group", { name: "Antes" });
+    const after = within(proposal()).getByRole("group", { name: "Proposta" });
+    expect(within(before).getByText("alvo")).toBeInTheDocument();
+    expect(within(before).queryByText("alvo novo")).not.toBeInTheDocument();
+    expect(within(after).getByText("alvo novo")).toBeInTheDocument();
+    expect(within(proposal()).getByText(WARNING)).toBeInTheDocument();
+    expect(screen.queryByText("Loja da Ana")).not.toBeInTheDocument();
+    expect(calls("save_profile")).toEqual([]);
+    expect(calls("generate_profile")).toEqual([]);
+  });
+
+  it("aceitar grava a seção nova e mantém as outras, contra o perfil que estava na tela", async () => {
+    await receiveProposal({ save_profile: () => Promise.resolve(null) });
+    await userEvent.click(button("Aceitar"));
+    const expected = profileOf("Loja da Ana");
+    const profile = { ...expected, audience: AUDIENCE };
+    expect(calls("save_profile")).toEqual([["save_profile", { id: 1, profile, expected }]]);
+    expect(await screen.findByText("alvo novo")).toBeInTheDocument();
+    expect(screen.getByText("Loja da Ana")).toBeInTheDocument();
+    expect(noProposal()).not.toBeInTheDocument();
+  });
+
+  it("cancelar a proposta não grava e relê o perfil", async () => {
+    await receiveProposal();
+    const before = calls("load_profile").length;
+    await userEvent.click(button("Cancelar"));
+    expect(await screen.findByText("Loja da Ana")).toBeInTheDocument();
+    expect(noProposal()).not.toBeInTheDocument();
+    expect(calls("load_profile").length).toBe(before + 1);
+    expect(calls("save_profile")).toEqual([]);
+  });
+
+  it("o conflito aparece e a proposta fica; a proposta seguinte não herda o aviso", async () => {
+    await receiveProposal({ save_profile: failing(EDIT_CONFLICT) });
+    await userEvent.click(button("Aceitar"));
+    expect(await screen.findByText(EDIT_CONFLICT)).toBeInTheDocument();
+    expect(proposal()).toBeInTheDocument();
+    await userEvent.click(button("Cancelar"));
+    expect(screen.queryByText(EDIT_CONFLICT)).not.toBeInTheDocument();
+    await askAudience();
+    await userEvent.click(button("Enviar"));
+    await screen.findByRole("region", { name: "Proposta de Público" });
+    expect(screen.queryByText(EDIT_CONFLICT)).not.toBeInTheDocument();
+  });
+
+  it("um aviso de gravação que chegou depois do cancelar não aparece na proposta seguinte", async () => {
+    const save = pending();
+    await receiveProposal({ save_profile: () => save.promise });
+    await userEvent.click(button("Aceitar"));
+    await userEvent.click(button("Cancelar"));
+    await act(async () => save.reject(EDIT_CONFLICT));
+    await askAudience();
+    await userEvent.click(button("Enviar"));
+    await screen.findByRole("region", { name: "Proposta de Público" });
+    expect(screen.queryByText(EDIT_CONFLICT)).not.toBeInTheDocument();
+  });
+
+  it("com a proposta aberta: trava Perfil e Remover, não a saída; aceitar trava enquanto grava", async () => {
+    await receiveProposal({ save_profile: () => pending().promise });
+    expect(button("Perfil de loja")).toBeDisabled();
+    expect(button("Perfil de site")).toBeDisabled();
+    expect(button("Remover loja")).toBeDisabled();
+    expect(button("Remover site")).toBeEnabled();
+    expect(button("Ver o que será enviado")).toBeDisabled();
+    expect(button("Cancelar")).toBeEnabled();
+    expect(button("Aceitar")).toBeEnabled();
+    await userEvent.click(button("Aceitar"));
+    expect(button("Aceitar")).toBeDisabled();
+    expect(button("Cancelar")).toBeEnabled();
+  });
+
+  it("a recusa do envio aparece e não há proposta", async () => {
+    await openRegeneration({ regenerate_section: failing(CHANGED) });
+    await askAudience();
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument();
+    expect(noProposal()).not.toBeInTheDocument();
+    expect(screen.getByText("Loja da Ana")).toBeInTheDocument();
+  });
+
+  it("enquanto relê o perfil não dá para regenerar nem enviar", async () => {
+    await openRegeneration({
+      load_profile: inOrder(Promise.resolve(profileOf("Loja da Ana")), pending().promise),
+    });
+    await askAudience();
+    expect(button("Enviar")).toBeEnabled();
+    await userEvent.click(button("Perfil de loja"));
+    await waitFor(() => expect(button("Regenerar Público")).toBeDisabled());
+    expect(button("Enviar")).toBeDisabled();
+  });
+
+  it("depois de uma leitura que falhou não dá para regenerar", async () => {
+    await openRegeneration({
+      load_profile: inOrder(
+        Promise.resolve(profileOf("Loja da Ana")),
+        failing("o perfil não pôde ser lido"),
+      ),
+    });
+    expect(await screen.findByRole("button", { name: "Regenerar Público" })).toBeEnabled();
+    await userEvent.click(button("Perfil de loja"));
+    await screen.findByText("o perfil não pôde ser lido");
+    expect(button("Regenerar Público")).toBeDisabled();
+  });
+
+  it("com a prévia aberta, uma releitura que falhou trava o envio", async () => {
+    await openRegeneration({
+      load_profile: inOrder(
+        Promise.resolve(profileOf("Loja da Ana")),
+        failing("o perfil não pôde ser lido"),
+      ),
+    });
+    await askAudience();
+    expect(button("Enviar")).toBeEnabled();
+    await userEvent.click(button("Perfil de loja"));
+    await screen.findByText("o perfil não pôde ser lido");
+    expect(button("Enviar")).toBeDisabled();
+  });
+
+  it("com a prévia aberta, um perfil que sumiu trava o envio", async () => {
+    await openRegeneration({
+      load_profile: inOrder(Promise.resolve(profileOf("Loja da Ana")), Promise.resolve(null)),
+    });
+    await askAudience();
+    expect(button("Enviar")).toBeEnabled();
+    await userEvent.click(button("Perfil de loja"));
+    await screen.findByText("Este projeto ainda não tem perfil.");
+    expect(button("Enviar")).toBeDisabled();
+  });
+
+  it("com o provedor digitado diferente do salvo não dá para regenerar", async () => {
+    await openRegeneration();
+    const regenerate = await screen.findByRole("button", { name: "Regenerar Público" });
+    expect(regenerate).toBeEnabled();
+    await retype("endereço", "https://digitado.exemplo/v1");
+    expect(regenerate).toBeDisabled();
+  });
+
+  it.each([
+    ["open_project", "Abrir loja"],
+    ["preview_profile", "Ver o que será enviado"],
+  ])("com %s em voo não dá para regenerar", async (command, trigger) => {
+    await openRegeneration({ [command]: () => pending().promise });
+    const regenerate = await screen.findByRole("button", { name: "Regenerar Público" });
+    expect(regenerate).toBeEnabled();
+    await userEvent.click(button(trigger));
+    expect(calls(command)).toHaveLength(1);
+    expect(regenerate).toBeDisabled();
+  });
+
+  it("com um aceite ainda em voo depois do cancelar não dá para regenerar", async () => {
+    const save = pending();
+    await receiveProposal({ save_profile: () => save.promise });
+    await userEvent.click(button("Aceitar"));
+    await userEvent.click(button("Cancelar"));
+    expect(await screen.findByRole("button", { name: "Regenerar Público" })).toBeDisabled();
+    await act(async () => save.resolve(null));
+    expect(button("Regenerar Público")).toBeEnabled();
+  });
+
+  it.each(["preview_profile", "regenerate_section"])(
+    "a recusa de %s recebe o foco, para a tela rolar até ela",
+    async (command) => {
+      await openRegeneration({ [command]: failing(CHANGED) });
+      await userEvent.click(await screen.findByRole("button", { name: "Regenerar Público" }));
+      if (command === "regenerate_section") {
+        await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+      }
+      const refusal = await screen.findByText(CHANGED);
+      expect(document.activeElement).toBe(refusal);
+    },
+  );
+
+  // O teto inválido é recusado antes de qualquer espera: o aviso não sai da tela entre um clique
+  // e o outro.
+  it("a mesma recusa, repetida, recebe o foco de novo", async () => {
+    const invalid = "teto inválido (max_permitted_files): precisa ser um inteiro maior que zero";
+    await openRegeneration();
+    await userEvent.type(field("max_permitted_files"), "0");
+    const regenerate = await screen.findByRole("button", { name: "Regenerar Público" });
+    await userEvent.click(regenerate);
+    expect(document.activeElement).toBe(screen.getByText(invalid));
+    await userEvent.click(regenerate);
+    expect(document.activeElement).toBe(screen.getByText(invalid));
+  });
+
+  it.each(["preview_profile", "generate_profile"])(
+    "a recusa de %s no perfil inteiro não recebe o foco",
+    async (command) => {
+      await openRegeneration({ [command]: failing(CHANGED) });
+      await userEvent.click(button("Ver o que será enviado"));
+      if (command === "generate_profile") {
+        await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+      }
+      const refusal = await screen.findByText(CHANGED);
+      expect(document.activeElement).not.toBe(refusal);
+    },
+  );
+
+  it("a prévia e a proposta recebem o foco, para a tela rolar até elas", async () => {
+    await openRegeneration();
+    await askAudience();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toContainElement(screen.getByText(EXTRA_LINE));
+    await userEvent.click(button("Enviar"));
+    await screen.findByRole("region", { name: "Proposta de Público" });
+    expect(document.activeElement).toBe(proposal());
   });
 });

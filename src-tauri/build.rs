@@ -15,6 +15,7 @@ fn main() {
         "clear_api_key",
         "preview_profile",
         "generate_profile",
+        "regenerate_section",
         "load_profile",
         "save_profile",
     ]);

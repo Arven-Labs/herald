@@ -1,0 +1,248 @@
+//! O comando `regenerate_section` inteiro, pelo IPC do runtime de teste do Tauri (ADR 0010, fatia
+//! 4d-3): projeto registrado, prévia, provedor HTTP local e o registro conferido depois.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use herald_app_lib::ai::{PREVIEW_STALE, PROFILE_CHANGED};
+use herald_app_lib::configure;
+use herald_app_lib::projects::DataDir;
+use herald_store::{ProjectId, Store};
+use serde_json::{json, Value};
+use tauri::ipc::{CallbackFn, InvokeBody};
+use tauri::test::{get_ipc_response, mock_builder, MockRuntime, INVOKE_KEY};
+use tauri::webview::InvokeRequest;
+use tauri::{Manager, WebviewWindow, WebviewWindowBuilder};
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+struct Base(PathBuf);
+
+impl Base {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "herald-regenerate-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("repo")).expect("pasta do projeto");
+        fs::write(dir.join("repo/README.md"), "# produto").expect("README");
+        Self(dir)
+    }
+
+    fn store(&self) -> Store {
+        Store::open(&self.0.join("data")).expect("abrir registro")
+    }
+
+    fn register(&self) -> i64 {
+        let root = fs::canonicalize(self.0.join("repo")).expect("canonicalizar");
+        self.store().add(&root).expect("registrar").get()
+    }
+}
+
+impl Drop for Base {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn window(base: &Base) -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
+    let app = configure(mock_builder())
+        .build(tauri::generate_context!())
+        .expect("montar o app");
+    let dir: DataDir = Ok(base.0.join("data"));
+    app.manage(Arc::new(dir));
+    let webview = app.get_webview_window("main").unwrap_or_else(|| {
+        WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("criar a janela main")
+    });
+    (app, webview)
+}
+
+fn ask(webview: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
+    get_ipc_response(
+        webview,
+        InvokeRequest {
+            cmd: cmd.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().expect("url"),
+            body: InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|reply| reply.deserialize::<Value>().expect("JSON da resposta"))
+}
+
+/// Lê cabeçalhos e corpo inteiros: responder com corpo por ler faz o cliente ver um reset.
+fn read_request(stream: &mut TcpStream) {
+    let mut request = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    loop {
+        if let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
+            let length = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if request.len() >= end + 4 + length {
+                return;
+            }
+        }
+        match stream.read(&mut chunk) {
+            Ok(n) if n > 0 => request.extend_from_slice(&chunk[..n]),
+            _ => return,
+        }
+    }
+}
+
+/// Atende UM pedido com `section` como resposta do modelo; devolve se algum pedido chegou.
+fn serve_once(section: &Value) -> (String, JoinHandle<bool>) {
+    let body = json!({"choices": [{"message": {"content": section.to_string()}}]}).to_string();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("ouvir");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let address = listener.local_addr().expect("endereço");
+    let handle = thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+                read_request(&mut stream);
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+                return true;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        false
+    });
+    (format!("http://{address}/v1"), handle)
+}
+
+fn audience() -> Value {
+    json!({
+        "target_audience": {"text": "publico novo", "basis": "inferred"},
+        "customer_profiles": [],
+        "user_pain_points": []
+    })
+}
+
+#[test]
+fn regenerating_returns_the_section_and_writes_nothing() {
+    let base = Base::new();
+    let id = base.register();
+    let (url, server) = serve_once(&audience());
+    let config = json!({"provider": "ollama", "base_url": url, "model": "m"});
+    let (_app, webview) = window(&base);
+    ask(&webview, "save_provider", json!({"config": config})).expect("salvar provedor");
+    let preview =
+        ask(&webview, "preview_profile", json!({"id": id, "limits": {}})).expect("prévia");
+
+    // Recusado antes de sair qualquer coisa: o servidor só atende o pedido seguinte.
+    let stale = ask(
+        &webview,
+        "regenerate_section",
+        json!({"id": id, "section": "audience", "limits": {}, "token": "outro", "expected": config}),
+    );
+    assert_eq!(stale, Err(json!(PREVIEW_STALE)));
+
+    let reply = ask(
+        &webview,
+        "regenerate_section",
+        json!({
+            "id": id,
+            "section": "audience",
+            "limits": {},
+            "token": preview["token"],
+            "expected": config,
+        }),
+    );
+    assert_eq!(reply, Ok(audience()));
+    assert!(
+        server.join().expect("servidor"),
+        "o provedor não foi chamado"
+    );
+
+    let store = base.store();
+    let project = ProjectId::new(id);
+    assert_eq!(store.profile(project).expect("ler"), None);
+    assert!(!store.first_send_done(project).expect("marca"));
+}
+
+#[test]
+fn regenerating_without_the_preview_token_is_refused_by_the_command() {
+    let base = Base::new();
+    let id = base.register();
+    let (_app, webview) = window(&base);
+    let config = json!({"provider": "ollama", "base_url": "http://127.0.0.1:9/v1", "model": "m"});
+    ask(&webview, "save_provider", json!({"config": config})).expect("salvar provedor");
+
+    let reply = ask(
+        &webview,
+        "regenerate_section",
+        json!({"id": id, "section": "audience", "limits": {}, "expected": config}),
+    );
+    let refusal = reply.expect_err("sem token o comando precisa recusar");
+    assert!(
+        refusal.to_string().contains("missing required key token"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn regenerating_leaves_the_saved_profile_byte_for_byte() {
+    let base = Base::new();
+    let id = base.register();
+    let project = ProjectId::new(id);
+    base.store()
+        .save_sent_profile(project, b"perfil guardado, intocado")
+        .expect("gravar");
+    let (url, server) = serve_once(&audience());
+    let config = json!({"provider": "ollama", "base_url": url, "model": "m"});
+    let (_app, webview) = window(&base);
+    ask(&webview, "save_provider", json!({"config": config})).expect("salvar provedor");
+    let preview =
+        ask(&webview, "preview_profile", json!({"id": id, "limits": {}})).expect("prévia");
+
+    let reply = ask(
+        &webview,
+        "regenerate_section",
+        json!({
+            "id": id,
+            "section": "audience",
+            "limits": {},
+            "token": preview["token"],
+            "expected": config,
+        }),
+    );
+    assert_eq!(reply, Ok(audience()));
+    assert!(server.join().expect("servidor"));
+    assert_eq!(
+        base.store().profile(project).expect("ler").as_deref(),
+        Some(&b"perfil guardado, intocado"[..])
+    );
+}
+
+#[test]
+fn the_conflict_text_serves_the_edit_and_the_proposal() {
+    assert_eq!(
+        PROFILE_CHANGED,
+        "o perfil salvo mudou: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual"
+    );
+}

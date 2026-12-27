@@ -158,6 +158,19 @@ export function generateProfile(
   return invoke<ProductProfile>("generate_profile", { id, limits, token, expected });
 }
 
+export type SectionKey = keyof ProductProfile;
+
+// Devolve só a seção pedida e não grava: a proposta aceita vai pelo `saveProfile`.
+export function regenerateSection<S extends SectionKey>(
+  id: number,
+  section: S,
+  limits: LimitsInput,
+  token: string,
+  expected: ProviderConfig,
+): Promise<ProductProfile[S]> {
+  return invoke<ProductProfile[S]>("regenerate_section", { id, section, limits, token, expected });
+}
+
 export function loadProfile(id: number): Promise<ProductProfile | null> {
   return invoke<ProductProfile | null>("load_profile", { id });
 }

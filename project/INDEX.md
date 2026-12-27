@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-26 (Sessão 19: fatia 4d-2, editar e salvar o perfil, com o salvo conferido antes de gravar; PR #256, ADR 0010)
+> Última atualização: 2026-12-26 (Sessão 20: fatia 4d-3, regenerar uma seção do perfil como proposta a aceitar; PR #289, ADR 0010)
 
 ## Como usar este arquivo
 
