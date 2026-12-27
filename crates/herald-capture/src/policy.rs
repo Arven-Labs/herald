@@ -65,7 +65,7 @@ impl Target {
 
 fn origin(text: &str) -> Result<Origin, TargetError> {
     let url = Url::parse(text).map_err(|_| TargetError::Url)?;
-    if !matches!(url.scheme(), "http" | "https") {
+    if !matches!(url.scheme(), "http" | "https" | "ftp") {
         return Err(TargetError::Scheme);
     }
     if !url.username().is_empty() || url.password().is_some() {
