@@ -337,10 +337,13 @@ async fn forward(
         .await
         .ok()?;
     tokio::spawn(connection);
-    let response = timeout(limit, sender.send_request(Request::from_parts(parts, body)))
-        .await
-        .ok()?
-        .ok()?;
+    let response = timeout(
+        limit * 10,
+        sender.send_request(Request::from_parts(parts, body)),
+    )
+    .await
+    .ok()?
+    .ok()?;
     // Um 407 pareceria pedido de senha do proxy; um 101 não foi pedido.
     if matches!(
         response.status(),
