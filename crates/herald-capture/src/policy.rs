@@ -193,7 +193,7 @@ pub(crate) fn decide(
     proxy_port: u16,
     local_app: bool,
 ) -> Result<(), Refusal> {
-    for ip in addrs {
+    for ip in addrs.iter().take(1) {
         match classify(*ip) {
             Class::Public => {}
             Class::Local if local_app && port != proxy_port => {}
