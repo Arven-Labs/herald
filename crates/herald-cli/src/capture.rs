@@ -90,7 +90,7 @@ pub(crate) fn parse(args: &[OsString]) -> Option<Args<'_>> {
     let [url, out, options @ ..] = args else {
         return None;
     };
-    if is_option(url) || is_option(out) {
+    if is_option(out) {
         return None;
     }
     let mut parsed = Args {
