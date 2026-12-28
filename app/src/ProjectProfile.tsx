@@ -276,7 +276,7 @@ export function ProjectProfile(props: Props) {
       const path = await exportMarketing(from.identity.product_name.text, language, style, pack);
       if (path !== null) setExported({ pack, path });
     } catch (failure) {
-      setExported({ error: errorText(failure) });
+      setExported(null);
     } finally {
       setExporting(false);
     }
