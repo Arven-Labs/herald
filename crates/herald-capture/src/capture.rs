@@ -24,6 +24,7 @@ use url::Url;
 
 use crate::browser::{check_command_line, our_args};
 use crate::managed_policy;
+use crate::options::{page_height, CaptureOptions};
 use crate::policy::{Refusal, Target};
 use crate::proxy::{Entry, Limits, Net, Outcome, Proxy, SystemNet};
 
@@ -33,6 +34,9 @@ pub struct Capture {
     pub png: Vec<u8>,
     /// Pedidos da página que o proxy barrou.
     pub blocked: u64,
+    /// Só em página inteira: a altura medida passou do teto. Não diz nada sobre a largura nem sobre
+    /// conteúdo que apareceu depois da medida.
+    pub height_capped: bool,
 }
 
 /// Por que não há print. Sem texto: quem mostra escolhe as palavras.
@@ -52,6 +56,8 @@ pub enum CaptureError {
     NotConnected,
     Certificate,
     NotLoaded,
+    /// A página abriu outra janela.
+    NewWindow,
     /// O navegador falhou ou o prazo estourou.
     Browser,
 }
@@ -77,6 +83,9 @@ pub(crate) struct Config<N> {
     pub(crate) net: N,
     pub(crate) limits: Limits,
     pub(crate) deadline: Duration,
+    /// Um clique depois do `load`. Só o teste clica: o produto nunca envia entrada à página.
+    #[cfg(test)]
+    pub(crate) click: Option<(f64, f64)>,
 }
 
 /// O binário direto, nunca o script da distribuição: ele acrescenta flags próprias.
@@ -94,7 +103,7 @@ const CLOSE: Duration = Duration::from_secs(5);
 
 /// Captura a URL do alvo. Bloqueia (até cerca de um minuto): em código async, use `spawn_blocking`.
 #[must_use]
-pub fn capture(target: &Target) -> Report {
+pub fn capture(target: &Target, options: &CaptureOptions) -> Report {
     let browsers = BROWSERS
         .iter()
         .map(|(executable, policies)| Candidate {
@@ -104,12 +113,15 @@ pub fn capture(target: &Target) -> Report {
         .collect();
     capture_with(
         target,
+        options,
         Config {
             browsers,
             profiles: std::env::temp_dir(),
             net: SystemNet,
             limits: Limits::default(),
             deadline: Duration::from_secs(60),
+            #[cfg(test)]
+            click: None,
         },
     )
 }
@@ -158,8 +170,15 @@ impl Drop for Profile {
     }
 }
 
-pub(crate) fn capture_with<N: Net>(target: &Target, config: Config<N>) -> Report {
+pub(crate) fn capture_with<N: Net>(
+    target: &Target,
+    _options: &CaptureOptions,
+    config: Config<N>,
+) -> Report {
     let deadline = Instant::now() + config.deadline;
+    #[cfg(test)]
+    let _ = config.click;
+    let _ = page_height;
     let Some(browser) = config.browsers.iter().find(|b| b.executable.exists()) else {
         return failed(CaptureError::NoBrowser);
     };
@@ -355,6 +374,7 @@ async fn session(
     Ok(Capture {
         png,
         blocked: (after.refused - before.refused) + (after.rejected - before.rejected),
+        height_capped: false,
     })
 }
 

@@ -84,9 +84,59 @@ fn wrong_usage_exits_64_with_both_lines() {
         assert_eq!(output.status.code(), Some(64), "{args:?}");
         assert_eq!(
             text(&output.stderr),
-            "uso: herald scan <pasta>\nuso: herald capture <url> <saida.png> [--app-local]\n"
+            "uso: herald scan <pasta>\nuso: herald capture <url> <saida.png> [--app-local] \
+             [--viewport LxA] [--full-page]\n"
         );
     }
+}
+
+#[test]
+fn an_invalid_viewport_exits_2_and_writes_nothing() {
+    let dir = Dir::new();
+    let out = path(&dir, "a.png");
+    let output = herald(&["capture", "http://a.test", &out, "--viewport", "100x100"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        text(&output.stderr),
+        "herald: viewport inválido; use LARGURAxALTURA, de 200x200 a 3840x2160\n"
+    );
+    assert_eq!(fs::read_dir(&dir.0).expect("dir").count(), 0);
+}
+
+/// Largura e altura no cabeçalho do PNG.
+fn size(out: &str) -> (u32, u32) {
+    let png = fs::read(out).expect("png");
+    let at = |i: usize| u32::from_be_bytes(png[i..i + 4].try_into().expect("IHDR"));
+    (at(16), at(20))
+}
+
+#[test]
+fn the_screen_and_the_whole_page_come_from_the_options() {
+    let dir = Dir::new();
+    let url = format!(
+        "http://{}/",
+        server("<style>body{margin:0}</style><div style=height:20000px></div>".to_owned())
+    );
+    let visible = path(&dir, "a.png");
+    let output = herald(&[
+        "capture",
+        &url,
+        &visible,
+        "--viewport",
+        "390x844",
+        "--app-local",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stderr), "");
+    assert_eq!(size(&visible), (390, 844));
+    let whole = path(&dir, "b.png");
+    let output = herald(&["capture", &url, &whole, "--full-page", "--app-local"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stderr),
+        "herald: aviso: a página é mais alta que 16384 px; o print foi cortado\n"
+    );
+    assert_eq!(size(&whole), (1280, 16384));
 }
 
 #[test]

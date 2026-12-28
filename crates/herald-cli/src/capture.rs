@@ -1,7 +1,7 @@
 //! `herald capture <url> <saida.png> [--app-local]`: cliente fino do `herald-capture`. Os textos e
 //! os códigos moram aqui, porque a saída que eles sugerem é a da CLI.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, ErrorKind, Write};
@@ -10,7 +10,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::ExitCode;
 
-use herald_capture::{capture, CaptureError, Target};
+use herald_capture::{capture, CaptureError, CaptureOptions, Target};
 use herald_core::escape::escape;
 
 use crate::warn;
@@ -66,7 +66,41 @@ fn message(error: &CaptureError) -> (String, u8) {
         CaptureError::Browser => {
             fixed("o navegador falhou ou a página não terminou de carregar", 6)
         }
+        CaptureError::NewWindow => fixed("", 0),
     }
+}
+
+/// Os argumentos depois de `capture`, ainda sem validar a URL nem o viewport.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Args<'a> {
+    url: &'a OsStr,
+    out: &'a Path,
+    local_app: bool,
+    viewport: Option<&'a OsStr>,
+    full_page: bool,
+}
+
+/// `<url> <saida.png>` e depois as opções, em qualquer ordem. `None` é erro de uso.
+pub(crate) fn parse(args: &[OsString]) -> Option<Args<'_>> {
+    // `--app-local` no lugar da saída é o arquivo esquecido, não um nome (`./--nome` serve).
+    let is_option = |argument: &OsString| argument.as_bytes().starts_with(b"--");
+    let (url, out, local_app) = match args {
+        [url, out] => (url, out, false),
+        [url, out, flag] if flag == "--app-local" => (url, out, true),
+        _ => return None,
+    };
+    (!is_option(out)).then(|| Args {
+        url,
+        out: Path::new(out),
+        local_app,
+        viewport: None,
+        full_page: false,
+    })
+}
+
+/// `LARGURAxALTURA`, só com dígitos.
+fn viewport(_value: &OsStr) -> Option<CaptureOptions> {
+    None
 }
 
 /// Grava só para o dono, sem sobrescrever: num temporário ao lado, publicado com `hard_link`.
@@ -109,13 +143,14 @@ fn exists(out: &Path) -> ExitCode {
     ExitCode::from(2)
 }
 
-pub(crate) fn run(url: &OsStr, out: &Path, local_app: bool) -> ExitCode {
-    let parse = if local_app {
+pub(crate) fn run(args: &Args) -> ExitCode {
+    let out = args.out;
+    let parse = if args.local_app {
         Target::local_app
     } else {
         Target::public
     };
-    let Some(target) = url.to_str().and_then(|url| parse(url).ok()) else {
+    let Some(target) = args.url.to_str().and_then(|url| parse(url).ok()) else {
         warn("herald: URL inválida; use um endereço http:// ou https://");
         return ExitCode::from(2);
     };
@@ -123,7 +158,9 @@ pub(crate) fn run(url: &OsStr, out: &Path, local_app: bool) -> ExitCode {
     if fs::symlink_metadata(out).is_ok() {
         return exists(out);
     }
-    let report = capture(&target);
+    // Esqueleto: as opções ainda não chegam à captura.
+    let _ = (args.viewport.and_then(viewport), args.full_page);
+    let report = capture(&target, &CaptureOptions::default());
     let code = match report.result {
         Ok(shot) => match write_new(out, &shot.png) {
             Ok(()) => {
@@ -221,9 +258,98 @@ mod tests {
                 "o navegador falhou ou a página não terminou de carregar",
                 6,
             ),
+            (
+                CaptureError::NewWindow,
+                "captura recusada: a página abriu outra janela",
+                5,
+            ),
         ];
         for (error, text, code) in cases {
             assert_eq!(message(&error), (text.to_owned(), code), "{error:?}");
         }
+    }
+
+    fn words(line: &str) -> Vec<OsString> {
+        line.split(' ').map(OsString::from).collect()
+    }
+
+    #[test]
+    fn options_come_after_the_output_in_any_order() {
+        for (line, local_app, viewport, full_page) in [
+            ("u o", false, None, false),
+            ("u o --app-local", true, None, false),
+            ("u o --full-page", false, None, true),
+            ("u o --viewport 390x844", false, Some("390x844"), false),
+            (
+                "u o --full-page --viewport 1x1 --app-local",
+                true,
+                Some("1x1"),
+                true,
+            ),
+        ] {
+            let args = words(line);
+            let expected = Args {
+                url: OsStr::new("u"),
+                out: Path::new("o"),
+                local_app,
+                viewport: viewport.map(OsStr::new),
+                full_page,
+            };
+            assert_eq!(parse(&args), Some(expected), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_wrong_command_line_is_a_usage_error() {
+        for line in [
+            "u",
+            "--full-page o",
+            "u --full-page",
+            "u o --full-page --full-page",
+            "u o --app-local --app-local",
+            "u o --viewport",
+            "u o --viewport --full-page",
+            "u o --viewport 1x1 --viewport 1x1",
+            "u o --viewport=390x844",
+            "u o --local",
+            "u o extra",
+        ] {
+            assert_eq!(parse(&words(line)), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_viewport_is_two_plain_numbers_inside_the_limits() {
+        for (text, size) in [
+            ("200x200", (200, 200)),
+            ("390x844", (390, 844)),
+            ("3840x2160", (3840, 2160)),
+        ] {
+            assert_eq!(
+                viewport(OsStr::new(text)),
+                CaptureOptions::new(size.0, size.1),
+                "{text}"
+            );
+            assert!(viewport(OsStr::new(text)).is_some(), "{text}");
+        }
+        for text in [
+            "",
+            "0x0",
+            "199x200",
+            "3841x800",
+            "800x2161",
+            "800",
+            "800x",
+            "x800",
+            "+390x844",
+            "390X844",
+            "390x844x1",
+            " 390x844",
+            "-1x500",
+            "99999999999x800",
+        ] {
+            assert_eq!(viewport(OsStr::new(text)), None, "{text}");
+        }
+        assert_eq!(viewport(OsStr::from_bytes(b"390x\xff")), None);
     }
 }
