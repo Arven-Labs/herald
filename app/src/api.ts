@@ -171,6 +171,40 @@ export function regenerateSection<S extends SectionKey>(
   return invoke<ProductProfile[S]>("regenerate_section", { id, section, limits, token, expected });
 }
 
+// Espelham `herald-analysis/src/marketing.rs`.
+export type MarketingLanguage = "pt-BR" | "en";
+
+export type MarketingStyle =
+  | "technical"
+  | "benefit"
+  | "problem"
+  | "direct_response"
+  | "educational"
+  | "minimalist";
+
+export interface MarketingPack {
+  headlines: string[];
+  subheadlines: string[];
+  short_descriptions: string[];
+  long_descriptions: string[];
+  ads: string[];
+  captions: string[];
+  calls_to_action: string[];
+  features: string[];
+  slogans: string[];
+}
+
+// `provider` e `profile` são o que a tela mostrou: o Rust recusa se o salvo for outro. Não grava.
+export function generateMarketing(
+  id: number,
+  language: MarketingLanguage,
+  style: MarketingStyle,
+  provider: ProviderConfig,
+  profile: ProductProfile,
+): Promise<MarketingPack> {
+  return invoke<MarketingPack>("generate_marketing", { id, language, style, provider, profile });
+}
+
 export function loadProfile(id: number): Promise<ProductProfile | null> {
   return invoke<ProductProfile | null>("load_profile", { id });
 }

@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   errorText,
+  generateMarketing,
   generateProfile,
   loadProfile,
   previewProfile,
   regenerateSection,
   saveProfile,
+  type MarketingLanguage,
+  type MarketingPack,
+  type MarketingStyle,
   type Preview,
   type ProductProfile,
   type ProviderConfig,
@@ -13,7 +17,8 @@ import {
   type SectionKey,
 } from "./api";
 import type { LimitsInput } from "./limits";
-import { hasEmptyText, SECTION_LABELS } from "./profile";
+import { MarketingPanel } from "./MarketingPanel";
+import { hasEmptyText, sameContent, SECTION_LABELS } from "./profile";
 import { ProfileEditor } from "./ProfileEditor";
 import { ProfileProposal, takeFocus } from "./ProfileProposal";
 import { ProfileView } from "./ProfileView";
@@ -28,6 +33,13 @@ interface Shown extends Preview {
   version: number;
   /** Presente quando o envio é para regenerar uma seção só. */
   section?: SectionKey;
+}
+
+/** A pergunta dos textos, com o que a tela mostrava ao abri-la. */
+interface Asked {
+  profile: ProductProfile;
+  provider: ProviderConfig;
+  version: number;
 }
 
 /** O rascunho aberto: uma edição ou, com `section`, a proposta de uma regeneração. */
@@ -92,6 +104,14 @@ export function ProjectProfile(props: Props) {
   const editing = edit !== null;
   // Uma edição que começasse durante a releitura partiria do perfil velho.
   const [reading, setReading] = useState(false);
+  const [language, setLanguage] = useState<MarketingLanguage>("pt-BR");
+  const [style, setStyle] = useState<MarketingStyle>("technical");
+  const [asked, setAsked] = useState<Asked | null>(null);
+  // Os textos não são guardados: valem enquanto o perfil de que saíram for o da tela.
+  const [written, setWritten] = useState<{ profile: ProductProfile; pack: MarketingPack } | null>(null);
+  useEffect(() => {
+    if (profile != null && written !== null && !sameContent(written.profile, profile)) setWritten(null);
+  }, [profile, written]);
 
   const read = useCallback(async () => {
     const turn = ++latest.current;
@@ -127,6 +147,7 @@ export function ProjectProfile(props: Props) {
 
   function startEdit(stored: ProductProfile) {
     setPreview(null);
+    setAsked(null);
     setError(null);
     setSaveError(null);
     setEdit({ base: stored, draft: stored });
@@ -171,6 +192,7 @@ export function ProjectProfile(props: Props) {
     if (saved == null) return;
     const provider = configOf(saved);
     setPreview(null);
+    setAsked(null);
     setError(null);
     setPreviewing(true);
     try {
@@ -206,6 +228,41 @@ export function ProjectProfile(props: Props) {
       onSending(false);
     }
   }
+
+  function askMarketing(shownProfile: ProductProfile) {
+    if (saved == null) return;
+    setPreview(null);
+    setError(null);
+    setAsked({ profile: shownProfile, provider: configOf(saved), version });
+  }
+
+  async function sendMarketing(question: Asked) {
+    onSending(true);
+    setError(null);
+    try {
+      const pack = await generateMarketing(id, language, style, question.provider, question.profile);
+      setWritten({ profile: question.profile, pack });
+    } catch (failure) {
+      setError({ text: errorText(failure), focus: true });
+      // A recusa pode ser porque o provedor ou o perfil salvos são outros: os dois são relidos.
+      onSendFailed();
+      void read();
+    } finally {
+      setAsked(null);
+      onSending(false);
+    }
+  }
+
+  const question =
+    asked !== null &&
+    asked.version === version &&
+    saved != null &&
+    sameConfig(asked.provider, saved) &&
+    loadError === null &&
+    profile != null &&
+    sameContent(asked.profile, profile)
+      ? asked
+      : null;
 
   // A confirmação vale só enquanto o salvo é o da hora da prévia: uma releitura que traga outro
   // destino a tira da tela, em vez de trocar o endereço dentro da pergunta.
@@ -316,6 +373,28 @@ export function ProjectProfile(props: Props) {
             >
               Editar
             </button>
+            <MarketingPanel
+              language={language}
+              style={style}
+              onLanguage={(next) => {
+                setLanguage(next);
+                setAsked(null);
+              }}
+              onStyle={(next) => {
+                setStyle(next);
+                setAsked(null);
+              }}
+              disabled={!ready || busy || previewing || saving || reading || loadError !== null}
+              onAsk={() => askMarketing(profile)}
+              question={question !== null && saved != null ? saved : null}
+              confirmDisabled={!ready || busy || reading}
+              cancelDisabled={sending}
+              onConfirm={() => {
+                if (question !== null) void sendMarketing(question);
+              }}
+              onCancel={() => setAsked(null)}
+              pack={written !== null && sameContent(written.profile, profile) ? written.pack : null}
+            />
             <ProfileView
               profile={profile}
               regenerateDisabled={
