@@ -37,6 +37,8 @@ pub struct ExportError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(test), allow(dead_code))]
 enum Step<'a> {
+    /// `campaign-NNN/` acabou de ser criada e ainda não foi aberta.
+    CampaignCreated(&'a Path),
     /// `copies/` acabou de ser criada e ainda não foi aberta.
     CopiesCreated(&'a Path),
     /// Um arquivo vai ser criado.
@@ -61,7 +63,8 @@ fn export_with(
     pack: &MarketingPack,
     hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
 ) -> Result<PathBuf, ExportError> {
-    let (campaign, folder) = new_campaign(destination).map_err(|_| ExportError { folder: None })?;
+    let (campaign, folder) =
+        new_campaign(destination, hook).map_err(|_| ExportError { folder: None })?;
     match fill(&campaign, &folder, info, pack, hook) {
         Ok(()) => Ok(folder),
         Err(_) => Err(ExportError {
@@ -77,7 +80,10 @@ fn open_dir(parent: impl AsFd, name: &str) -> io::Result<OwnedFd> {
 }
 
 /// Cria a primeira `marketing/campaign-NNN` livre e a devolve aberta.
-fn new_campaign(destination: &Path) -> io::Result<(OwnedFd, PathBuf)> {
+fn new_campaign(
+    destination: &Path,
+    hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
+) -> io::Result<(OwnedFd, PathBuf)> {
     // O destino é escolha explícita no seletor: um link aqui é seguido (ADR 0005, T5).
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
     let root = open(destination, flags, Mode::empty())?;
@@ -91,8 +97,10 @@ fn new_campaign(destination: &Path) -> io::Result<(OwnedFd, PathBuf)> {
         let name = format!("campaign-{number:03}");
         match mkdirat(&marketing, name.as_str(), folders) {
             Ok(()) => {
+                let folder = destination.join("marketing").join(&name);
+                hook(Step::CampaignCreated(&folder))?;
                 let campaign = open_dir(&marketing, &name)?;
-                return Ok((campaign, destination.join("marketing").join(name)));
+                return Ok((campaign, folder));
             }
             Err(Errno::EXIST) => {}
             Err(error) => return Err(error.into()),
@@ -266,6 +274,52 @@ mod tests {
             })
         );
         assert_eq!(fs::read_dir(&outside.0).expect("alvo").count(), 0);
+    }
+
+    #[test]
+    fn a_campaign_folder_that_cannot_be_opened_is_still_named() {
+        let destination = TempDir::new();
+        let outside = TempDir::new();
+        let got = export_with(&destination.0, &INFO, &pack(), &mut |step| {
+            if let Step::CampaignCreated(path) = step {
+                fs::remove_dir(path)?;
+                symlink(&outside.0, path)?;
+            }
+            Ok(())
+        });
+        let folder = destination.0.join("marketing/campaign-001");
+        assert_eq!(
+            got,
+            Err(ExportError {
+                folder: Some(folder)
+            })
+        );
+        assert_eq!(fs::read_dir(&outside.0).expect("alvo").count(), 0);
+    }
+
+    /// Nunca sobrescreve: um arquivo ou um link no lugar de um `.md` recusa a gravação.
+    #[test]
+    fn a_name_already_taken_inside_the_folder_is_never_written_over() {
+        let outside = TempDir::new();
+        let target = outside.0.join("alvo");
+        for linked in [false, true] {
+            fs::write(&target, "antes").expect("alvo");
+            let destination = TempDir::new();
+            let taken = destination.0.join("marketing/campaign-001/copies/headlines.md");
+            let got = export_with(&destination.0, &INFO, &pack(), &mut |step| {
+                if step == Step::BeforeFile("headlines.md") {
+                    if linked {
+                        symlink(&target, &taken)?;
+                    } else {
+                        fs::write(&taken, "antes")?;
+                    }
+                }
+                Ok(())
+            });
+            assert!(got.is_err(), "link: {linked}");
+            assert_eq!(fs::read_to_string(&taken).expect("ocupado"), "antes");
+            assert_eq!(fs::read_to_string(&target).expect("alvo"), "antes");
+        }
     }
 
     #[test]

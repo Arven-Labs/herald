@@ -163,7 +163,10 @@ fn a_second_export_while_one_is_open_does_not_open_another_picker() {
             },
         )
     };
-    assert_eq!(run(&asked), Ok(None));
+    assert_eq!(
+        run(&asked),
+        Err("já há uma exportação aberta; termine-a ou cancele-a e tente de novo".to_string())
+    );
     assert!(!asked.get(), "não abre um segundo seletor");
     drop(held);
     assert_eq!(run(&asked), Ok(None));

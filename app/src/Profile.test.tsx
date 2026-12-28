@@ -561,7 +561,45 @@ describe("os textos de marketing", () => {
     await userEvent.click(exportButton());
     await waitFor(() => expect(exportButton()).toBeEnabled());
     expect(calls("export_marketing")).toHaveLength(2);
-    expect(screen.queryByText(DONE)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Textos exportados/)).not.toBeInTheDocument();
+  });
+
+  const FAILED_FOLDER =
+    "não foi possível gravar os textos nessa pasta; escolha outra e tente de novo. A pasta /x/marketing/campaign-001 ficou incompleta e pode ser apagada";
+
+  it("a falha aparece mesmo que os textos tenham mudado com o seletor aberto", async () => {
+    const reply = pending();
+    exporting(() => reply.promise, {
+      load_profile: inOrder(
+        () => Promise.resolve(profileOf("Loja da Ana")),
+        () => Promise.resolve(profileOf("Loja nova")),
+      ),
+    });
+    await generate();
+    await userEvent.click(exportButton());
+    await openProfile();
+    await screen.findByText("Loja nova");
+    expect(screen.queryByText("Título um")).not.toBeInTheDocument();
+    await act(async () => reply.reject(FAILED_FOLDER));
+    expect(await screen.findByText(FAILED_FOLDER)).toBeInTheDocument();
+  });
+
+  it("o sucesso de textos que já saíram da tela não aparece", async () => {
+    const reply = pending();
+    exporting(() => reply.promise, {
+      generate_marketing: inOrder(
+        () => Promise.resolve(PACK),
+        () => Promise.resolve({ ...PACK, headlines: ["Outro título"] }),
+      ),
+    });
+    await generate();
+    await userEvent.click(exportButton());
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    await screen.findByText("Outro título");
+    await act(async () => reply.resolve(EXPORTED));
+    await waitFor(() => expect(exportButton()).toBeEnabled());
+    expect(screen.queryByText(/Textos exportados/)).not.toBeInTheDocument();
   });
 
   it("com o seletor aberto não dá para exportar de novo, nem depois de Editar e Cancelar", async () => {
