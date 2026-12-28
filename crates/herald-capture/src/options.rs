@@ -31,7 +31,7 @@ impl CaptureOptions {
     #[must_use]
     pub fn new(width: u32, height: u32) -> Option<Self> {
         let inside =
-            (MIN_WIDTH..=MAX_WIDTH).contains(&width) && (MIN_HEIGHT..=MAX_HEIGHT).contains(&height);
+            (MIN_WIDTH..MAX_WIDTH).contains(&width) && (MIN_HEIGHT..=MAX_HEIGHT).contains(&height);
         inside.then_some(Self {
             width,
             height,
