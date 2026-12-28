@@ -12,6 +12,8 @@ mod browser_tests;
 #[cfg(test)]
 mod capture_tests;
 #[cfg(test)]
+mod medicao_tests;
+#[cfg(test)]
 mod policy_tests;
 #[cfg(test)]
 mod proxy_tests;
