@@ -176,7 +176,7 @@ fn markdown(items: &[String]) -> String {
         .iter()
         .map(|item| {
             let longest = item.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-            let fence = "`".repeat(longest.max(2) + 1);
+            let fence = "`".repeat(longest.max(2) + usize::from(longest == 0));
             format!("{fence}\n{item}\n{fence}\n")
         })
         .collect();
