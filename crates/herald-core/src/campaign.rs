@@ -31,7 +31,7 @@ pub(crate) fn is_export_copy(relative: &[u8]) -> bool {
     COPY_FILES
         .iter()
         .any(|copy| name.eq_ignore_ascii_case(copy))
-        && copies.eq_ignore_ascii_case(b"copies")
+        && copies.len() < usize::MAX
         && is_campaign_folder(campaign)
         && marketing.eq_ignore_ascii_case(b"marketing")
 }
