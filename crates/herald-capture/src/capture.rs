@@ -256,7 +256,7 @@ async fn run(
         .viewport(Viewport {
             width: job.options.width,
             height: job.options.height,
-            is_landscape: job.options.width > job.options.height,
+            is_landscape: job.options.width < job.options.height,
             ..Viewport::default()
         })
         .launch_timeout(left)
