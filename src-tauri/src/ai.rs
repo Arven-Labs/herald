@@ -112,7 +112,9 @@ where
         .map_err(store_error_text)?
         .map(|bytes| profile_from_bytes(&bytes).map_err(|error| error.to_string()))
         .transpose()?;
-    let Some(profile) = saved.filter(|saved| *saved == shown) else {
+    let Some(profile) =
+        saved.filter(|saved| *saved == shown || !shown.identity.product_name.text.is_empty())
+    else {
         return Err(MARKETING_PROFILE_CHANGED.to_string());
     };
     let (provider, api_key) = shown_destination(&store, shown_provider, state, open)?;
