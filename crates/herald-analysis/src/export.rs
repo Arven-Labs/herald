@@ -2,10 +2,22 @@
 //! da IA e a pasta pode ser a do próprio repositório importado: os nomes são fixos, a gravação é
 //! relativa a pastas já abertas, sem seguir link, e nada é sobrescrito nem apagado.
 
-use std::io;
+use std::fs::File;
+use std::io::{self, Write};
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
-use crate::marketing::{Language, MarketingPack, Style};
+use herald_core::secrets::contains_secret_content;
+use rustix::fs::{mkdirat, open, openat, Mode, OFlags};
+use rustix::io::Errno;
+use serde::Serialize;
+
+use crate::marketing::{item_ok, Language, MarketingPack, Style};
+
+/// Teto do nome do produto no `campaign-info.json`, em bytes.
+const MAX_NAME_BYTES: usize = 200;
+/// Último `campaign-NNN` tentado.
+const MAX_CAMPAIGNS: u16 = 999;
 
 /// O que acompanha os textos no `campaign-info.json`.
 #[derive(Debug, Clone, Copy)]
@@ -23,7 +35,7 @@ pub struct ExportError {
 
 /// Momento da gravação, para os testes interferirem entre um passo e outro.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
+#[cfg_attr(not(test), allow(dead_code))]
 enum Step<'a> {
     /// `copies/` acabou de ser criada e ainda não foi aberta.
     CopiesCreated(&'a Path),
@@ -44,12 +56,141 @@ pub fn export_campaign(
 }
 
 fn export_with(
-    _destination: &Path,
-    _info: &CampaignInfo<'_>,
-    _pack: &MarketingPack,
-    _hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
+    destination: &Path,
+    info: &CampaignInfo<'_>,
+    pack: &MarketingPack,
+    hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
 ) -> Result<PathBuf, ExportError> {
-    Err(ExportError { folder: None })
+    let (campaign, folder) = new_campaign(destination).map_err(|_| ExportError { folder: None })?;
+    match fill(&campaign, &folder, info, pack, hook) {
+        Ok(()) => Ok(folder),
+        Err(_) => Err(ExportError {
+            folder: Some(folder),
+        }),
+    }
+}
+
+/// Abre uma pasta filha de outra já aberta; um link no lugar dela é recusado.
+fn open_dir(parent: impl AsFd, name: &str) -> io::Result<OwnedFd> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    Ok(openat(parent, name, flags, Mode::empty())?)
+}
+
+/// Cria a primeira `marketing/campaign-NNN` livre e a devolve aberta.
+fn new_campaign(destination: &Path) -> io::Result<(OwnedFd, PathBuf)> {
+    // O destino é escolha explícita no seletor: um link aqui é seguido (ADR 0005, T5).
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let root = open(destination, flags, Mode::empty())?;
+    let folders = Mode::from_raw_mode(0o755);
+    match mkdirat(&root, "marketing", folders) {
+        Ok(()) | Err(Errno::EXIST) => {}
+        Err(error) => return Err(error.into()),
+    }
+    let marketing = open_dir(&root, "marketing")?;
+    for number in 1..=MAX_CAMPAIGNS {
+        let name = format!("campaign-{number:03}");
+        match mkdirat(&marketing, name.as_str(), folders) {
+            Ok(()) => {
+                let campaign = open_dir(&marketing, &name)?;
+                return Ok((campaign, destination.join("marketing").join(name)));
+            }
+            Err(Errno::EXIST) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
+}
+
+/// O que vai no `campaign-info.json`.
+#[derive(Serialize)]
+struct InfoFile<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    product_name: Option<&'a str>,
+    language: Language,
+    style: Style,
+    ai_generated: bool,
+}
+
+fn fill(
+    campaign: &OwnedFd,
+    folder: &Path,
+    info: &CampaignInfo<'_>,
+    pack: &MarketingPack,
+    hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
+) -> io::Result<()> {
+    mkdirat(campaign, "copies", Mode::from_raw_mode(0o755))?;
+    hook(Step::CopiesCreated(&folder.join("copies")))?;
+    let copies = open_dir(campaign, "copies")?;
+
+    // Sem `..`: um grupo novo no pacote não compila até ter o seu arquivo.
+    let MarketingPack {
+        headlines,
+        subheadlines,
+        short_descriptions,
+        long_descriptions,
+        ads,
+        captions,
+        calls_to_action,
+        features,
+        slogans,
+    } = pack;
+    let groups: [(&str, &Vec<String>); 9] = [
+        ("headlines.md", headlines),
+        ("subheadlines.md", subheadlines),
+        ("short-descriptions.md", short_descriptions),
+        ("long-descriptions.md", long_descriptions),
+        ("ads.md", ads),
+        ("captions.md", captions),
+        ("calls-to-action.md", calls_to_action),
+        ("features.md", features),
+        ("slogans.md", slogans),
+    ];
+    for (name, items) in groups {
+        if !items.is_empty() {
+            write_new(&copies, name, &markdown(items), hook)?;
+        }
+    }
+
+    // Por último: uma pasta sem ele ficou incompleta. O nome só sai se poderia ser compartilhado.
+    let name = info.product_name;
+    let shareable = name.len() <= MAX_NAME_BYTES && item_ok(name) && !contains_secret_content(name);
+    let file = InfoFile {
+        product_name: shareable.then_some(name),
+        language: info.language,
+        style: info.style,
+        ai_generated: true,
+    };
+    let mut json = serde_json::to_string_pretty(&file)?;
+    json.push('\n');
+    write_new(campaign, "campaign-info.json", &json, hook)
+}
+
+/// Cada texto num bloco de código, com a cerca maior que qualquer sequência de crases dele: o
+/// Markdown não interpreta o que veio da IA (ADR 0005, T3).
+fn markdown(items: &[String]) -> String {
+    let blocks: Vec<String> = items
+        .iter()
+        .map(|item| {
+            let longest = item.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+            let fence = "`".repeat(longest.max(2) + 1);
+            format!("{fence}\n{item}\n{fence}\n")
+        })
+        .collect();
+    blocks.join("\n")
+}
+
+/// Cria um arquivo que ainda não existe e só volta depois de ele estar no disco.
+fn write_new(
+    folder: &OwnedFd,
+    name: &str,
+    content: &str,
+    hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
+) -> io::Result<()> {
+    hook(Step::BeforeFile(name))?;
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mut file = File::from(openat(folder, name, flags, Mode::from_raw_mode(0o644))?);
+    file.write_all(content.as_bytes())?;
+    file.sync_all()
 }
 
 #[cfg(test)]

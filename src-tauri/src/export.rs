@@ -2,9 +2,13 @@
 //! nativo (injetado, para os testes) e delega a gravação a `herald_analysis::export`. A webview
 //! nunca manda caminho.
 
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
-use herald_analysis::{ExportError, Language, Style};
+use herald_analysis::{
+    export_campaign, parse_marketing, CampaignInfo, ExportError, Language, Style,
+};
+use herald_core::escape::escape;
 use serde_json::Value;
 
 use crate::{Held, ImportGuard};
@@ -32,8 +36,14 @@ impl ExportGuard {
 
 /// O texto da falha: cita a pasta que ficou incompleta, se chegou a ser criada.
 #[must_use]
-pub fn failed_text(_error: &ExportError) -> String {
-    EXPORT_FAILED.to_string()
+pub fn failed_text(error: &ExportError) -> String {
+    match &error.folder {
+        None => EXPORT_FAILED.to_string(),
+        Some(folder) => format!(
+            "{EXPORT_FAILED}. A pasta {} ficou incompleta e pode ser apagada",
+            escape(folder.as_os_str().as_bytes())
+        ),
+    }
 }
 
 /// Exporta os textos. `Ok(None)`: cancelado, ou já havia um seletor aberto.
@@ -41,12 +51,27 @@ pub fn failed_text(_error: &ExportError) -> String {
 /// # Errors
 /// Pacote fora do formato ou falha na gravação.
 pub fn export_marketing_with(
-    _guard: &ExportGuard,
-    _product_name: &str,
-    _language: Language,
-    _style: Style,
-    _pack: Value,
-    _pick: impl FnOnce() -> Option<PathBuf>,
+    guard: &ExportGuard,
+    product_name: &str,
+    language: Language,
+    style: Style,
+    pack: Value,
+    pick: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<Option<String>, String> {
-    Ok(None)
+    let Some(_held) = guard.try_acquire() else {
+        return Ok(None);
+    };
+    // O pacote veio da webview: é relido com os mesmos limites da resposta da IA, antes do seletor.
+    let pack = parse_marketing(&pack.to_string()).map_err(|_| EXPORT_INVALID.to_string())?;
+    let Some(destination) = pick() else {
+        return Ok(None);
+    };
+    let info = CampaignInfo {
+        product_name,
+        language,
+        style,
+    };
+    let folder =
+        export_campaign(&destination, &info, &pack).map_err(|error| failed_text(&error))?;
+    Ok(Some(escape(folder.as_os_str().as_bytes())))
 }
