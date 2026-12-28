@@ -98,7 +98,7 @@ fn new_campaign(destination: &Path) -> io::Result<(OwnedFd, String)> {
         let name = format!("campaign-{number:03}");
         match mkdirat(&marketing, name.as_str(), folders) {
             Ok(()) => return Ok((marketing, name)),
-            Err(Errno::EXIST) => {}
+            Err(Errno::NOENT) => {}
             Err(error) => return Err(error.into()),
         }
     }
