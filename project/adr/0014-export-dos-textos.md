@@ -24,7 +24,7 @@ Os textos gerados pela IA (ADR 0013) sumiam ao fechar o app. O SPEC §5.7 pede u
 - **Biblioteca padrão** (`create_new`): mais simples, sem cobrir a troca de uma pasta por link durante a gravação.
 
 ## Limites conhecidos
-- **Exportar para `docs/` do repositório** faz o texto da IA voltar na análise seguinte, e uma afirmação inventada pode virar "confirmado".
+- ~~**Exportar para `docs/` do repositório** faz o texto da IA voltar na análise seguinte, e uma afirmação inventada pode virar "confirmado".~~ Fechado no P-19 (1): ver "Atualização" abaixo. O que continua: texto renomeado, movido ou **colado** num README ou outro doc volta à análise.
 - Trocar a pasta recém-criada por **outra pasta real** durante a gravação não é detectado, e a mensagem de falha mandaria apagar essa outra.
 - As pastas não são sincronizadas: numa queda de energia, uma exportação dada como feita pode perder arquivos. Sem `campaign-info.json` a pasta está incompleta; com ele, não há garantia.
 - O link continua legível dentro do bloco, e copiá-lo para outro lugar o ativa de novo.
@@ -35,3 +35,11 @@ Os textos gerados pela IA (ADR 0013) sumiam ao fechar o app. O SPEC §5.7 pede u
 - O caminho na falha não é isolado (`bdi`): letras da direita para a esquerda podem reordenar a frase.
 - **Webview comprometida:** pode abrir o seletor com textos dela; a pessoa ainda escolhe a pasta. O Rust confere o formato, não a origem dos textos.
 - O seletor nativo não é exercitado no CI. Nenhum visualizador de Markdown foi testado.
+
+## Atualização (2026-12-28, P-19 (1)): o scan ignora o export
+- O `herald-core` lista `…/marketing/campaign-NNN/copies/<um dos 9 nomes>.md` como `ignorado: caminho de export do herald` e **não abre o arquivo** (decisão do dono: pelo caminho, com o rótulo citado). A comparação **ignora caixa** (dono): num disco que não a diferencia, o export cai numa `Marketing/` que já exista.
+- Descartado: podar a `campaign-NNN` inteira (esconde notas da pessoa); decidir pelo `campaign-info.json` (não reconhece o export interrompido, pois ele é gravado por último).
+- Os 9 nomes existem em `herald-core` e em `herald-analysis`; um teste une os dois. Nomes só se acrescentam: os exports antigos ficam nos repositórios.
+- **Limites:** um arquivo escrito à mão nesse caminho também é ignorado (aparece na listagem); um repo de terceiro pode usar o caminho para tirar arquivos da análise (só reduz o envio); `campaign-` com mais de 3 dígitos não é reconhecido; perfis já salvos não são revisados; disco sem diferença de caixa não foi medido.
+- **Mudança de comportamento:** um **arquivo** exportado sem permissão de leitura deixa de tornar a varredura incompleta (uma pasta sem permissão continua tornando); os exports deixam de contar nos tetos de arquivos permitidos e de bytes (continuam contando em entradas e no trabalho do `.gitignore`); e um repo cujos únicos arquivos permitidos são exports passa a não ter o que analisar.
+- `campaign-000` também é reconhecido, embora o export comece em 001.

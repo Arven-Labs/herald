@@ -144,3 +144,5 @@ A fatia 4 foi quebrada em 4a/4b (ADRs 0009 e 0005), 4c (esta: `herald-analysis`,
 
 ## Atualização da fatia 6 (2026-12-28): copy e export
 A 6a gera os textos de marketing (ADR 0013) e a 6b os exporta para uma pasta (PR #440, ADR 0014). Da fatia 6 faltam as imagens (§5.6) e, no pacote, o perfil, os prints e os criativos (§5.7).
+
+**P-19 (1):** a varredura ganhou o motivo `caminho de export do herald`, avaliado depois da lista de permissão. A ordem passa a ser: segredo, `.gitignore`, lista, export do herald, e só então a leitura (ADR 0014).
