@@ -271,7 +271,6 @@ export function ProjectProfile(props: Props) {
 
   async function exportTexts({ profile: from, language, style, pack }: Written) {
     setExporting(true);
-    setExported(null);
     try {
       const path = await exportMarketing(from.identity.product_name.text, language, style, pack);
       if (path !== null) setExported({ pack, path });
