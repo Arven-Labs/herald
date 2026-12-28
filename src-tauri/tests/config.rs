@@ -122,7 +122,8 @@ fn the_only_capability_grants_just_the_app_commands_to_the_main_window() {
             "allow-generate-profile",
             "allow-regenerate-section",
             "allow-load-profile",
-            "allow-save-profile"
+            "allow-save-profile",
+            "allow-generate-marketing"
         ])
     );
     assert_eq!(cap["windows"], serde_json::json!(["main"]));
