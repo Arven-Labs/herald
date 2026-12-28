@@ -385,7 +385,7 @@ export function ProjectProfile(props: Props) {
                 setStyle(next);
                 setAsked(null);
               }}
-              disabled={!ready || busy || previewing || saving || reading || loadError !== null}
+              disabled={!ready || busy || previewing || saving || loadError !== null}
               onAsk={() => askMarketing(profile)}
               question={question !== null && saved != null ? saved : null}
               confirmDisabled={!ready || busy || reading}
