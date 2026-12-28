@@ -593,6 +593,14 @@ describe("os textos de marketing", () => {
     expect(screen.queryByText(FAILED_FOLDER)).not.toBeInTheDocument();
   });
 
+  it("pedir textos novos e cancelar mantém o sucesso na tela", async () => {
+    exporting();
+    await exportTexts();
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(button("Cancelar"));
+    expect(screen.getByText(DONE)).toBeInTheDocument();
+  });
+
   it("a falha que chega depois de textos novos aparece sobre eles", async () => {
     const reply = pending();
     exporting(() => reply.promise, {
