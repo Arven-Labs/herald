@@ -205,6 +205,16 @@ export function generateMarketing(
   return invoke<MarketingPack>("generate_marketing", { id, language, style, provider, profile });
 }
 
+// A pasta é escolhida no seletor que o Rust abre: a tela não manda caminho. `null`: cancelado.
+export function exportMarketing(
+  productName: string,
+  language: MarketingLanguage,
+  style: MarketingStyle,
+  pack: MarketingPack,
+): Promise<string | null> {
+  return invoke<string | null>("export_marketing", { productName, language, style, pack });
+}
+
 export function loadProfile(id: number): Promise<ProductProfile | null> {
   return invoke<ProductProfile | null>("load_profile", { id });
 }

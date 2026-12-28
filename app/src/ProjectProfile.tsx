@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   errorText,
+  exportMarketing,
   generateMarketing,
   generateProfile,
   loadProfile,
@@ -17,7 +18,7 @@ import {
   type SectionKey,
 } from "./api";
 import type { LimitsInput } from "./limits";
-import { MarketingPanel } from "./MarketingPanel";
+import { MarketingPanel, type Exported } from "./MarketingPanel";
 import { hasEmptyText, sameContent, SECTION_LABELS } from "./profile";
 import { ProfileEditor } from "./ProfileEditor";
 import { ProfileProposal, takeFocus } from "./ProfileProposal";
@@ -40,6 +41,14 @@ interface Asked {
   profile: ProductProfile;
   provider: ProviderConfig;
   version: number;
+}
+
+/** Os textos gerados, com o perfil, o idioma e o estilo de que saíram. */
+interface Written {
+  profile: ProductProfile;
+  language: MarketingLanguage;
+  style: MarketingStyle;
+  pack: MarketingPack;
 }
 
 /** O rascunho aberto: uma edição ou, com `section`, a proposta de uma regeneração. */
@@ -108,7 +117,10 @@ export function ProjectProfile(props: Props) {
   const [style, setStyle] = useState<MarketingStyle>("technical");
   const [asked, setAsked] = useState<Asked | null>(null);
   // Os textos não são guardados: valem enquanto o perfil de que saíram for o da tela.
-  const [written, setWritten] = useState<{ profile: ProductProfile; pack: MarketingPack } | null>(null);
+  const [written, setWritten] = useState<Written | null>(null);
+  // Aqui, e não no painel: "Editar" o desmonta com o seletor ainda aberto.
+  const [exporting, setExporting] = useState(false);
+  const [exported, setExported] = useState<Exported | null>(null);
   useEffect(() => {
     if (profile != null && written !== null && !sameContent(written.profile, profile)) setWritten(null);
   }, [profile, written]);
@@ -243,7 +255,7 @@ export function ProjectProfile(props: Props) {
     setError(null);
     try {
       const pack = await generateMarketing(id, language, style, question.provider, question.profile);
-      setWritten({ profile: question.profile, pack });
+      setWritten({ profile: question.profile, language, style, pack });
     } catch (failure) {
       setError({ text: errorText(failure), focus: true });
       // A recusa pode ser porque o provedor ou o perfil salvos são outros: os dois são relidos.
@@ -252,6 +264,19 @@ export function ProjectProfile(props: Props) {
     } finally {
       setAsked(null);
       onSending(false);
+    }
+  }
+
+  async function exportTexts({ profile: from, language, style, pack }: Written) {
+    setExporting(true);
+    setExported(null);
+    try {
+      const path = await exportMarketing(from.identity.product_name.text, language, style, pack);
+      if (path !== null) setExported({ pack, path });
+    } catch (failure) {
+      setExported({ pack, error: errorText(failure) });
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -395,6 +420,11 @@ export function ProjectProfile(props: Props) {
               }}
               onCancel={() => setAsked(null)}
               pack={written !== null && sameContent(written.profile, profile) ? written.pack : null}
+              exporting={exporting}
+              exported={exported}
+              onExport={() => {
+                if (written !== null) void exportTexts(written);
+              }}
             />
             <ProfileView
               profile={profile}
