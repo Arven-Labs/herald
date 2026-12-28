@@ -679,12 +679,12 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         ctx.ignore(path, item.size, Reason::Gitignore);
         return Ok(());
     }
-    if classify(&path).is_none() {
-        ctx.ignore(path, item.size, Reason::OutsideList);
-        return Ok(());
-    }
     if is_export_copy(&path) {
         ctx.ignore(path, item.size, Reason::HeraldExport);
+        return Ok(());
+    }
+    if classify(&path).is_none() {
+        ctx.ignore(path, item.size, Reason::OutsideList);
         return Ok(());
     }
     let fd = match openat(dir, item.name.as_c_str(), FILE_FLAGS, Mode::empty()) {
