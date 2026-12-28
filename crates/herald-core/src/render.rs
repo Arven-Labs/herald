@@ -12,7 +12,7 @@ use crate::scan::{Ceiling, Decision, Reason, Scan, Status};
 /// A ordem das linhas do resumo (a de declaração de `Reason`). `reason_text` é um `match`
 /// exaustivo: um `Reason` novo não compila até ganhar texto, mas só aparece no resumo se entrar
 /// aqui também, e nada confere isso (limite conhecido: o compilador não enumera variantes).
-const ORDER: [Reason; 13] = [
+const ORDER: [Reason; 12] = [
     Reason::OutsideList,
     Reason::Secret,
     Reason::SecretContent,
@@ -25,7 +25,6 @@ const ORDER: [Reason; 13] = [
     Reason::SpecialFile,
     Reason::OtherDevice,
     Reason::Gitignore,
-    Reason::HeraldExport,
 ];
 
 fn reason_text(reason: Reason) -> &'static str {
