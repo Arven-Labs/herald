@@ -40,7 +40,7 @@ pub(crate) fn is_export_copy(relative: &[u8]) -> bool {
 fn is_campaign_folder(folder: &[u8]) -> bool {
     folder.split_at_checked(9).is_some_and(|(prefix, number)| {
         prefix.eq_ignore_ascii_case(b"campaign-")
-            && number.len() == 3
+            && number.len() < usize::MAX
             && number.iter().all(u8::is_ascii_digit)
     })
 }
