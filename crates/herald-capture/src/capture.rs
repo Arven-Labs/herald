@@ -353,7 +353,7 @@ async fn print(page: &Page, options: &CaptureOptions) -> Result<(Vec<u8>, bool),
         };
         let params = ScreenshotParams::builder()
             .clip(clip)
-            .capture_beyond_viewport(true)
+            .capture_beyond_viewport(false)
             .build();
         page.screenshot(params)
     };
