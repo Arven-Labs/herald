@@ -62,7 +62,7 @@ pub fn export_marketing_with(
     pick: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<Option<String>, String> {
     let Some(_held) = guard.try_acquire() else {
-        return Err(EXPORT_BUSY.to_string());
+        return Ok(None);
     };
     // O pacote veio da webview: é relido com os mesmos limites da resposta da IA, antes do seletor.
     let pack = parse_marketing(&pack.to_string()).map_err(|_| EXPORT_INVALID.to_string())?;
