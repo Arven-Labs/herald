@@ -70,9 +70,7 @@ fn export_with(
         .and_then(|campaign| fill(&campaign, &folder, info, pack, hook));
     match filled {
         Ok(()) => Ok(folder),
-        Err(_) => Err(ExportError {
-            folder: Some(folder),
-        }),
+        Err(_) => Err(ExportError { folder: None }),
     }
 }
 
