@@ -601,6 +601,25 @@ describe("os textos de marketing", () => {
     expect(screen.getByText(DONE)).toBeInTheDocument();
   });
 
+  it("a falha que chega com a geração em andamento fica quando ela termina", async () => {
+    const reply = pending();
+    const generation = pending();
+    exporting(() => reply.promise, {
+      generate_marketing: inOrder(
+        () => Promise.resolve(PACK),
+        () => generation.promise,
+      ),
+    });
+    await generate();
+    await userEvent.click(exportButton());
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    await act(async () => reply.reject(FAILED_FOLDER));
+    await act(async () => generation.resolve({ ...PACK, headlines: ["Outro título"] }));
+    await screen.findByText("Outro título");
+    expect(screen.getByText(FAILED_FOLDER)).toBeInTheDocument();
+  });
+
   it("a falha que chega depois de textos novos aparece sobre eles", async () => {
     const reply = pending();
     exporting(() => reply.promise, {
