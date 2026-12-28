@@ -247,6 +247,8 @@ export function ProjectProfile(props: Props) {
     if (saved == null) return;
     setPreview(null);
     setError(null);
+    // A falha da exportação já foi vista; ao lado de textos novos pareceria falar deles.
+    setExported((last) => (last !== null && "error" in last ? null : last));
     setAsked({ profile: shownProfile, provider: configOf(saved), version });
   }
 
@@ -274,7 +276,7 @@ export function ProjectProfile(props: Props) {
       const path = await exportMarketing(from.identity.product_name.text, language, style, pack);
       if (path !== null) setExported({ pack, path });
     } catch (failure) {
-      setExported({ pack, error: errorText(failure) });
+      setExported({ error: errorText(failure) });
     } finally {
       setExporting(false);
     }

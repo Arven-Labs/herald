@@ -12,8 +12,8 @@ interface Copied {
   ok: boolean;
 }
 
-/** O desfecho da última exportação, preso ao pacote exportado. */
-export type Exported = { pack: MarketingPack } & ({ path: string } | { error: string });
+/** O desfecho da última exportação. Só o sucesso fica preso ao pacote exportado. */
+export type Exported = { pack: MarketingPack; path: string } | { error: string };
 
 /** Sem permissão nova na webview: a API do navegador e, se ela recusar, o comando antigo. */
 async function copyText(text: string): Promise<boolean> {
@@ -136,7 +136,7 @@ export function MarketingPanel(props: Props) {
           <button type="button" disabled={props.exporting} onClick={props.onExport} className={`${BUTTON} mt-2`}>
             Exportar textos
           </button>
-          {props.exported?.pack === pack && "path" in props.exported && (
+          {props.exported !== null && "path" in props.exported && props.exported.pack === pack && (
             <p role="status" className="mt-1 break-all text-zinc-300">
               Textos exportados para <bdi>{props.exported.path}</bdi>
             </p>
