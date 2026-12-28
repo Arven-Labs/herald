@@ -136,7 +136,7 @@ export function MarketingPanel(props: Props) {
           <button type="button" disabled={props.exporting} onClick={props.onExport} className={`${BUTTON} mt-2`}>
             Exportar textos
           </button>
-          {props.exported !== null && "path" in props.exported && props.exported.pack === pack && (
+          {props.exported !== null && "path" in props.exported && (
             <p role="status" className="mt-1 break-all text-zinc-300">
               Textos exportados para <bdi>{props.exported.path}</bdi>
             </p>
