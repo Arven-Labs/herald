@@ -248,7 +248,7 @@ export function ProjectProfile(props: Props) {
       setError({ text: errorText(failure), focus: true });
       // A recusa pode ser porque o provedor ou o perfil salvos são outros: os dois são relidos.
       onSendFailed();
-      void read();
+      if (profile === undefined) void read();
     } finally {
       setAsked(null);
       onSending(false);
