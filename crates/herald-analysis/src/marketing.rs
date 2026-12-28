@@ -232,7 +232,7 @@ fn item_ok(item: &str) -> bool {
         && !item.chars().any(|c| {
             (c.is_control() && c != '\n')
                 || matches!(c, '\u{2028}' | '\u{2029}')
-                || (is_invisible(c) && !matches!(c, '\u{200d}' | '\u{fe0f}'))
+                || (is_invisible(c) && matches!(c, '\u{202e}'))
         })
 }
 
