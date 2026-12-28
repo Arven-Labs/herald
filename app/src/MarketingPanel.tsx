@@ -139,7 +139,7 @@ export function MarketingPanel(props: Props) {
                             {current?.item === item && current.ok ? "Copiado" : "Copiar"}
                           </button>
                         </div>
-                        {current?.item === item && !current.ok && (
+                        {current?.item === item && current.ok && (
                           <p role="status" className="mt-1 text-amber-400">
                             não foi possível copiar; selecione o texto e copie
                           </p>
