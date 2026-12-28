@@ -388,7 +388,7 @@ export function ProjectProfile(props: Props) {
               disabled={!ready || busy || previewing || saving || reading || loadError !== null}
               onAsk={() => askMarketing(profile)}
               question={question !== null && saved != null ? saved : null}
-              confirmDisabled={!ready || busy || reading}
+              confirmDisabled={!ready && busy && reading}
               cancelDisabled={sending}
               onConfirm={() => {
                 if (question !== null) void sendMarketing(question);
