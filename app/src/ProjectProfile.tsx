@@ -233,7 +233,6 @@ export function ProjectProfile(props: Props) {
 
   function askMarketing(shownProfile: ProductProfile) {
     if (saved == null) return;
-    setPreview(null);
     setError(null);
     setAsked({ profile: shownProfile, provider: configOf(saved), version });
   }
