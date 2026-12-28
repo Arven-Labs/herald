@@ -1,7 +1,14 @@
-// Seções, campos e origens do perfil, como a tela os mostra. O teste `config.rs` lê os dois objetos
-// abaixo, linha a linha, e exige o mesmo conjunto que o Rust serializa: uma chave por linha, com este
+// Seções, campos e origens do perfil, e as opções dos textos, como a tela os mostra. O teste
+// `config.rs` lê os objetos abaixo, linha a linha, e exige o mesmo conjunto que o Rust serializa: uma chave por linha, com este
 // recuo, e o objeto fecha em `};`.
-import type { Basis, ProductProfile, Statement } from "./api";
+import type {
+  Basis,
+  MarketingLanguage,
+  MarketingPack,
+  MarketingStyle,
+  ProductProfile,
+  Statement,
+} from "./api";
 
 type FieldLabels = { [S in keyof ProductProfile]: Record<keyof ProductProfile[S], string> };
 
@@ -54,6 +61,42 @@ export const FIELD_LABELS: FieldLabels = {
     features_to_promote_first: "Funcionalidades a divulgar primeiro",
   },
 };
+
+export const LANGUAGE_LABELS: Record<MarketingLanguage, string> = {
+  "pt-BR": "Português (Brasil)",
+  en: "English",
+};
+
+export const STYLE_LABELS: Record<MarketingStyle, string> = {
+  technical: "Técnico",
+  benefit: "Benefício",
+  problem: "Problema",
+  direct_response: "Resposta direta",
+  educational: "Educativo",
+  minimalist: "Minimalista",
+};
+
+export const PACK_LABELS: Record<keyof MarketingPack, string> = {
+  headlines: "Títulos",
+  subheadlines: "Subtítulos",
+  short_descriptions: "Descrições curtas",
+  long_descriptions: "Descrições longas",
+  ads: "Anúncios",
+  captions: "Legendas",
+  calls_to_action: "Chamadas para ação",
+  features: "Funcionalidades",
+  slogans: "Slogans",
+};
+
+/** Igualdade pelo conteúdo: a ordem das chaves muda entre uma releitura e uma seção regenerada. */
+export function sameContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => sameContent(left[key], right[key]));
+}
 
 /** Alguma afirmação sem texto? O Rust recusaria o perfil. */
 export function hasEmptyText(profile: ProductProfile): boolean {

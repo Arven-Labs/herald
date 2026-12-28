@@ -157,6 +157,359 @@ beforeEach(() => {
   route();
 });
 
+const PACK = {
+  headlines: ["Título um", "Título dois"],
+  subheadlines: [],
+  short_descriptions: [],
+  long_descriptions: ["Linha um\nLinha dois"],
+  ads: ["<img src=x onerror=alert(1)>", "veja em exemplo.test/x"],
+  captions: [],
+  calls_to_action: [],
+  features: [],
+  slogans: [],
+};
+const NOTICE =
+  "Textos gerados por IA: confira cada afirmação antes de publicar. Eles não são guardados e somem ao fechar o app, trocar de projeto ou mudar o perfil.";
+const COPY_FAILED = "não foi possível copiar; selecione o texto e copie";
+const QUESTION = paragraph("Enviar o perfil deste projeto para https://api.exemplo/v1 (modelo gpt-x)?");
+const STORED_CHANGED =
+  "o perfil salvo mudou: nada foi enviado; confira o perfil na tela e tente de novo";
+
+describe("os textos de marketing", () => {
+  const withProfile = (handlers: Record<string, Handler> = {}) =>
+    route({
+      load_profile: () => Promise.resolve(profileOf("Loja da Ana")),
+      generate_marketing: () => Promise.resolve(PACK),
+      ...handlers,
+    });
+
+  const generateButton = () => screen.findByRole("button", { name: "Gerar textos" });
+
+  async function ask() {
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await userEvent.click(await generateButton());
+    await screen.findByText(QUESTION);
+  }
+
+  async function generate() {
+    await ask();
+    await userEvent.click(button("Enviar"));
+    await screen.findByText(NOTICE);
+  }
+
+  /** O `writeText` do navegador, trocado depois do `userEvent`, que instala o dele. */
+  function clipboard(writeText: (text: string) => Promise<void>) {
+    const spy = vi.fn(writeText);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: spy } });
+    return spy;
+  }
+
+  it("pergunta com o destino e cancelar não envia nada", async () => {
+    withProfile();
+    await ask();
+    expect(screen.getByText(paragraph("Destino real: https://api.exemplo"))).toBeInTheDocument();
+    await userEvent.click(button("Cancelar"));
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+    expect(calls("generate_marketing")).toEqual([]);
+  });
+
+  it("confirmar manda o idioma, o estilo, o provedor e o perfil mostrados e exibe os grupos", async () => {
+    withProfile();
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await generateButton();
+    await userEvent.selectOptions(screen.getByLabelText("Idioma"), "English");
+    await userEvent.selectOptions(screen.getByLabelText("Estilo"), "Resposta direta");
+    await userEvent.click(await generateButton());
+    await userEvent.click(button("Enviar"));
+    await screen.findByText(NOTICE);
+    expect(calls("generate_marketing")).toEqual([
+      [
+        "generate_marketing",
+        {
+          id: 1,
+          language: "en",
+          style: "direct_response",
+          provider: CONFIG,
+          profile: profileOf("Loja da Ana"),
+        },
+      ],
+    ]);
+    expect(screen.getByRole("heading", { name: "Títulos" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Anúncios" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Slogans" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Copiar" })).toHaveLength(5);
+  });
+
+  it("o texto da IA entra só como texto, com as quebras de linha", async () => {
+    withProfile();
+    await generate();
+    expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+    expect(panel().querySelector("img, a")).toBeNull();
+    const long = screen.getByText((_, element) => element?.textContent === "Linha um\nLinha dois" && element.tagName === "P");
+    expect(long).toHaveClass("whitespace-pre-wrap");
+  });
+
+  it("copiar manda exatamente o texto mostrado", async () => {
+    withProfile();
+    await generate();
+    const writeText = clipboard(() => Promise.resolve());
+    fireEvent.click(screen.getAllByRole("button", { name: "Copiar" })[2]);
+    await screen.findByRole("button", { name: "Copiado" });
+    expect(writeText.mock.calls).toEqual([["Linha um\nLinha dois"]]);
+    expect(screen.getAllByRole("button", { name: "Copiar" })).toHaveLength(4);
+    expect(screen.queryByText(COPY_FAILED)).not.toBeInTheDocument();
+  });
+
+  it("copiar que falha pelos dois caminhos diz como resolver", async () => {
+    withProfile();
+    await generate();
+    clipboard(() => Promise.reject(new Error("negado")));
+    // O jsdom não tem `execCommand`: a reserva falha também.
+    const first = screen.getAllByRole("button", { name: "Copiar" })[0];
+    fireEvent.click(first);
+    const warning = await screen.findByText(COPY_FAILED);
+    // Junto do item clicado, não no fim do painel.
+    expect(first.closest("li")).toContainElement(warning);
+    expect(screen.queryByRole("button", { name: "Copiado" })).not.toBeInTheDocument();
+  });
+
+  it("a recusa aparece, o perfil é relido e o envio seguinte passa", async () => {
+    withProfile({
+      load_profile: inOrder(
+        () => Promise.resolve(profileOf("Loja da Ana")),
+        () => Promise.resolve(profileOf("Loja nova")),
+      ),
+      generate_marketing: inOrder(failing(STORED_CHANGED), () => Promise.resolve(PACK)),
+    });
+    await ask();
+    await userEvent.click(button("Enviar"));
+    await screen.findByText(STORED_CHANGED);
+    await screen.findByText("Loja nova");
+    expect(screen.getByText(STORED_CHANGED)).toBeInTheDocument();
+    await userEvent.click(await generateButton());
+    await userEvent.click(button("Enviar"));
+    await screen.findByText(NOTICE);
+    expect((calls("generate_marketing")[1][1] as { profile: unknown }).profile).toEqual(profileOf("Loja nova"));
+    expect(screen.queryByText(STORED_CHANGED)).not.toBeInTheDocument();
+  });
+
+  it("a pergunta some quando o idioma ou o estilo muda", async () => {
+    withProfile();
+    await ask();
+    await userEvent.selectOptions(screen.getByLabelText("Idioma"), "English");
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+    await userEvent.click(await generateButton());
+    await screen.findByText(QUESTION);
+    await userEvent.selectOptions(screen.getByLabelText("Estilo"), "Problema");
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+  });
+
+  it("a pergunta some quando o perfil relido é outro", async () => {
+    withProfile({
+      load_profile: inOrder(
+        () => Promise.resolve(profileOf("Loja da Ana")),
+        () => Promise.resolve(profileOf("Loja nova")),
+      ),
+    });
+    await ask();
+    await openProfile();
+    await screen.findByText("Loja nova");
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+  });
+
+  it("a pergunta some quando o provedor salvo passa a ser outro", async () => {
+    withProfile({
+      get_provider: inOrder(() => Promise.resolve(VIEW), () => Promise.resolve(OTHER)),
+      save_provider: () => Promise.resolve(null),
+    });
+    await ask();
+    await userEvent.click(button("Salvar provedor"));
+    await loaded(OTHER.base_url);
+    expect(screen.queryByRole("button", { name: "Enviar" })).not.toBeInTheDocument();
+  });
+
+  it("só fica uma pergunta aberta: a dos arquivos fecha a dos textos e vice-versa", async () => {
+    withProfile();
+    await ask();
+    await userEvent.click(button("Ver o que será enviado"));
+    await screen.findByText(SENTENCE);
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+    await userEvent.click(await generateButton());
+    await screen.findByText(QUESTION);
+    expect(screen.queryByText(SENTENCE)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Enviar" })).toHaveLength(1);
+  });
+
+  it("reler o mesmo perfil ou editar e cancelar mantêm os textos", async () => {
+    // A releitura traz as chaves noutra ordem, como depois de uma seção regenerada.
+    const reordered = () =>
+      Object.fromEntries(Object.entries(profileOf("Loja da Ana")).reverse());
+    withProfile({
+      load_profile: inOrder(
+        () => Promise.resolve(profileOf("Loja da Ana")),
+        () => Promise.resolve(reordered()),
+      ),
+    });
+    await generate();
+    await openProfile();
+    await waitFor(() => expect(calls("load_profile")).toHaveLength(2));
+    expect(await screen.findByText("Título um")).toBeInTheDocument();
+    await userEvent.click(button("Editar"));
+    await userEvent.click(button("Cancelar"));
+    await waitFor(() => expect(calls("load_profile")).toHaveLength(3));
+    expect(await screen.findByText("Título um")).toBeInTheDocument();
+  });
+
+  it("os textos somem quando o perfil muda", async () => {
+    withProfile({
+      load_profile: inOrder(
+        () => Promise.resolve(profileOf("Loja da Ana")),
+        () => Promise.resolve(profileOf("Loja nova")),
+      ),
+    });
+    await generate();
+    expect(screen.getByText("Título um")).toBeInTheDocument();
+    await openProfile();
+    await screen.findByText("Loja nova");
+    expect(screen.queryByText("Título um")).not.toBeInTheDocument();
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it("com o envio em voo não dá para enviar de novo, cancelar nem pedir outra vez", async () => {
+    const reply = pending();
+    withProfile({ generate_marketing: () => reply.promise });
+    await ask();
+    await userEvent.click(button("Enviar"));
+    expect(screen.getByText("enviando...")).toBeInTheDocument();
+    expect(button("Enviar")).toBeDisabled();
+    expect(button("Cancelar")).toBeDisabled();
+    expect(button("Gerar textos")).toBeDisabled();
+    await userEvent.click(button("Enviar"));
+    expect(calls("generate_marketing")).toHaveLength(1);
+    await act(async () => reply.resolve(PACK));
+    await screen.findByText(NOTICE);
+  });
+
+  it("enquanto relê o perfil não dá para pedir nem enviar", async () => {
+    const reread = pending();
+    withProfile({
+      load_profile: inOrder(() => Promise.resolve(profileOf("Loja da Ana")), () => reread.promise),
+    });
+    await ask();
+    await openProfile();
+    await waitFor(() => expect(button("Gerar textos")).toBeDisabled());
+    expect(button("Enviar")).toBeDisabled();
+    await act(async () => reread.resolve(profileOf("Loja da Ana")));
+    await waitFor(() => expect(button("Enviar")).toBeEnabled());
+  });
+
+  it("com a prévia dos arquivos em voo não dá para pedir os textos", async () => {
+    const preview = pending();
+    withProfile({ preview_profile: () => preview.promise });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    expect(await generateButton()).toBeEnabled();
+    await userEvent.click(button("Ver o que será enviado"));
+    expect(button("Gerar textos")).toBeDisabled();
+  });
+
+  it("uma releitura que falhou fecha a pergunta, trava o pedido e não a traz de volta", async () => {
+    withProfile({
+      load_profile: inOrder(
+        () => Promise.resolve(profileOf("Loja da Ana")),
+        failing("registro indisponível"),
+        () => Promise.resolve(profileOf("Loja da Ana")),
+      ),
+    });
+    await ask();
+    await openProfile();
+    await screen.findByText("registro indisponível");
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+    expect(button("Gerar textos")).toBeDisabled();
+    await openProfile();
+    await waitFor(() => expect(button("Gerar textos")).toBeEnabled());
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+  });
+
+  it("salvar o mesmo provedor de novo tira a pergunta", async () => {
+    withProfile({ save_provider: () => Promise.resolve(null) });
+    await ask();
+    await userEvent.click(button("Salvar provedor"));
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(2));
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+  });
+
+  it("os textos não voltam quando o perfil volta a ser o de antes", async () => {
+    withProfile({
+      load_profile: inOrder(
+        () => Promise.resolve(profileOf("Loja da Ana")),
+        () => Promise.resolve(profileOf("Loja nova")),
+        () => Promise.resolve(profileOf("Loja da Ana")),
+      ),
+    });
+    await generate();
+    await openProfile();
+    await screen.findByText("Loja nova");
+    await openProfile();
+    await screen.findByText("Loja da Ana");
+    expect(screen.queryByText("Título um")).not.toBeInTheDocument();
+  });
+
+  it("se o navegador recusa a escrita, a reserva copia o mesmo texto", async () => {
+    withProfile();
+    await generate();
+    clipboard(() => Promise.reject(new Error("negado")));
+    const copied: string[] = [];
+    const exec = vi.fn(() => {
+      const area = document.activeElement as HTMLTextAreaElement;
+      copied.push(area.value.slice(area.selectionStart, area.selectionEnd));
+      return true;
+    });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: exec });
+    try {
+      const copy = screen.getAllByRole("button", { name: "Copiar" })[0];
+      copy.focus();
+      fireEvent.click(copy);
+      await screen.findByRole("button", { name: "Copiado" });
+      expect(exec).toHaveBeenCalledWith("copy");
+      expect(copied).toEqual(["Título um"]);
+      expect(document.querySelector("body > textarea")).toBeNull();
+      expect(document.activeElement).toBe(copy);
+    } finally {
+      Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
+  it("o provedor salvo trocado por fora tira a pergunta", async () => {
+    withProfile({ get_provider: inOrder(() => Promise.resolve(VIEW), () => Promise.resolve(OTHER)) });
+    await ask();
+    await openProfile();
+    await loaded(OTHER.base_url);
+    // Pelo botão: a frase da pergunta mudaria junto com o endereço.
+    expect(screen.queryByRole("button", { name: "Enviar" })).not.toBeInTheDocument();
+  });
+
+  it("sem perfil não há botão", async () => {
+    withProfile({ load_profile: () => Promise.resolve(null) });
+    render(<App />);
+    await openProfile();
+    await screen.findByText("Este projeto ainda não tem perfil.");
+    expect(screen.queryByRole("button", { name: "Gerar textos" })).not.toBeInTheDocument();
+  });
+
+  it("sem provedor o botão fica travado", async () => {
+    withProfile({ get_provider: () => Promise.resolve(null) });
+    render(<App />);
+    await openProfile();
+    expect(await generateButton()).toBeDisabled();
+  });
+});
+
 describe("o provedor", () => {
   it("abrir o app não lê o provedor nem o perfil", async () => {
     render(<App />);

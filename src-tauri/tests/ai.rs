@@ -14,13 +14,14 @@ use herald_analysis::{
     profile_from_value, ProductProfile, ProviderConfig, ProviderKind, MAX_PROFILE_BYTES,
 };
 use herald_app_lib::ai::{
-    clear_api_key_with as clear_api_key_confirmed, load_profile_with,
+    clear_api_key_with as clear_api_key_confirmed, load_profile_with, prepare_marketing_with,
     prepare_send_with as prepare_send_confirmed, preview_registered_with, provider_view_with,
     resolve_key_with, save_generated_with, save_profile_input_after, save_profile_input_with,
     save_provider_with, set_api_key_with as set_api_key_confirmed, AiState, ApiKeyReply, Confirmed,
-    KeyStorage, PreparedSend, KEY_REJECTED, MAX_API_KEY_BYTES, NOTICE_KEY_SESSION,
-    PREVIEW_REQUIRED, PREVIEW_STALE, PROFILE_CHANGED, PROVIDER_CHANGED, PROVIDER_CHANGED_CLEAR,
-    PROVIDER_REQUIRED_KEY_CLEAR, PROVIDER_REQUIRED_KEY_SET, PROVIDER_SETTING,
+    KeyStorage, PreparedSend, KEY_REJECTED, MARKETING_PROFILE_CHANGED, MAX_API_KEY_BYTES,
+    NOTICE_KEY_SESSION, PREVIEW_REQUIRED, PREVIEW_STALE, PROFILE_CHANGED, PROVIDER_CHANGED,
+    PROVIDER_CHANGED_CLEAR, PROVIDER_REQUIRED, PROVIDER_REQUIRED_KEY_CLEAR,
+    PROVIDER_REQUIRED_KEY_SET, PROVIDER_SETTING,
 };
 use herald_app_lib::projects::DataDir;
 use herald_app_lib::{ImportGuard, LimitsInput, BUSY, PROJECT_NOT_FOUND, ROOT_CHANGED};
@@ -318,6 +319,114 @@ fn the_view_shows_the_host_the_client_will_contact() {
         })
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn the_marketing_send_takes_the_saved_profile_and_the_key_of_the_shown_origin() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    let state = AiState::new();
+    let saved = provider("http://127.0.0.1:9/v1");
+    save_provider_with(&dir, &saved).expect("provedor");
+    save_generated_with(&dir, id, &named("guardado")).expect("perfil");
+    let mock = mock_store();
+    let prepare = || {
+        prepare_marketing_with(&dir, &state, id, &saved, value(&named("guardado")), || {
+            Ok(keyring_of(&mock))
+        })
+    };
+
+    let without = prepare().expect("sem chave");
+    assert_eq!(without.api_key, None);
+    assert_eq!(without.profile, named("guardado"));
+    assert_eq!(without.provider, saved);
+
+    // Uma chave guardada para outra origem não vai.
+    let other = provider("http://127.0.0.1:10/v1");
+    save_provider_with(&dir, &other).expect("outro");
+    set_api_key_confirmed(&dir, &state, "chave-da-outra", &other, || {
+        Ok(keyring_of(&mock))
+    })
+    .expect("guardar");
+    save_provider_with(&dir, &saved).expect("volta");
+    assert_eq!(prepare().expect("outra origem").api_key, None);
+
+    set_api_key_confirmed(&dir, &state, "chave-certa", &saved, || {
+        Ok(keyring_of(&mock))
+    })
+    .expect("guardar");
+    let with = prepare().expect("com chave");
+    assert_eq!(with.api_key.as_deref(), Some("chave-certa"));
+    let printed = format!("{with:?}");
+    assert!(!printed.contains("chave-certa"));
+    assert!(
+        !printed.contains("guardado"),
+        "o perfil não se imprime: {printed}"
+    );
+}
+
+#[test]
+fn the_marketing_send_is_refused_when_what_is_saved_is_not_what_was_shown() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    let state = AiState::new();
+    let saved = provider("http://127.0.0.1:9/v1");
+    let send = |id: i64, shown_provider: &ProviderConfig, shown: serde_json::Value| {
+        prepare_marketing_with(&dir, &state, id, shown_provider, shown, || {
+            Err(KeyringError::Unavailable)
+        })
+        .map(|_| ())
+    };
+    save_provider_with(&dir, &saved).expect("provedor");
+    assert_eq!(
+        send(id, &saved, value(&named("visto"))),
+        Err(MARKETING_PROFILE_CHANGED.to_string()),
+        "sem perfil"
+    );
+    save_generated_with(&dir, id, &named("visto")).expect("perfil");
+    assert_eq!(send(id, &saved, value(&named("visto"))), Ok(()), "premissa");
+
+    assert_eq!(
+        send(id, &saved, value(&named("outro"))),
+        Err(MARKETING_PROFILE_CHANGED.to_string())
+    );
+    assert_eq!(
+        send(id, &saved, serde_json::json!({})),
+        Err("o perfil do produto não está no formato esperado".to_string())
+    );
+    assert_eq!(
+        send(
+            id,
+            &provider("http://127.0.0.1:10/v1"),
+            value(&named("visto"))
+        ),
+        Err(PROVIDER_CHANGED.to_string())
+    );
+    assert_eq!(
+        send(id + 1, &saved, value(&named("visto"))),
+        Err(PROJECT_NOT_FOUND.to_string())
+    );
+    assert_eq!(
+        MARKETING_PROFILE_CHANGED,
+        "o perfil salvo mudou: nada foi enviado; confira o perfil na tela e tente de novo"
+    );
+}
+
+#[test]
+fn the_marketing_send_without_a_saved_provider_is_refused() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    save_generated_with(&dir, id, &named("visto")).expect("perfil");
+    let refused = prepare_marketing_with(
+        &dir,
+        &AiState::new(),
+        id,
+        &provider("http://127.0.0.1:9/v1"),
+        value(&named("visto")),
+        || Err(KeyringError::Unavailable),
+    )
+    .map(|_| ());
+    assert_eq!(refused, Err(PROVIDER_REQUIRED.to_string()));
 }
 
 fn mock_store() -> Arc<keyring_core::mock::Store> {

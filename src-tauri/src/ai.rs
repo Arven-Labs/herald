@@ -64,6 +64,87 @@ pub const PROVIDER_CHANGED: &str =
 /// Texto fixo quando o perfil salvo não é o que a edição leu.
 pub const PROFILE_CHANGED: &str = "o perfil salvo mudou: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual";
 
+/// Texto fixo quando o perfil salvo não é o que a tela mostrou ao pedir os textos.
+pub const MARKETING_PROFILE_CHANGED: &str =
+    "o perfil salvo mudou: nada foi enviado; confira o perfil na tela e tente de novo";
+
+/// O que vai à chamada dos textos: provedor, o perfil lido do registro e a chave (se houver).
+pub struct PreparedMarketing {
+    pub provider: ProviderConfig,
+    pub profile: ProductProfile,
+    pub api_key: Option<String>,
+}
+
+impl fmt::Debug for PreparedMarketing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PreparedMarketing")
+            .field("provider", &self.provider)
+            // O perfil leva texto do repositório e ainda não passou pela varredura de segredo.
+            .field("profile", &"<redigido>")
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redigido>"))
+            .finish()
+    }
+}
+
+/// Lê o perfil guardado, recusa se não é o que a tela mostrou, confere o provedor e resolve a
+/// chave. Não varre a pasta nem grava.
+///
+/// # Errors
+/// Projeto inexistente, perfil ausente ou diferente, provedor ausente ou diferente, ou registro
+/// indisponível.
+pub fn prepare_marketing_with<F>(
+    dir: &DataDir,
+    state: &AiState,
+    id: i64,
+    shown_provider: &ProviderConfig,
+    shown_profile: Value,
+    open: F,
+) -> Result<PreparedMarketing, String>
+where
+    F: FnOnce() -> Result<Keyring, keyring::Error>,
+{
+    let store = open_store(dir)?;
+    store.get(ProjectId::new(id)).map_err(store_error_text)?;
+    let shown = profile_from_value(shown_profile).map_err(|error| error.to_string())?;
+    // A comparação é sobre a mesma leitura que o envio usa.
+    let saved = store
+        .profile(ProjectId::new(id))
+        .map_err(store_error_text)?
+        .map(|bytes| profile_from_bytes(&bytes).map_err(|error| error.to_string()))
+        .transpose()?;
+    let Some(profile) = saved.filter(|saved| *saved == shown) else {
+        return Err(MARKETING_PROFILE_CHANGED.to_string());
+    };
+    let (provider, api_key) = shown_destination(&store, shown_provider, state, open)?;
+    Ok(PreparedMarketing {
+        provider,
+        profile,
+        api_key,
+    })
+}
+
+/// O provedor salvo, só se for o que a tela mostrou, e a chave da conta dele (provedor + origem).
+fn shown_destination<F>(
+    store: &Store,
+    shown: &ProviderConfig,
+    state: &AiState,
+    open: F,
+) -> Result<(ProviderConfig, Option<String>), String>
+where
+    F: FnOnce() -> Result<Keyring, keyring::Error>,
+{
+    let Some(provider) = provider_from_store(store)? else {
+        return Err(PROVIDER_REQUIRED.to_string());
+    };
+    // A comparação é sobre a mesma leitura que o envio usa.
+    if provider != *shown {
+        return Err(PROVIDER_CHANGED.to_string());
+    }
+    let account = provider.key_account().map_err(|error| error.to_string())?;
+    let api_key = resolve_key_with(&account, state, open);
+    Ok((provider, api_key))
+}
+
 /// O que o usuário viu e confirmou antes do envio.
 #[derive(Debug, Clone, Copy)]
 pub struct Confirmed<'a> {
@@ -448,15 +529,7 @@ where
         }
         _ => {}
     }
-    let Some(provider) = provider_from_store(&store)? else {
-        return Err(PROVIDER_REQUIRED.to_string());
-    };
-    // A comparação é sobre a mesma leitura que o envio usa.
-    if provider != *confirmed_by_user.provider {
-        return Err(PROVIDER_CHANGED.to_string());
-    }
-    let account = provider.key_account().map_err(|error| error.to_string())?;
-    let api_key = resolve_key_with(&account, state, open);
+    let (provider, api_key) = shown_destination(&store, confirmed_by_user.provider, state, open)?;
     Ok(PreparedSend {
         provider,
         collected,

@@ -41,7 +41,7 @@ A ADR 0006 define a fatia 4 ("provedor de LLM, keyring e perfil do produto edit�
 - **Não grava nada e não marca `first_send`.** A tela mostra "Antes" e "Proposta"; aceitar grava pelo `save_profile`, com o perfil que estava na tela quando o envio saiu como `expected`. Cancelar descarta e relê.
 - **O token da prévia é exigido sempre** (`token: String`), mais estrito que o `generate_profile`, que o dispensa depois do 1º envio. A tela mostra a mesma prévia (arquivos e destino) e a linha que diz a seção. A prévia, a proposta e a recusa de um pedido de seção recebem o foco, para a tela rolar até elas (os botões ficam ao lado de cada seção e o resultado aparece no topo).
 - Vai ao provedor só o conteúdo permitido, o mesmo da geração completa; **o texto do perfil não é enviado** (decisão do dono). O prompt de sistema é o da geração com o exemplo trocado pelo objeto da seção, mantidas as cláusulas de dado não confiável e de `basis`.
-- **Limite conhecido:** o da webview comprometida (abaixo) vale também para este comando, e por ele o envio não deixa rastro no perfil. A defesa nativa tem de cobrir `generate_profile` e `regenerate_section`.
+- **Limite conhecido:** o da webview comprometida (abaixo) vale também para este comando, e por ele o envio não deixa rastro no perfil. A defesa nativa tem de cobrir `generate_profile`, `regenerate_section` e `generate_marketing` (ADR 0013).
 
 ## Consequências
 - A fatia 4c entrega o backend do perfil, mas nenhuma tela o chamava (a tela veio na 4d-1 e na 4d-2); o `refresh` do app e o `npm test` permanecem como estavam. A API dos comandos é a que a 4d vai consumir; o JSON do perfil é o mesmo tipo em `load_profile`/`generate_profile`/`save_profile`.

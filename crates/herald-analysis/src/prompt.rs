@@ -86,6 +86,10 @@ pub enum Error {
     Random,
     /// O JSON do pedido não pôde ser montado (não ocorre com texto UTF-8 válido).
     Encode,
+    /// O perfil não tem afirmação confirmada sobre o produto: não há o que anunciar.
+    NoConfirmedClaims,
+    /// Um texto do perfil que sairia casa com a varredura de segredo.
+    SecretInProfile,
 }
 
 impl fmt::Display for Error {
@@ -102,6 +106,8 @@ impl fmt::Display for Error {
             }
             Self::Random => "não foi possível gerar o delimitador aleatório; nada foi enviado",
             Self::Encode => "não foi possível montar o pedido de envio",
+            Self::NoConfirmedClaims => "O perfil não tem afirmação confirmada sobre o produto. Em Editar, marque como confirmado o que for verdade e tente de novo.",
+            Self::SecretInProfile => "O perfil parece conter um segredo (chave ou token). Em Editar, remova-o e tente de novo.",
         };
         f.write_str(text)
     }
@@ -118,6 +124,8 @@ pub enum GenerateError {
     InvalidReply,
     /// A resposta de uma regeneração veio fora do formato da seção.
     InvalidSection,
+    /// A resposta dos textos de marketing veio fora do formato ou dos limites.
+    InvalidMarketing,
 }
 
 impl fmt::Display for GenerateError {
@@ -131,6 +139,9 @@ impl fmt::Display for GenerateError {
             ),
             Self::InvalidSection => f.write_str(
                 "o provedor devolveu uma seção fora do formato esperado; nada foi gravado",
+            ),
+            Self::InvalidMarketing => f.write_str(
+                "o provedor devolveu textos fora do formato esperado; tente de novo ou use outro modelo",
             ),
         }
     }
@@ -229,7 +240,7 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn os_random() -> Result<[u8; DELIMITER_BYTES], Error> {
+pub(crate) fn os_random() -> Result<[u8; DELIMITER_BYTES], Error> {
     use std::io::Read;
     let mut bytes = [0_u8; DELIMITER_BYTES];
     std::fs::File::open("/dev/urandom")
@@ -269,7 +280,7 @@ fn request_with_prompt<F>(
     collected: &Collected,
     provider: &ProviderConfig,
     system: String,
-    mut random: F,
+    random: F,
 ) -> Result<ChatRequest, Error>
 where
     F: FnMut() -> Result<[u8; DELIMITER_BYTES], Error>,
@@ -286,7 +297,19 @@ where
             .collect(),
     };
     let payload = serde_json::to_string(&payload).map_err(|_| Error::Encode)?;
+    fenced_request(&provider.model, system, &payload, random)
+}
 
+/// Um pedido com o `payload` entre duas linhas de um delimitador aleatório que não aparece nele.
+pub(crate) fn fenced_request<F>(
+    model: &str,
+    system: String,
+    payload: &str,
+    mut random: F,
+) -> Result<ChatRequest, Error>
+where
+    F: FnMut() -> Result<[u8; DELIMITER_BYTES], Error>,
+{
     for _ in 0..DELIMITER_ATTEMPTS {
         let bytes = random()?;
         let delimiter = format!("{DELIMITER_PREFIX}{}", hex_encode(&bytes));
@@ -295,7 +318,7 @@ where
         }
         let user = format!("{delimiter}\n{payload}\n{delimiter}");
         return Ok(ChatRequest {
-            model: provider.model.clone(),
+            model: model.to_string(),
             messages: vec![
                 Message {
                     role: Role::System,
@@ -358,7 +381,7 @@ pub async fn complete_section(
 }
 
 /// Faz a chamada ao provedor e devolve o texto da resposta.
-async fn send(
+pub(crate) async fn send(
     config: &ProviderConfig,
     request: &ChatRequest,
     api_key: Option<&str>,

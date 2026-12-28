@@ -5,11 +5,17 @@
 //! aleatório (ADR 0005, T1), a validação da resposta da IA e a configuração validada do provedor.
 //! Não conhece Tauri, SQLite nem keyring: a casca compõe esta crate com `herald-store` e o
 //! chaveiro. O conteúdo do repositório e a resposta do provedor são entrada não confiável.
+//! `marketing` pede textos a partir do perfil já revisado (ADR 0013).
 
+pub mod marketing;
 pub mod profile;
 pub mod prompt;
 pub mod provider;
 
+pub use marketing::{
+    build_marketing_request_with, complete_marketing, parse_marketing, Language, MarketingPack,
+    Style,
+};
 pub use profile::{
     parse_reply, parse_section, profile_from_bytes, profile_from_value, profile_to_bytes,
     validate_profile, Basis, ProductProfile, ProfileError, Section, Statement, MAX_PROFILE_BYTES,

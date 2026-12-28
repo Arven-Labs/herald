@@ -2,6 +2,21 @@
 
 Mais recente no topo.
 
+### 2026-12-28 — Sessão 26, fatia 6a: textos de marketing a partir do perfil
+
+- **Sessão individual, plano aprovado pelo dono** (#412). Não conta para o produto da vez (anchor).
+- **Entrega:** no perfil de um projeto, "Gerar textos" em pt-BR ou inglês e seis estilos, com confirmação do destino, nove grupos e "Copiar". Nada é guardado. ADR 0013, P-18.
+- **Decidido pelo dono:** só o confirmado é fato; um pacote fixo; confirmar sempre; gerar e ver sem guardar; o nome vai sempre; os textos das telas. **Depois das revisões:** recusar o pacote inteiro que traga caractere invisível.
+- **Desvios do plano:** há dois rótulos invisíveis ("Idioma" e "Estilo", para leitor de tela) fora da tabela de textos aprovada; o aviso de cópia falha aparece junto do item.
+- **Medido antes do código** (#411, fechado, run 52219160058): na janela do CI, `writeText` e `execCommand` colaram o texto, cada um no próprio clique.
+- **CI:** rodada vermelha em `20d7336` (`Rust`: 10 de 11 caíram; `Desktop`: 5) e em `a09e291` (tela: 13 de 14, mais 2 de `config.rs`). Um sexto teste caiu em `20d7336` por esquecimento meu (lista de permissões), sem valer como vermelha. 17 testes Rust e 22 de tela novos. **Os acrescentados depois das revisões (8 de tela, 1 Rust e várias asserções) não tiveram rodada vermelha;** as mutações provam parte deles.
+- **Revisões:** `security-auditor` e `arquiteto` no plano; os dois e o `adversarial-reviewer` no diff (o `arquiteto` fez a revisão de arquitetura); auditor e revisor nos dois deltas. Sem achado crítico, alto ou médio de segurança. Depois do último delta entraram um teste que não provava o que dizia, um comentário e uma frase da ADR (`aa27a10`), sem releitura.
+- **Mutações:** base `aa27a10`, #413 a #439, fechadas. 26 válidas, todas caíram nos testes previstos (m02 a m04 também no de `complete_marketing`; m11 também no envio dos arquivos; a `m01b` também nas recusas). A `m01` não contou (selo inexistente, não compilou).
+- **Sem mutação:** `sameContent` do texto mostrado e as travas `saving` e `busy` (previstas como sobreviventes); `position: fixed` e `preventScroll` (o jsdom não rola).
+- **Não verificado:** provedor real; a cópia fora do CI; a reserva `execCommand` na janela real; `first_send` com a marca desligada.
+- **Falta o dono:** abrir um projeto, gerar o perfil, "Gerar textos" com o seu provedor e copiar um título.
+- **Próximo:** não li o que vem depois; o P-18 (4) lista o que ficou fora da 6a.
+
 ### 2026-12-28 — Sessão 25, fatia 5c-2: janela nova, permissões, tela e página inteira
 
 - **Sessão individual, plano aprovado pelo dono** (#390). Não conta para o produto da vez (anchor).

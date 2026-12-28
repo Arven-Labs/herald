@@ -239,6 +239,85 @@ fn regenerating_leaves_the_saved_profile_byte_for_byte() {
     );
 }
 
+fn confirmed_profile() -> Value {
+    let one = json!({"text": "Herald", "basis": "confirmed"});
+    json!({
+        "identity": {
+            "product_name": one, "short_description": one,
+            "detailed_description": one, "product_category": one
+        },
+        "problem_and_solution": {
+            "main_problem": one, "proposed_solution": one, "main_use_cases": []
+        },
+        "features": {
+            "main_features": [], "secondary_features": [], "most_marketable_features": []
+        },
+        "audience": {"target_audience": one, "customer_profiles": [], "user_pain_points": []},
+        "positioning": {
+            "differentiators": [], "evidenced_advantages": [],
+            "suggested_positioning": one, "marketing_angles": []
+        },
+        "marketing_recommendations": {
+            "advertising_approaches": [], "content_themes": [], "features_to_promote_first": []
+        }
+    })
+}
+
+/// Os argumentos com os nomes que a tela manda; a gravação é conferida byte a byte.
+#[test]
+fn generating_marketing_returns_the_pack_and_writes_nothing() {
+    let pack = json!({
+        "headlines": ["um"], "subheadlines": [], "short_descriptions": [],
+        "long_descriptions": [], "ads": [], "captions": [], "calls_to_action": [],
+        "features": [], "slogans": []
+    });
+    for (reply, expected_error) in [
+        (pack.clone(), None),
+        (
+            json!({"headlines": []}),
+            Some("o provedor devolveu textos fora do formato esperado; tente de novo ou use outro modelo"),
+        ),
+    ] {
+        let base = Base::new();
+        let id = base.register();
+        let project = ProjectId::new(id);
+        // Indentado de propósito: regravar o perfil mudaria os bytes. A marca de 1º envio nasce
+        // ligada em todo perfil que o app grava; este teste não monta uma linha com ela desligada.
+        let stored = serde_json::to_vec_pretty(&confirmed_profile()).expect("bytes");
+        base.store()
+            .save_sent_profile(project, &stored)
+            .expect("gravar");
+        let (url, server) = serve_once(&reply);
+        let config = json!({"provider": "ollama", "base_url": url, "model": "m"});
+        let (_app, webview) = window(&base);
+        ask(&webview, "save_provider", json!({"config": config})).expect("salvar provedor");
+
+        let got = ask(
+            &webview,
+            "generate_marketing",
+            json!({
+                "id": id,
+                "language": "pt-BR",
+                "style": "direct_response",
+                "provider": config,
+                "profile": confirmed_profile(),
+            }),
+        );
+        match expected_error {
+            None => assert_eq!(got, Ok(pack.clone())),
+            Some(text) => assert_eq!(got, Err(json!(text))),
+        }
+        assert!(
+            server.join().expect("servidor"),
+            "o provedor não foi chamado"
+        );
+        assert_eq!(
+            base.store().profile(project).expect("ler").as_deref(),
+            Some(stored.as_slice())
+        );
+    }
+}
+
 #[test]
 fn the_conflict_text_serves_the_edit_and_the_proposal() {
     assert_eq!(

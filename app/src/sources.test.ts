@@ -35,6 +35,9 @@ const FORBIDDEN: [string, RegExp][] = [
   ["window.open", /window\s*\.\s*open\s*\(/],
   ["URL remota", /https?:\/\//],
   ["__TAURI__", /__TAURI__/],
+  // A tela só escreve na área de transferência.
+  ["leitura da área de transferência", /clipboard\s*\??\.\s*read/],
+  ["execCommand que não é copiar", /execCommand\s*(\?\.)?\s*\((?!\s*["'`]copy["'`]\s*\))/],
 ];
 
 export function forbiddenApis(source: string): string[] {
@@ -73,7 +76,13 @@ describe("o código do front não usa API de HTML cru, de rede nem o objeto glob
       ["URL sem esquema", "<img src=//evil.example/x>"],
       ["URL sem esquema", 'const u = "//EVIL.example"'],
       ["javascript:", "href='JavaScript:alert(1)'"],
+      ["leitura da área de transferência", "await navigator.clipboard.readText()"],
+      ["leitura da área de transferência", "navigator.clipboard?.read()"],
+      ["execCommand que não é copiar", "document.execCommand('paste')"],
+      ["execCommand que não é copiar", "document.execCommand(name)"],
+      ["execCommand que não é copiar", "document.execCommand?.('paste')"],
     ];
+    expect(forbiddenApis('document.execCommand("copy")')).toEqual([]);
     const missed = samples.filter(([name, sample]) => !forbiddenApis(sample).includes(name));
     expect(missed).toEqual([]);
     expect(forbiddenApis("pre.textContent = reply.text; invoke('import_folder', { limits })")).toEqual([]);

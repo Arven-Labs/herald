@@ -20,7 +20,8 @@ use std::sync::Arc;
 
 use herald_ai::keyring::Keyring;
 use herald_analysis::{
-    complete_profile, complete_section, Preview, ProductProfile, ProviderConfig, Section,
+    complete_marketing, complete_profile, complete_section, Language, MarketingPack, Preview,
+    ProductProfile, ProviderConfig, Section, Style,
 };
 use herald_core::escape::escape;
 use herald_core::limits::{Limits, LimitsError, LimitsSpec};
@@ -613,6 +614,36 @@ async fn save_profile(
     .map_err(|_| "a gravação do perfil falhou".to_string())?
 }
 
+/// Pede os textos de marketing a partir do perfil guardado. Não varre a pasta nem grava.
+// Os argumentos são os do IPC, um nome por palavra: o Tauri converte `a_b` em `aB`.
+#[tauri::command]
+async fn generate_marketing(
+    dir: tauri::State<'_, Arc<DataDir>>,
+    state: tauri::State<'_, Arc<AiState>>,
+    id: i64,
+    language: Language,
+    style: Style,
+    provider: ProviderConfig,
+    profile: serde_json::Value,
+) -> Result<MarketingPack, String> {
+    let dir = Arc::clone(dir.inner());
+    let state = Arc::clone(state.inner());
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
+        ai::prepare_marketing_with(&dir, &state, id, &provider, profile, Keyring::system)
+    })
+    .await
+    .map_err(|_| "a preparação do envio falhou".to_string())??;
+    complete_marketing(
+        &prepared.provider,
+        &prepared.profile,
+        prepared.api_key.as_deref(),
+        language,
+        style,
+    )
+    .await
+    .map_err(|error| error.to_string())
+}
+
 /// Liga ao `builder` o plugin de diálogo (só o lado Rust o usa: nenhuma capability o expõe à webview),
 /// a trava e os comandos. Separada de `run` para o teste de ACL montar o mesmo app com o runtime de
 /// teste do Tauri. **O estado `Arc<DataDir>` não entra aqui:** quem monta o app o gerencia entre
@@ -635,7 +666,8 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             generate_profile,
             regenerate_section,
             load_profile,
-            save_profile
+            save_profile,
+            generate_marketing
         ])
 }
 

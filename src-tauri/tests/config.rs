@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use herald_analysis::profile::{
     Audience, Features, Identity, MarketingRecommendations, Positioning, ProblemAndSolution,
 };
-use herald_analysis::{Basis, ProductProfile, Statement};
+use herald_analysis::{Basis, Language, MarketingPack, ProductProfile, Statement, Style};
 use herald_app_lib::LimitsInput;
 use serde_json::Value;
 
@@ -122,7 +122,8 @@ fn the_only_capability_grants_just_the_app_commands_to_the_main_window() {
             "allow-generate-profile",
             "allow-regenerate-section",
             "allow-load-profile",
-            "allow-save-profile"
+            "allow-save-profile",
+            "allow-generate-marketing"
         ])
     );
     assert_eq!(cap["windows"], serde_json::json!(["main"]));
@@ -145,7 +146,7 @@ fn the_app_manifest_lists_exactly_the_commands_the_capability_allows() {
     let squeezed: String = build.split_whitespace().collect();
     assert!(
         squeezed.contains(
-            r#".commands(&["import_folder","list_projects","open_project","remove_project","get_provider","save_provider","set_api_key","clear_api_key","preview_profile","generate_profile","regenerate_section","load_profile","save_profile",])"#
+            r#".commands(&["import_folder","list_projects","open_project","remove_project","get_provider","save_provider","set_api_key","clear_api_key","preview_profile","generate_profile","regenerate_section","load_profile","save_profile","generate_marketing",])"#
         ),
         "sem o AppManifest o Tauri não confere o ACL dos comandos do app:\n{build}"
     );
@@ -204,7 +205,8 @@ fn only_the_expected_commands_are_registered_with_the_webview() {
             "generate_profile",
             "regenerate_section",
             "load_profile",
-            "save_profile"
+            "save_profile",
+            "generate_marketing"
         ]
     );
     assert_eq!(
@@ -436,6 +438,71 @@ fn the_screen_labels_exactly_the_profile_fields_and_bases_the_command_returns() 
         .collect();
     assert_eq!(rust_bases().len(), 3);
     assert_eq!(bases, rust_bases());
+}
+
+/// As chaves de um objeto plano de `profile.ts`.
+fn front_keys(name: &str) -> BTreeSet<String> {
+    front_object(name)
+        .iter()
+        .filter_map(|line| key_at(line, 2))
+        .map(|key| key.trim_matches('"').to_string())
+        .collect()
+}
+
+fn wire<T: serde::Serialize>(value: T) -> String {
+    let value = serde_json::to_value(value).expect("serializa");
+    value.as_str().expect("texto").to_string()
+}
+
+#[test]
+fn the_screen_offers_exactly_the_languages_styles_and_groups_the_command_knows() {
+    // Os `match` obrigam a tratar uma variante nova.
+    fn next_language(language: Language) -> Option<Language> {
+        match language {
+            Language::PtBr => Some(Language::En),
+            Language::En => None,
+        }
+    }
+    fn next_style(style: Style) -> Option<Style> {
+        match style {
+            Style::Technical => Some(Style::Benefit),
+            Style::Benefit => Some(Style::Problem),
+            Style::Problem => Some(Style::DirectResponse),
+            Style::DirectResponse => Some(Style::Educational),
+            Style::Educational => Some(Style::Minimalist),
+            Style::Minimalist => None,
+        }
+    }
+    let languages: BTreeSet<String> =
+        std::iter::successors(Some(Language::PtBr), |l| next_language(*l))
+            .map(wire)
+            .collect();
+    let styles: BTreeSet<String> =
+        std::iter::successors(Some(Style::Technical), |s| next_style(*s))
+            .map(wire)
+            .collect();
+    let empty = MarketingPack {
+        headlines: Vec::new(),
+        subheadlines: Vec::new(),
+        short_descriptions: Vec::new(),
+        long_descriptions: Vec::new(),
+        ads: Vec::new(),
+        captions: Vec::new(),
+        calls_to_action: Vec::new(),
+        features: Vec::new(),
+        slogans: Vec::new(),
+    };
+    let groups: BTreeSet<String> = serde_json::to_value(&empty)
+        .expect("serializa")
+        .as_object()
+        .expect("objeto")
+        .keys()
+        .cloned()
+        .collect();
+    assert_eq!((languages.len(), styles.len(), groups.len()), (2, 6, 9));
+    assert_eq!(front_keys("LANGUAGE_LABELS"), languages);
+    assert_eq!(front_keys("STYLE_LABELS"), styles);
+    assert_eq!(front_keys("PACK_LABELS"), groups);
 }
 
 #[test]
