@@ -35,6 +35,8 @@ const FORBIDDEN: [string, RegExp][] = [
   ["window.open", /window\s*\.\s*open\s*\(/],
   ["URL remota", /https?:\/\//],
   ["__TAURI__", /__TAURI__/],
+  // A tela só escreve na área de transferência.
+  ["leitura da área de transferência", /clipboard\s*\??\.\s*read/],
 ];
 
 export function forbiddenApis(source: string): string[] {
@@ -73,6 +75,8 @@ describe("o código do front não usa API de HTML cru, de rede nem o objeto glob
       ["URL sem esquema", "<img src=//evil.example/x>"],
       ["URL sem esquema", 'const u = "//EVIL.example"'],
       ["javascript:", "href='JavaScript:alert(1)'"],
+      ["leitura da área de transferência", "await navigator.clipboard.readText()"],
+      ["leitura da área de transferência", "navigator.clipboard?.read()"],
     ];
     const missed = samples.filter(([name, sample]) => !forbiddenApis(sample).includes(name));
     expect(missed).toEqual([]);
