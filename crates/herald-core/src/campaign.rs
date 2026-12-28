@@ -16,7 +16,7 @@ const COPY_FILES: [&[u8]; 9] = [
     b"captions.md",
     b"calls-to-action.md",
     b"features.md",
-    b"slogans.md",
+    b"slogan.md",
 ];
 
 /// O caminho relativo é um texto exportado pelo herald? Ignora a caixa: num disco que não a
