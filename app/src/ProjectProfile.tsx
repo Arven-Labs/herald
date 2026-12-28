@@ -257,7 +257,7 @@ export function ProjectProfile(props: Props) {
 
   const question =
     asked !== null &&
-    asked.version === version &&
+    asked.version >= 0 &&
     saved != null &&
     sameConfig(asked.provider, saved) &&
     profile != null &&
