@@ -16,7 +16,8 @@ use crate::marketing::{item_ok, Language, MarketingPack, Style};
 
 /// Teto do nome do produto no `campaign-info.json`, em bytes.
 const MAX_NAME_BYTES: usize = 200;
-/// Último `campaign-NNN` tentado.
+/// Último `campaign-NNN` tentado. Três dígitos: o scan do `herald-core` (`campaign.rs`) só
+/// reconhece o export assim.
 const MAX_CAMPAIGNS: u16 = 999;
 
 /// O que acompanha os textos no `campaign-info.json`.
@@ -138,6 +139,7 @@ fn fill(
         features,
         slogans,
     } = pack;
+    // Nome novo aqui entra também em `herald-core/src/campaign.rs`, senão o texto volta à análise.
     let groups: [(&str, &Vec<String>); 9] = [
         ("headlines.md", headlines),
         ("subheadlines.md", subheadlines),
