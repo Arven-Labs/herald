@@ -1,7 +1,8 @@
 //! Reconhece, só pelo caminho, os textos que o export grava (ADR 0014):
-//! `marketing/campaign-NNN/copies/<grupo>.md`, em qualquer profundidade. Eles vieram da IA e não
-//! podem voltar à análise como se fossem do repositório. Não lê o arquivo: um export interrompido,
-//! sem `campaign-info.json`, também é reconhecido.
+//! `marketing/campaign-NNN/copies/<grupo>.md`, em qualquer profundidade. O texto exportado veio da
+//! IA e não pode voltar à análise como se fosse do repositório; um arquivo escrito à mão nesse
+//! caminho também fica de fora. Não lê o arquivo: um export interrompido, sem `campaign-info.json`,
+//! também é reconhecido.
 
 /// Os nomes que o export grava. **Só se acrescenta, nunca se remove nem se renomeia:** os exports
 /// antigos continuam nos repositórios. Quem grava é o `herald-analysis` (`export.rs`), e o teste

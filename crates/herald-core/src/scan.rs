@@ -666,9 +666,9 @@ fn grown_size(descriptor_len: Option<u64>, read: u64) -> u64 {
 /// segredo no conteúdo, e só então os tetos de aborto (só arquivo permitido conta).
 /// **Tamanho mostrado:** `len` lido em permitido, `não é texto` e `segredo no conteúdo`; o do
 /// descritor agora quando cresceu entre o `fstat` e a leitura (nunca menor que `len`, ver
-/// `grown_size`); o do `fstat`/`statat` quando o arquivo já chegava acima do
-/// teto, é especial ou há erro de abertura/`fstat`. Os tetos de permitidos e de bytes contam os
-/// **bytes lidos** dos permitidos.
+/// `grown_size`); o do `fstat`/`statat` quando o arquivo já chegava acima do teto, é especial ou há
+/// erro de abertura/`fstat`. Os tetos de permitidos e de bytes contam os **bytes lidos** dos
+/// permitidos.
 fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Result<(), Ceiling> {
     if is_secret_path(&path) {
         ctx.ignore(path, item.size, Reason::Secret);
@@ -1443,6 +1443,7 @@ mod tests {
             "docs/marketing/campaign-1/copies/ads.md",
             "docs/marketing/campaign-0001/copies/ads.md",
             "docs/marketing/campaign-abc/copies/ads.md",
+            "docs/marketing/campaign-01a/copies/ads.md",
             "docs/marketing/launch-001/copies/ads.md",
             "docs/marketing/workshop-001/copies/ads.md",
             "docs/marketing/old/campaign-001/copies/ads.md",
@@ -1477,6 +1478,24 @@ mod tests {
         let s = run_with(&t, &limits(|s| s.max_permitted_files = 1));
         assert_eq!(s.status(), Status::Complete, "o export não conta");
         assert_eq!(allowed(&s), vec!["README.md".to_string()]);
+    }
+
+    #[test]
+    fn an_oversized_or_unreadable_exported_copy_is_not_opened() {
+        let t = Tree::new();
+        t.write("README.md", b"a");
+        let big = "docs/marketing/campaign-001/copies/slogans.md";
+        t.write(big, &vec![b'a'; 70_000]);
+        let copy = "docs/marketing/campaign-001/copies/ads.md";
+        t.write(copy, b"texto da IA");
+        if !t.deny(copy) {
+            return;
+        }
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(decision(&s, big), EXPORT_IGNORED);
+        assert_eq!(decision(&s, copy), EXPORT_IGNORED);
+        assert_eq!(s.status(), Status::Complete);
     }
 
     #[test]
