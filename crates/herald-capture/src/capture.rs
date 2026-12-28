@@ -10,11 +10,15 @@ use std::time::Duration;
 
 use chromiumoxide::browser::{Browser, BrowserConfig};
 use chromiumoxide::cdp::browser_protocol::browser::{
-    GetBrowserCommandLineParams, SetDownloadBehaviorBehavior, SetDownloadBehaviorParams,
+    GetBrowserCommandLineParams, PermissionDescriptor, PermissionSetting,
+    SetDownloadBehaviorBehavior, SetDownloadBehaviorParams, SetPermissionParams,
 };
+use chromiumoxide::cdp::browser_protocol::emulation::SetTouchEmulationEnabledParams;
 use chromiumoxide::cdp::browser_protocol::page::{
     EventJavascriptDialogOpening, GetFrameTreeParams, HandleJavaScriptDialogParams, NavigateParams,
+    Viewport as Clip,
 };
+use chromiumoxide::cdp::browser_protocol::target::{GetTargetsParams, TargetId};
 use chromiumoxide::handler::viewport::Viewport;
 use chromiumoxide::page::{Page, ScreenshotParams};
 use futures_util::StreamExt;
@@ -101,6 +105,25 @@ const NAVIGATION: Duration = Duration::from_secs(30);
 /// Para o navegador fechar antes de ser morto.
 const CLOSE: Duration = Duration::from_secs(5);
 
+/// Permissões que o Chrome concede sem perguntar. As que abririam pergunta o headless já nega.
+const GRANTED_WITHOUT_ASKING: [&str; 6] = [
+    "accelerometer",
+    "gyroscope",
+    "magnetometer",
+    "background-sync",
+    "payment-handler",
+    "screen-wake-lock",
+];
+
+/// O que se pede de uma captura.
+#[derive(Clone, Copy)]
+struct Job<'a> {
+    target: &'a Target,
+    options: &'a CaptureOptions,
+    #[cfg(test)]
+    click: Option<(f64, f64)>,
+}
+
 /// Captura a URL do alvo. Bloqueia (até cerca de um minuto): em código async, use `spawn_blocking`.
 #[must_use]
 pub fn capture(target: &Target, options: &CaptureOptions) -> Report {
@@ -172,13 +195,16 @@ impl Drop for Profile {
 
 pub(crate) fn capture_with<N: Net>(
     target: &Target,
-    _options: &CaptureOptions,
+    options: &CaptureOptions,
     config: Config<N>,
 ) -> Report {
     let deadline = Instant::now() + config.deadline;
-    #[cfg(test)]
-    let _ = config.click;
-    let _ = page_height;
+    let job = Job {
+        target,
+        options,
+        #[cfg(test)]
+        click: config.click,
+    };
     let Some(browser) = config.browsers.iter().find(|b| b.executable.exists()) else {
         return failed(CaptureError::NoBrowser);
     };
@@ -194,13 +220,9 @@ pub(crate) fn capture_with<N: Net>(
         return failed(CaptureError::Browser);
     };
     let result = match Builder::new_current_thread().enable_all().build() {
-        Ok(runtime) => runtime.block_on(run(
-            target,
-            &browser.executable,
-            &profile.0,
-            &proxy,
-            deadline,
-        )),
+        Ok(runtime) => {
+            runtime.block_on(run(job, &browser.executable, &profile.0, &proxy, deadline))
+        }
         Err(_) => Err(CaptureError::Browser),
     };
     // O navegador já morreu: só agora a porta do proxy pode ser solta.
@@ -213,7 +235,7 @@ pub(crate) fn capture_with<N: Net>(
 
 /// Abre o navegador, faz a captura dentro do prazo e sempre o encerra.
 async fn run(
-    target: &Target,
+    job: Job<'_>,
     executable: &Path,
     profile: &Path,
     proxy: &Proxy,
@@ -226,8 +248,9 @@ async fn run(
         .disable_default_args()
         .respect_https_errors()
         .viewport(Viewport {
-            width: 1280,
-            height: 800,
+            width: job.options.width,
+            height: job.options.height,
+            is_landscape: job.options.width > job.options.height,
             ..Viewport::default()
         })
         .launch_timeout(left)
@@ -256,7 +279,7 @@ async fn run(
         }
     });
 
-    let result = timeout_at(deadline, session(target, &browser, profile, proxy))
+    let result = timeout_at(deadline, session(job, &browser, profile, proxy))
         .await
         .unwrap_or(Err(CaptureError::Browser));
 
@@ -282,12 +305,63 @@ async fn location(page: &Page) -> Result<(String, Option<String>), CaptureError>
     Ok((frame.url.clone(), frame.unreachable_url.clone()))
 }
 
+/// Os alvos que são páginas: uma janela nova aparece aqui.
+async fn windows(browser: &Browser) -> Result<Vec<TargetId>, CaptureError> {
+    let targets = browser
+        .execute(GetTargetsParams::default())
+        .await
+        .map_err(|_| CaptureError::Browser)?;
+    Ok(targets
+        .result
+        .target_infos
+        .iter()
+        .filter(|info| info.r#type == "page")
+        .map(|info| info.target_id.clone())
+        .collect())
+}
+
+/// A altura do recorte de página inteira agora, e se o conteúdo passa do teto.
+async fn whole_height(page: &Page, viewport: u32) -> Result<(u32, bool), CaptureError> {
+    let metrics = page
+        .layout_metrics()
+        .await
+        .map_err(|_| CaptureError::Browser)?;
+    Ok(page_height(metrics.css_content_size.height, viewport))
+}
+
+/// O PNG e se a altura passou do teto. A página inteira é um recorte além da tela, sem mudar o que
+/// o CSS considera tela (um `100vh` continua do mesmo tamanho).
+async fn print(page: &Page, options: &CaptureOptions) -> Result<(Vec<u8>, bool), CaptureError> {
+    let broken = |_| CaptureError::Browser;
+    if !options.full_page {
+        let params = ScreenshotParams::builder().build();
+        return Ok((page.screenshot(params).await.map_err(broken)?, false));
+    }
+    let (height, before) = whole_height(page, options.height).await?;
+    let clip = Clip {
+        x: 0.0,
+        y: 0.0,
+        width: f64::from(options.width),
+        height: f64::from(height),
+        scale: 1.0,
+    };
+    let params = ScreenshotParams::builder()
+        .clip(clip)
+        .capture_beyond_viewport(true)
+        .build();
+    let png = page.screenshot(params).await.map_err(broken)?;
+    // A página pode ter crescido enquanto o print saía.
+    let (_, after) = whole_height(page, options.height).await?;
+    Ok((png, before || after))
+}
+
 async fn session(
-    target: &Target,
+    job: Job<'_>,
     browser: &Browser,
     profile: &Path,
     proxy: &Proxy,
 ) -> Result<Capture, CaptureError> {
+    let target = job.target;
     let broken = |_| CaptureError::Browser;
     let line = browser
         .execute(GetBrowserCommandLineParams::default())
@@ -303,6 +377,20 @@ async fn session(
         ))
         .await
         .map_err(broken)?;
+    // A biblioteca liga o toque em toda página, e o site sairia na versão de aparelho de toque.
+    // Vale para os documentos abertos daqui em diante.
+    page.execute(SetTouchEmulationEnabledParams::new(false))
+        .await
+        .map_err(broken)?;
+    for name in GRANTED_WITHOUT_ASKING {
+        browser
+            .execute(SetPermissionParams::new(
+                PermissionDescriptor::new(name),
+                PermissionSetting::Denied,
+            ))
+            .await
+            .map_err(broken)?;
+    }
     // Um `alert` seguraria o `load` para sempre.
     let mut dialogs = page
         .event_listener::<EventJavascriptDialogOpening>()
@@ -335,6 +423,7 @@ async fn session(
         return Err(CaptureError::ProxyUnproven);
     }
     let mark = before.entries.len();
+    let already_open = windows(browser).await?;
 
     let navigation = page.execute(NavigateParams::new(target.url.as_str()));
     let Ok(Ok(answer)) = timeout(NAVIGATION, navigation).await else {
@@ -350,6 +439,10 @@ async fn session(
     }
     // Uma navegação que um script começa depois do `load` não pede espera própria: no Chrome do CI
     // o print já a aguarda (testes `a_slow_redirect_by_script_*`, com destino de 2 s).
+    #[cfg(test)]
+    if let Some((x, y)) = job.click {
+        click(&page, x, y).await?;
+    }
     sleep(SETTLE).await;
 
     let judge = || async {
@@ -363,19 +456,43 @@ async fn session(
         )
     };
     judge().await?;
-    let png = page
-        .screenshot(ScreenshotParams::builder().build())
-        .await
-        .map_err(broken)?;
+    let (png, height_capped) = print(&page, job.options).await?;
     // A página pode ter navegado entre a conferência e o print.
     judge().await?;
+    // Uma janela que abre e fecha antes daqui não é vista; os pedidos dela passam pelo proxy.
+    if windows(browser)
+        .await?
+        .iter()
+        .any(|window| !already_open.contains(window))
+    {
+        return Err(CaptureError::NewWindow);
+    }
 
     let after = proxy.requests();
     Ok(Capture {
         png,
         blocked: (after.refused - before.refused) + (after.rejected - before.rejected),
-        height_capped: false,
+        height_capped,
     })
+}
+
+#[cfg(test)]
+async fn click(page: &Page, x: f64, y: f64) -> Result<(), CaptureError> {
+    use chromiumoxide::cdp::browser_protocol::input::{
+        DispatchMouseEventParams, DispatchMouseEventType, MouseButton,
+    };
+    for kind in [
+        DispatchMouseEventType::MousePressed,
+        DispatchMouseEventType::MouseReleased,
+    ] {
+        let mut event = DispatchMouseEventParams::new(kind, x, y);
+        event.button = Some(MouseButton::Left);
+        event.click_count = Some(1);
+        page.execute(event)
+            .await
+            .map_err(|_| CaptureError::Browser)?;
+    }
+    Ok(())
 }
 
 /// O teste positivo passou: os dois pedidos de prova estão no registro.

@@ -1,7 +1,7 @@
 //! CLI do herald: `herald scan <pasta>` (ADR 0006, fatia 1b-2) e `herald capture <url> <saida.png>`
-//! (fatia 5c-1, em `capture`). Cliente fino do `herald-core`: resolve a raiz, varre e imprime o que
-//! o núcleo devolveu; o escape, o formato e o código de saída moram no núcleo (`render`), para os
-//! testes não dependerem de um processo.
+//! (fatias 5c-1 e 5c-2, em `capture`). Cliente fino do `herald-core`: resolve a raiz, varre e
+//! imprime o que o núcleo devolveu; o escape, o formato e o código de saída moram no núcleo
+//! (`render`), para os testes não dependerem de um processo.
 //!
 //! Códigos: 0 listagem completa (nunca "seguro para enviar") ou captura gravada, 2 entrada inválida,
 //! 3 teto excedido, 4 varredura incompleta, 5 captura recusada, 6 captura que falhou, 64 uso errado
@@ -23,7 +23,9 @@ use herald_core::limits::Limits;
 use herald_core::render::{exit_code, render};
 use herald_core::scan::scan;
 
-const USAGE: &str = "uso: herald scan <pasta>\nuso: herald capture <url> <saida.png> [--app-local]";
+const USAGE: &str =
+    "uso: herald scan <pasta>\nuso: herald capture <url> <saida.png> [--app-local] \
+                     [--viewport LxA] [--full-page]";
 
 /// Uma linha no stderr; o erro de escrita não muda nada (não há onde avisar).
 fn warn(message: &str) {

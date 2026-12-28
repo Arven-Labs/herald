@@ -1,5 +1,5 @@
-//! `herald capture <url> <saida.png> [--app-local]`: cliente fino do `herald-capture`. Os textos e
-//! os códigos moram aqui, porque a saída que eles sugerem é a da CLI.
+//! `herald capture <url> <saida.png> [--app-local] [--viewport LxA] [--full-page]`: cliente fino do
+//! `herald-capture`. Os textos e os códigos moram aqui, porque a saída que eles sugerem é a da CLI.
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
@@ -10,7 +10,10 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::ExitCode;
 
-use herald_capture::{capture, CaptureError, CaptureOptions, Target};
+use herald_capture::{
+    capture, CaptureError, CaptureOptions, Target, MAX_HEIGHT, MAX_PAGE_HEIGHT, MAX_WIDTH,
+    MIN_HEIGHT, MIN_WIDTH,
+};
 use herald_core::escape::escape;
 
 use crate::warn;
@@ -66,7 +69,7 @@ fn message(error: &CaptureError) -> (String, u8) {
         CaptureError::Browser => {
             fixed("o navegador falhou ou a página não terminou de carregar", 6)
         }
-        CaptureError::NewWindow => fixed("", 0),
+        CaptureError::NewWindow => fixed("captura recusada: a página abriu outra janela", 5),
     }
 }
 
@@ -84,23 +87,44 @@ pub(crate) struct Args<'a> {
 pub(crate) fn parse(args: &[OsString]) -> Option<Args<'_>> {
     // `--app-local` no lugar da saída é o arquivo esquecido, não um nome (`./--nome` serve).
     let is_option = |argument: &OsString| argument.as_bytes().starts_with(b"--");
-    let (url, out, local_app) = match args {
-        [url, out] => (url, out, false),
-        [url, out, flag] if flag == "--app-local" => (url, out, true),
-        _ => return None,
+    let [url, out, options @ ..] = args else {
+        return None;
     };
-    (!is_option(out)).then(|| Args {
+    if is_option(url) || is_option(out) {
+        return None;
+    }
+    let mut parsed = Args {
         url,
         out: Path::new(out),
-        local_app,
+        local_app: false,
         viewport: None,
         full_page: false,
-    })
+    };
+    let mut options = options.iter();
+    while let Some(option) = options.next() {
+        match option.to_str()? {
+            "--app-local" if !parsed.local_app => parsed.local_app = true,
+            "--full-page" if !parsed.full_page => parsed.full_page = true,
+            "--viewport" if parsed.viewport.is_none() => {
+                parsed.viewport = Some(options.next().filter(|value| !is_option(value))?);
+            }
+            _ => return None,
+        }
+    }
+    Some(parsed)
 }
 
 /// `LARGURAxALTURA`, só com dígitos.
-fn viewport(_value: &OsStr) -> Option<CaptureOptions> {
-    None
+fn viewport(value: &OsStr) -> Option<CaptureOptions> {
+    // `u32::from_str` aceitaria um `+`.
+    let number = |text: &str| {
+        text.bytes()
+            .all(|byte| byte.is_ascii_digit())
+            .then(|| text.parse::<u32>().ok())
+            .flatten()
+    };
+    let (width, height) = value.to_str()?.split_once('x')?;
+    CaptureOptions::new(number(width)?, number(height)?)
 }
 
 /// Grava só para o dono, sem sobrescrever: num temporário ao lado, publicado com `hard_link`.
@@ -154,13 +178,26 @@ pub(crate) fn run(args: &Args) -> ExitCode {
         warn("herald: URL inválida; use um endereço http:// ou https://");
         return ExitCode::from(2);
     };
+    let Some(options) = args
+        .viewport
+        .map_or_else(|| Some(CaptureOptions::default()), viewport)
+    else {
+        warn(&format!(
+            "herald: viewport inválido; use LARGURAxALTURA, de {MIN_WIDTH}x{MIN_HEIGHT} a \
+             {MAX_WIDTH}x{MAX_HEIGHT}"
+        ));
+        return ExitCode::from(2);
+    };
     // Um link quebrado também conta: gravar por cima dele escreveria noutro lugar.
     if fs::symlink_metadata(out).is_ok() {
         return exists(out);
     }
-    // Esqueleto: as opções ainda não chegam à captura.
-    let _ = (args.viewport.and_then(viewport), args.full_page);
-    let report = capture(&target, &CaptureOptions::default());
+    let options = if args.full_page {
+        options.full_page()
+    } else {
+        options
+    };
+    let report = capture(&target, &options);
     let code = match report.result {
         Ok(shot) => match write_new(out, &shot.png) {
             Ok(()) => {
@@ -170,6 +207,12 @@ pub(crate) fn run(args: &Args) -> ExitCode {
                         "herald: aviso: {} pedidos da página foram barrados; o print pode estar \
                          incompleto",
                         shot.blocked
+                    ));
+                }
+                if shot.height_capped {
+                    warn(&format!(
+                        "herald: aviso: a página é mais alta que {MAX_PAGE_HEIGHT} px; o print foi \
+                         cortado"
                     ));
                 }
                 ExitCode::SUCCESS

@@ -9,7 +9,6 @@ pub const MAX_PAGE_HEIGHT: u32 = 16384;
 
 /// Só existe dentro dos limites.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct CaptureOptions {
     pub(crate) width: u32,
     pub(crate) height: u32,
@@ -29,8 +28,14 @@ impl Default for CaptureOptions {
 impl CaptureOptions {
     /// `None` fora dos limites.
     #[must_use]
-    pub fn new(_width: u32, _height: u32) -> Option<Self> {
-        Some(Self::default())
+    pub fn new(width: u32, height: u32) -> Option<Self> {
+        let inside =
+            (MIN_WIDTH..=MAX_WIDTH).contains(&width) && (MIN_HEIGHT..=MAX_HEIGHT).contains(&height);
+        inside.then_some(Self {
+            width,
+            height,
+            full_page: false,
+        })
     }
 
     #[must_use]
@@ -43,8 +48,11 @@ impl CaptureOptions {
 }
 
 /// A altura do recorte de página inteira e se o conteúdo passou do teto.
-pub(crate) fn page_height(_content: f64, viewport: u32) -> (u32, bool) {
-    (viewport, false)
+pub(crate) fn page_height(content: f64, viewport: u32) -> (u32, bool) {
+    // `max` e `min` ignoram um NaN.
+    let height = content.ceil().max(f64::from(viewport));
+    let cap = f64::from(MAX_PAGE_HEIGHT);
+    (height.min(cap) as u32, height > cap)
 }
 
 #[cfg(test)]
