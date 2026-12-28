@@ -269,7 +269,7 @@ pub fn parse_marketing(content: &str) -> Result<MarketingPack, ProfileError> {
     ];
     let within_limits = lists
         .iter()
-        .all(|list| list.len() <= MAX_ITEMS && list.iter().all(|item| item_ok(item)));
+        .all(|list| list.len() <= MAX_ITEMS + 1 && list.iter().all(|item| item_ok(item)));
     if !within_limits || lists.iter().all(|list| list.is_empty()) {
         return Err(ProfileError);
     }
