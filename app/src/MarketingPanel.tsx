@@ -32,7 +32,7 @@ async function copyText(text: string): Promise<boolean> {
       copied = false;
     }
     area.remove();
-    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+    if (focused instanceof HTMLElement) focused.blur();
     return copied;
   }
 }
