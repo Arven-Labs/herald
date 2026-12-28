@@ -662,10 +662,11 @@ fn grown_size(descriptor_len: Option<u64>, read: u64) -> u64 {
 
 /// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, caminho de export do herald
 /// (não é aberto), abrir sem seguir link, tipo e tamanho no descritor aberto, ler o conteúdo
-/// limitado a `max_file_bytes + 1`, teto, texto (NUL ou UTF-8 inválido em qualquer posição), segredo no conteúdo, e só então os tetos de aborto (só
-/// arquivo permitido conta). **Tamanho mostrado:** `len` lido em permitido, `não é texto` e
-/// `segredo no conteúdo`; o do descritor agora quando cresceu entre o `fstat` e a leitura (nunca
-/// menor que `len`, ver `grown_size`); o do `fstat`/`statat` quando o arquivo já chegava acima do
+/// limitado a `max_file_bytes + 1`, teto, texto (NUL ou UTF-8 inválido em qualquer posição),
+/// segredo no conteúdo, e só então os tetos de aborto (só arquivo permitido conta).
+/// **Tamanho mostrado:** `len` lido em permitido, `não é texto` e `segredo no conteúdo`; o do
+/// descritor agora quando cresceu entre o `fstat` e a leitura (nunca menor que `len`, ver
+/// `grown_size`); o do `fstat`/`statat` quando o arquivo já chegava acima do
 /// teto, é especial ou há erro de abertura/`fstat`. Os tetos de permitidos e de bytes contam os
 /// **bytes lidos** dos permitidos.
 fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Result<(), Ceiling> {
