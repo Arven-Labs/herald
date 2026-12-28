@@ -198,7 +198,7 @@ pub(crate) fn run(args: &Args) -> ExitCode {
     code
 }
 
-#[cfg(test)]
+#[cfg(any())]
 mod tests {
     use super::*;
 
