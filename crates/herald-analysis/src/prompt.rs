@@ -86,6 +86,10 @@ pub enum Error {
     Random,
     /// O JSON do pedido não pôde ser montado (não ocorre com texto UTF-8 válido).
     Encode,
+    /// O perfil não tem afirmação confirmada sobre o produto: não há o que anunciar.
+    NoConfirmedClaims,
+    /// Um texto do perfil que sairia casa com a varredura de segredo.
+    SecretInProfile,
 }
 
 impl fmt::Display for Error {
@@ -102,6 +106,8 @@ impl fmt::Display for Error {
             }
             Self::Random => "não foi possível gerar o delimitador aleatório; nada foi enviado",
             Self::Encode => "não foi possível montar o pedido de envio",
+            Self::NoConfirmedClaims => "O perfil não tem afirmação confirmada sobre o produto. Em Editar, marque como confirmado o que for verdade e tente de novo.",
+            Self::SecretInProfile => "O perfil parece conter um segredo (chave ou token). Em Editar, remova-o e tente de novo.",
         };
         f.write_str(text)
     }
@@ -118,6 +124,8 @@ pub enum GenerateError {
     InvalidReply,
     /// A resposta de uma regeneração veio fora do formato da seção.
     InvalidSection,
+    /// A resposta dos textos de marketing veio fora do formato ou dos limites.
+    InvalidMarketing,
 }
 
 impl fmt::Display for GenerateError {
@@ -131,6 +139,9 @@ impl fmt::Display for GenerateError {
             ),
             Self::InvalidSection => f.write_str(
                 "o provedor devolveu uma seção fora do formato esperado; nada foi gravado",
+            ),
+            Self::InvalidMarketing => f.write_str(
+                "o provedor devolveu textos fora do formato esperado; tente de novo ou use outro modelo",
             ),
         }
     }

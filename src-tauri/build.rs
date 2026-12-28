@@ -18,6 +18,7 @@ fn main() {
         "regenerate_section",
         "load_profile",
         "save_profile",
+        "generate_marketing",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri-build falhou");

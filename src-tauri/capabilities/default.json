@@ -16,6 +16,7 @@
     "allow-generate-profile",
     "allow-regenerate-section",
     "allow-load-profile",
-    "allow-save-profile"
+    "allow-save-profile",
+    "allow-generate-marketing"
   ]
 }

@@ -64,6 +64,47 @@ pub const PROVIDER_CHANGED: &str =
 /// Texto fixo quando o perfil salvo não é o que a edição leu.
 pub const PROFILE_CHANGED: &str = "o perfil salvo mudou: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual";
 
+/// Texto fixo quando o perfil salvo não é o que a tela mostrou ao pedir os textos.
+pub const MARKETING_PROFILE_CHANGED: &str =
+    "o perfil salvo mudou: nada foi enviado; confira o perfil na tela e tente de novo";
+
+/// O que vai à chamada dos textos: provedor, o perfil lido do registro e a chave (se houver).
+pub struct PreparedMarketing {
+    pub provider: ProviderConfig,
+    pub profile: ProductProfile,
+    pub api_key: Option<String>,
+}
+
+impl fmt::Debug for PreparedMarketing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PreparedMarketing")
+            .field("provider", &self.provider)
+            .field("profile", &self.profile)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redigido>"))
+            .finish()
+    }
+}
+
+/// Lê o perfil guardado, recusa se não é o que a tela mostrou, confere o provedor e resolve a
+/// chave. Não varre a pasta nem grava.
+///
+/// # Errors
+/// Projeto inexistente, perfil ausente ou diferente, provedor ausente ou diferente, ou registro
+/// indisponível.
+pub fn prepare_marketing_with<F>(
+    _dir: &DataDir,
+    _state: &AiState,
+    _id: i64,
+    _shown_provider: &ProviderConfig,
+    _shown_profile: Value,
+    _open: F,
+) -> Result<PreparedMarketing, String>
+where
+    F: FnOnce() -> Result<Keyring, keyring::Error>,
+{
+    Err("não implementado".to_string())
+}
+
 /// O que o usuário viu e confirmou antes do envio.
 #[derive(Debug, Clone, Copy)]
 pub struct Confirmed<'a> {
