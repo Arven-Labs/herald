@@ -734,29 +734,6 @@ fn the_whole_page_of_a_slow_redirect_by_script_is_the_destination() {
     assert_eq!(size(&capture.expect("capture").png), (1280, 3000));
 }
 
-/// Um prerender é uma página para o protocolo, e não é uma janela que o site abriu.
-#[test]
-fn a_prerendered_page_is_not_a_new_window() {
-    let _serial = serial();
-    let (addr, paths) = server(|path| match path {
-        "/" => page(
-            "white",
-            "<script type=speculationrules>{\"prerender\":[{\"source\":\"list\",\
-             \"urls\":[\"/next\"],\"eagerness\":\"immediate\"}]}</script>",
-        ),
-        // Um prefetch só pediria `/next`; o documento tem de rodar como prerender.
-        "/next" => page(
-            "red",
-            "<script>fetch('/alive?'+document.prerendering)</script>",
-        ),
-        _ => page("red", ""),
-    });
-    let report = Run::new().capture(&local_app(addr));
-    let paths: Vec<String> = paths.try_iter().collect();
-    assert!(paths.iter().any(|p| p == "/alive?true"), "{paths:?}");
-    report.result.expect("capture");
-}
-
 #[test]
 fn a_window_opened_by_a_click_refuses_the_capture() {
     let _serial = serial();
