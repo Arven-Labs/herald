@@ -1,0 +1,365 @@
+//! Export dos textos de marketing para uma pasta escolhida (SPEC §5.7, ADR 0014). Os textos vieram
+//! da IA e a pasta pode ser a do próprio repositório importado: os nomes são fixos, a gravação é
+//! relativa a pastas já abertas, sem seguir link, e nada é sobrescrito nem apagado.
+
+use std::fs::File;
+use std::io::{self, Write};
+use std::os::fd::{AsFd, OwnedFd};
+use std::path::{Path, PathBuf};
+
+use herald_core::secrets::contains_secret_content;
+use rustix::fs::{mkdirat, open, openat, Mode, OFlags};
+use rustix::io::Errno;
+use serde::Serialize;
+
+use crate::marketing::{item_ok, Language, MarketingPack, Style};
+
+/// Teto do nome do produto no `campaign-info.json`, em bytes.
+const MAX_NAME_BYTES: usize = 200;
+/// Último `campaign-NNN` tentado.
+const MAX_CAMPAIGNS: u16 = 999;
+
+/// O que acompanha os textos no `campaign-info.json`.
+#[derive(Debug, Clone, Copy)]
+pub struct CampaignInfo<'a> {
+    pub product_name: &'a str,
+    pub language: Language,
+    pub style: Style,
+}
+
+/// A exportação falhou; `folder` é a pasta nova que ficou incompleta, se chegou a ser criada.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportError {
+    pub folder: Option<PathBuf>,
+}
+
+/// Momento da gravação, para os testes interferirem entre um passo e outro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(test), allow(dead_code))]
+enum Step<'a> {
+    /// `campaign-NNN/` acabou de ser criada e ainda não foi aberta.
+    CampaignCreated(&'a Path),
+    /// `copies/` acabou de ser criada e ainda não foi aberta.
+    CopiesCreated(&'a Path),
+    /// Um arquivo vai ser criado.
+    BeforeFile(&'a str),
+}
+
+/// Cria `destino/marketing/campaign-NNN/` com os textos e o `campaign-info.json`, este por último.
+///
+/// # Errors
+/// Pasta que não aceita a gravação, `marketing` que não é pasta de verdade ou falha de E/S.
+pub fn export_campaign(
+    destination: &Path,
+    info: &CampaignInfo<'_>,
+    pack: &MarketingPack,
+) -> Result<PathBuf, ExportError> {
+    export_with(destination, info, pack, &mut |_| Ok(()))
+}
+
+fn export_with(
+    destination: &Path,
+    info: &CampaignInfo<'_>,
+    pack: &MarketingPack,
+    hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
+) -> Result<PathBuf, ExportError> {
+    let (marketing, name) = new_campaign(destination).map_err(|_| ExportError { folder: None })?;
+    let folder = destination.join("marketing").join(&name);
+    let filled = hook(Step::CampaignCreated(&folder))
+        .and_then(|()| open_dir(&marketing, &name))
+        .and_then(|campaign| fill(&campaign, &folder, info, pack, hook));
+    match filled {
+        Ok(()) => Ok(folder),
+        Err(_) => Err(ExportError {
+            folder: Some(folder),
+        }),
+    }
+}
+
+/// Abre uma pasta filha de outra já aberta; um link no lugar dela é recusado.
+fn open_dir(parent: impl AsFd, name: &str) -> io::Result<OwnedFd> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    Ok(openat(parent, name, flags, Mode::empty())?)
+}
+
+/// Cria a primeira `marketing/campaign-NNN` livre e devolve `marketing` aberta e o nome criado. A
+/// abertura da pasta nova fica com quem chama: a partir daqui, toda falha cita a pasta.
+fn new_campaign(destination: &Path) -> io::Result<(OwnedFd, String)> {
+    // O destino é escolha explícita no seletor: um link aqui é seguido (ADR 0005, T5).
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let root = open(destination, flags, Mode::empty())?;
+    let folders = Mode::from_raw_mode(0o755);
+    match mkdirat(&root, "marketing", folders) {
+        Ok(()) | Err(Errno::EXIST) => {}
+        Err(error) => return Err(error.into()),
+    }
+    let marketing = open_dir(&root, "marketing")?;
+    for number in 1..=MAX_CAMPAIGNS {
+        let name = format!("campaign-{number:03}");
+        match mkdirat(&marketing, name.as_str(), folders) {
+            Ok(()) => return Ok((marketing, name)),
+            Err(Errno::EXIST) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
+}
+
+/// O que vai no `campaign-info.json`.
+#[derive(Serialize)]
+struct InfoFile<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    product_name: Option<&'a str>,
+    language: Language,
+    style: Style,
+    ai_generated: bool,
+}
+
+fn fill(
+    campaign: &OwnedFd,
+    folder: &Path,
+    info: &CampaignInfo<'_>,
+    pack: &MarketingPack,
+    hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
+) -> io::Result<()> {
+    mkdirat(campaign, "copies", Mode::from_raw_mode(0o755))?;
+    hook(Step::CopiesCreated(&folder.join("copies")))?;
+    let copies = open_dir(campaign, "copies")?;
+
+    // Sem `..`: um grupo novo no pacote não compila até ter o seu arquivo.
+    let MarketingPack {
+        headlines,
+        subheadlines,
+        short_descriptions,
+        long_descriptions,
+        ads,
+        captions,
+        calls_to_action,
+        features,
+        slogans,
+    } = pack;
+    let groups: [(&str, &Vec<String>); 9] = [
+        ("headlines.md", headlines),
+        ("subheadlines.md", subheadlines),
+        ("short-descriptions.md", short_descriptions),
+        ("long-descriptions.md", long_descriptions),
+        ("ads.md", ads),
+        ("captions.md", captions),
+        ("calls-to-action.md", calls_to_action),
+        ("features.md", features),
+        ("slogans.md", slogans),
+    ];
+    for (name, items) in groups {
+        if !items.is_empty() {
+            write_new(&copies, name, &markdown(items), hook)?;
+        }
+    }
+
+    // Por último: uma pasta sem ele ficou incompleta. O nome só sai se poderia ser compartilhado.
+    let name = info.product_name;
+    let shareable = name.len() <= MAX_NAME_BYTES && item_ok(name) && !contains_secret_content(name);
+    let file = InfoFile {
+        product_name: shareable.then_some(name),
+        language: info.language,
+        style: info.style,
+        ai_generated: true,
+    };
+    let mut json = serde_json::to_string_pretty(&file)?;
+    json.push('\n');
+    write_new(campaign, "campaign-info.json", &json, hook)
+}
+
+/// Cada texto num bloco de código, com a cerca maior que qualquer sequência de crases dele: o
+/// Markdown não interpreta o que veio da IA (ADR 0005, T3).
+fn markdown(items: &[String]) -> String {
+    let blocks: Vec<String> = items
+        .iter()
+        .map(|item| {
+            let longest = item.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+            let fence = "`".repeat(longest.max(2) + 1);
+            format!("{fence}\n{item}\n{fence}\n")
+        })
+        .collect();
+    blocks.join("\n")
+}
+
+/// Cria um arquivo que ainda não existe e só volta depois do `fsync` do conteúdo. A pasta não é
+/// sincronizada: numa queda de energia, a entrada pode se perder (ADR 0014).
+fn write_new(
+    folder: &OwnedFd,
+    name: &str,
+    content: &str,
+    hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
+) -> io::Result<()> {
+    hook(Step::BeforeFile(name))?;
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mut file = File::from(openat(folder, name, flags, Mode::from_raw_mode(0o644))?);
+    file.write_all(content.as_bytes())?;
+    file.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "herald-export-unit-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&path).expect("pasta temporária");
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const INFO: CampaignInfo<'static> = CampaignInfo {
+        product_name: "Loja",
+        language: Language::En,
+        style: Style::Benefit,
+    };
+
+    fn pack() -> MarketingPack {
+        let one = || vec!["texto".to_string()];
+        MarketingPack {
+            headlines: one(),
+            subheadlines: one(),
+            short_descriptions: one(),
+            long_descriptions: one(),
+            ads: one(),
+            captions: one(),
+            calls_to_action: one(),
+            features: one(),
+            slogans: one(),
+        }
+    }
+
+    #[test]
+    fn copies_swapped_for_a_link_is_refused_and_the_target_stays_empty() {
+        let destination = TempDir::new();
+        let outside = TempDir::new();
+        let mut swapped = false;
+        let got = export_with(&destination.0, &INFO, &pack(), &mut |step| {
+            if let Step::CopiesCreated(path) = step {
+                fs::remove_dir(path)?;
+                symlink(&outside.0, path)?;
+                swapped = true;
+            }
+            Ok(())
+        });
+        assert!(swapped, "a troca precisa ter acontecido");
+        let folder = destination.0.join("marketing/campaign-001");
+        assert_eq!(
+            got,
+            Err(ExportError {
+                folder: Some(folder)
+            })
+        );
+        assert_eq!(fs::read_dir(&outside.0).expect("alvo").count(), 0);
+    }
+
+    #[test]
+    fn a_campaign_folder_that_cannot_be_opened_is_still_named() {
+        let destination = TempDir::new();
+        let outside = TempDir::new();
+        let got = export_with(&destination.0, &INFO, &pack(), &mut |step| {
+            if let Step::CampaignCreated(path) = step {
+                fs::remove_dir(path)?;
+                symlink(&outside.0, path)?;
+            }
+            Ok(())
+        });
+        let folder = destination.0.join("marketing/campaign-001");
+        assert_eq!(
+            got,
+            Err(ExportError {
+                folder: Some(folder)
+            })
+        );
+        assert_eq!(fs::read_dir(&outside.0).expect("alvo").count(), 0);
+    }
+
+    /// Nunca sobrescreve: um arquivo ou um link no lugar de um `.md` recusa a gravação.
+    #[test]
+    fn a_name_already_taken_inside_the_folder_is_never_written_over() {
+        let outside = TempDir::new();
+        let target = outside.0.join("alvo");
+        for linked in [false, true] {
+            fs::write(&target, "antes").expect("alvo");
+            let destination = TempDir::new();
+            let taken = destination
+                .0
+                .join("marketing/campaign-001/copies/headlines.md");
+            let got = export_with(&destination.0, &INFO, &pack(), &mut |step| {
+                if step == Step::BeforeFile("headlines.md") {
+                    if linked {
+                        symlink(&target, &taken)?;
+                    } else {
+                        fs::write(&taken, "antes")?;
+                    }
+                }
+                Ok(())
+            });
+            assert!(got.is_err(), "link: {linked}");
+            assert_eq!(fs::read_to_string(&taken).expect("ocupado"), "antes");
+            assert_eq!(fs::read_to_string(&target).expect("alvo"), "antes");
+        }
+    }
+
+    #[test]
+    fn a_failure_halfway_names_the_folder_and_leaves_no_campaign_info() {
+        let destination = TempDir::new();
+        let mut seen = Vec::new();
+        let got = export_with(&destination.0, &INFO, &pack(), &mut |step| {
+            if let Step::BeforeFile(name) = step {
+                seen.push(name.to_string());
+                if seen.len() == 3 {
+                    return Err(io::Error::other("falha provocada"));
+                }
+            }
+            Ok(())
+        });
+        let folder = destination.0.join("marketing/campaign-001");
+        assert_eq!(
+            got,
+            Err(ExportError {
+                folder: Some(folder.clone())
+            })
+        );
+        assert_eq!(
+            fs::read_dir(folder.join("copies")).expect("copies").count(),
+            2
+        );
+        assert!(!folder.join("campaign-info.json").exists());
+    }
+
+    #[test]
+    fn campaign_info_is_the_last_file_written() {
+        let destination = TempDir::new();
+        let mut seen = Vec::new();
+        export_with(&destination.0, &INFO, &pack(), &mut |step| {
+            if let Step::BeforeFile(name) = step {
+                seen.push(name.to_string());
+            }
+            Ok(())
+        })
+        .expect("exportar");
+        assert_eq!(seen.len(), 10);
+        assert_eq!(seen.last().map(String::as_str), Some("campaign-info.json"));
+    }
+}

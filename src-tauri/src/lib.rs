@@ -11,6 +11,7 @@
 //! ela passa pelo `escape` do núcleo.
 
 pub mod ai;
+pub mod export;
 pub mod projects;
 
 use std::os::unix::ffi::OsStrExt;
@@ -34,6 +35,7 @@ use tauri_plugin_dialog::DialogExt;
 use herald_store::Error as StoreError;
 
 use crate::ai::{AiState, ApiKeyReply, ProviderView};
+use crate::export::{ExportGuard, EXPORT_FAILED, EXPORT_TITLE};
 use crate::projects::{DataDir, ProjectList, RootError};
 
 /// Texto fixo quando o seletor foi cancelado ou não abriu (a API só devolve `None` nos dois casos).
@@ -644,6 +646,30 @@ async fn generate_marketing(
     .map_err(|error| error.to_string())
 }
 
+/// Salva os textos numa pasta escolhida no seletor nativo. `None`: cancelado.
+#[tauri::command]
+async fn export_marketing<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    guard: tauri::State<'_, Arc<ExportGuard>>,
+    product_name: String,
+    language: Language,
+    style: Style,
+    pack: serde_json::Value,
+) -> Result<Option<String>, String> {
+    let guard = Arc::clone(guard.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        export::export_marketing_with(&guard, &product_name, language, style, pack, || {
+            app.dialog()
+                .file()
+                .set_title(EXPORT_TITLE)
+                .blocking_pick_folder()
+                .and_then(|path| path.into_path().ok())
+        })
+    })
+    .await
+    .map_err(|_| EXPORT_FAILED.to_string())?
+}
+
 /// Liga ao `builder` o plugin de diálogo (só o lado Rust o usa: nenhuma capability o expõe à webview),
 /// a trava e os comandos. Separada de `run` para o teste de ACL montar o mesmo app com o runtime de
 /// teste do Tauri. **O estado `Arc<DataDir>` não entra aqui:** quem monta o app o gerencia entre
@@ -653,6 +679,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(ImportGuard::new()))
         .manage(Arc::new(AiState::new()))
+        .manage(Arc::new(ExportGuard::default()))
         .invoke_handler(tauri::generate_handler![
             import_folder,
             list_projects,
@@ -667,7 +694,8 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             regenerate_section,
             load_profile,
             save_profile,
-            generate_marketing
+            generate_marketing,
+            export_marketing
         ])
 }
 

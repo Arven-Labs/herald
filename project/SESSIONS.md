@@ -2,6 +2,19 @@
 
 Mais recente no topo.
 
+### 2026-12-28 — Sessão 27, fatia 6b: exportar os textos de marketing
+
+- **Sessão individual, plano aprovado pelo dono** (#440). Não conta para o produto da vez (anchor).
+- **Entrega:** "Exportar textos" grava `marketing/campaign-NNN/` na pasta escolhida no seletor nativo. ADR 0014, P-19, notas nas ADRs 0005 e 0006.
+- **Decidido pelo dono:** só textos e campanha; um `.md` por grupo, com bloco de código; gravação por descritores; nome ruim omitido; falha citando a pasta; título no seletor; os textos das telas. **Depois das revisões:** avisar no segundo seletor; mostrar a falha mesmo com textos trocados; apagá-la ao clicar em "Gerar textos".
+- **CI:** rodadas vermelhas em `c40a9f5` (3 unitários do motor e 7 da casca), no #441, fechado (5 dos 7 testes de integração do motor; os 2 de recusa passam sobre o esqueleto), em `c5f877e` (10 da tela, 7 deles novos), em `41968ed` (3, achados das revisões) e em `fe73443` (1). 19 testes Rust e 13 de tela novos. Nasceram verdes, como caracterização: nunca sobrescrever, o dos textos aprovados na casca e quatro de tela sobre quando a mensagem fica ou some. Revisões do diff em `0decf0a`; deltas em `1c56d95` e `ae3ad8b`.
+- **Revisões:** `security-auditor` e `arquiteto` no plano; os dois e o `adversarial-reviewer` no diff; auditor e revisor nos dois deltas. Sem achado crítico, alto ou médio de segurança no diff. Depois do 2º delta entraram só testes (`3e509c0`, `8587e84`), sem releitura.
+- **Mutações:** base `8587e84`, #442 a #467, fechadas. 26, todas caíram nos testes previstos; a `f09` derrubou também três testes além dos dois previstos.
+- **Sem mutação:** a validação antes do seletor (mutá-la abriria o seletor no teste de ACL e penduraria o CI), o título do seletor e as permissões `0755`/`0644`.
+- **Não verificado:** o seletor nativo, qualquer visualizador de Markdown, disco cheio e queda de energia.
+- **Falta o dono:** gerar os textos com o seu provedor, "Exportar textos", abrir os `.md`, exportar de novo e ver a `campaign-002`; com o seletor aberto, trocar de projeto e tentar exportar.
+- **Próximo:** não escolhido. O que ficou da fatia 6 são as imagens (§5.6) e o resto do pacote (§5.7), pela ADR 0006; o P-19 (1) pede o scan ignorar `marketing/campaign-NNN/`.
+
 ### 2026-12-28 — Sessão 26, fatia 6a: textos de marketing a partir do perfil
 
 - **Sessão individual, plano aprovado pelo dono** (#412). Não conta para o produto da vez (anchor).

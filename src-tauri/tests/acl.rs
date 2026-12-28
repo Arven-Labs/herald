@@ -217,6 +217,17 @@ fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() 
             }),
             Some("esse projeto não está no registro"),
         ),
+        // Pacote inválido: passa do ACL e dos argumentos e para antes do seletor.
+        (
+            "export_marketing",
+            serde_json::json!({
+                "productName": "Loja",
+                "language": "en",
+                "style": "benefit",
+                "pack": {},
+            }),
+            Some("os textos a exportar não estão no formato esperado"),
+        ),
         (
             "save_profile",
             serde_json::json!({ "id": 1, "profile": {}, "expected": {} }),

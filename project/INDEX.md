@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-27 (Sessão 24: `herald capture`, fatia 5c-1)
+> Última atualização: 2026-12-28 (Sessão 27: export dos textos, fatia 6b)
 
 ## Como usar este arquivo
 

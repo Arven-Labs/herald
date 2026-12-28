@@ -12,6 +12,9 @@ interface Copied {
   ok: boolean;
 }
 
+/** O desfecho da última exportação. Só o sucesso fica preso ao pacote exportado. */
+export type Exported = { pack: MarketingPack; path: string } | { error: string };
+
 /** Sem permissão nova na webview: a API do navegador e, se ela recusar, o comando antigo. */
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -51,6 +54,9 @@ interface Props {
   onConfirm: () => void;
   onCancel: () => void;
   pack: MarketingPack | null;
+  exporting: boolean;
+  exported: Exported | null;
+  onExport: () => void;
 }
 
 // Só apresentação: a pergunta e o resultado são estado do `ProjectProfile`, que sabe quando deixam
@@ -115,12 +121,26 @@ export function MarketingPanel(props: Props) {
           </div>
         </div>
       )}
+      {/* Fora do bloco dos textos: a falha pode citar uma pasta incompleta, e eles já podem ser outros. */}
+      {props.exported !== null && "error" in props.exported && (
+        <p role="status" className="mt-2 break-all text-amber-400">
+          {props.exported.error}
+        </p>
+      )}
       {pack !== null && (
         <div className="mt-2">
           <p className="text-amber-400">
-            Textos gerados por IA: confira cada afirmação antes de publicar. Eles não são guardados e somem ao
-            fechar o app, trocar de projeto ou mudar o perfil.
+            Textos gerados por IA: confira cada afirmação antes de publicar. O app não os guarda: somem ao
+            fechar, trocar de projeto ou mudar o perfil. Exporte para manter uma cópia.
           </p>
+          <button type="button" disabled={props.exporting} onClick={props.onExport} className={`${BUTTON} mt-2`}>
+            Exportar textos
+          </button>
+          {props.exported !== null && "path" in props.exported && props.exported.pack === pack && (
+            <p role="status" className="mt-1 break-all text-zinc-300">
+              Textos exportados para <bdi>{props.exported.path}</bdi>
+            </p>
+          )}
           {(Object.keys(PACK_LABELS) as (keyof MarketingPack)[])
             .filter((group) => pack[group].length > 0)
             .map((group) => (

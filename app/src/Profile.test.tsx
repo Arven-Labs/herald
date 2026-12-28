@@ -169,7 +169,7 @@ const PACK = {
   slogans: [],
 };
 const NOTICE =
-  "Textos gerados por IA: confira cada afirmação antes de publicar. Eles não são guardados e somem ao fechar o app, trocar de projeto ou mudar o perfil.";
+  "Textos gerados por IA: confira cada afirmação antes de publicar. O app não os guarda: somem ao fechar, trocar de projeto ou mudar o perfil. Exporte para manter uma cópia.";
 const COPY_FAILED = "não foi possível copiar; selecione o texto e copie";
 const QUESTION = paragraph("Enviar o perfil deste projeto para https://api.exemplo/v1 (modelo gpt-x)?");
 const STORED_CHANGED =
@@ -196,7 +196,7 @@ describe("os textos de marketing", () => {
   async function generate() {
     await ask();
     await userEvent.click(button("Enviar"));
-    await screen.findByText(NOTICE);
+    await screen.findByText("Título um");
   }
 
   /** O `writeText` do navegador, trocado depois do `userEvent`, que instala o dele. */
@@ -507,6 +507,194 @@ describe("os textos de marketing", () => {
     render(<App />);
     await openProfile();
     expect(await generateButton()).toBeDisabled();
+  });
+
+  const EXPORTED = "/home/ana/textos/marketing/campaign-001";
+  const DONE = paragraph(`Textos exportados para ${EXPORTED}`);
+  const exportButton = () => button("Exportar textos");
+  const exporting = (handler: Handler = () => Promise.resolve(EXPORTED), more = {}) =>
+    withProfile({ export_marketing: handler, ...more });
+
+  async function exportTexts() {
+    await generate();
+    await userEvent.click(exportButton());
+    await screen.findByText(DONE);
+  }
+
+  it("o aviso diz que o app não guarda os textos e manda exportar", async () => {
+    exporting();
+    await generate();
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+  });
+
+  it("exporta com o nome, o idioma e o estilo da geração, não os do seletor de agora", async () => {
+    exporting();
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await generateButton();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Estilo" }), "benefit");
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    await screen.findByText("Título um");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Estilo" }), "minimalist");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Idioma" }), "en");
+    await userEvent.click(exportButton());
+    await screen.findByText(DONE);
+    expect(calls("export_marketing")).toEqual([
+      ["export_marketing", { productName: "Loja da Ana", language: "pt-BR", style: "benefit", pack: PACK }],
+    ]);
+  });
+
+  it("a falha mostra o texto do Rust", async () => {
+    const failure = "não foi possível gravar os textos nessa pasta; escolha outra e tente de novo";
+    exporting(() => Promise.reject(failure));
+    await generate();
+    await userEvent.click(exportButton());
+    expect(await screen.findByText(failure)).toBeInTheDocument();
+    expect(exportButton()).toBeEnabled();
+  });
+
+  it("cancelar o seletor não mostra nada e tira o aviso da exportação anterior", async () => {
+    exporting(inOrder(() => Promise.resolve(EXPORTED), () => Promise.resolve(null)));
+    await exportTexts();
+    await userEvent.click(exportButton());
+    await waitFor(() => expect(exportButton()).toBeEnabled());
+    expect(calls("export_marketing")).toHaveLength(2);
+    expect(screen.queryByText(/Textos exportados/)).not.toBeInTheDocument();
+  });
+
+  const FAILED_FOLDER =
+    "não foi possível gravar os textos nessa pasta; escolha outra e tente de novo. A pasta /x/marketing/campaign-001 ficou incompleta e pode ser apagada";
+
+  it("a falha aparece mesmo que os textos tenham mudado com o seletor aberto", async () => {
+    const reply = pending();
+    exporting(() => reply.promise, {
+      load_profile: inOrder(
+        () => Promise.resolve(profileOf("Loja da Ana")),
+        () => Promise.resolve(profileOf("Loja nova")),
+      ),
+    });
+    await generate();
+    await userEvent.click(exportButton());
+    await openProfile();
+    await screen.findByText("Loja nova");
+    expect(screen.queryByText("Título um")).not.toBeInTheDocument();
+    await act(async () => reply.reject(FAILED_FOLDER));
+    expect(await screen.findByText(FAILED_FOLDER)).toBeInTheDocument();
+  });
+
+  it("pedir textos novos tira a falha já mostrada", async () => {
+    exporting(() => Promise.reject(FAILED_FOLDER));
+    await generate();
+    await userEvent.click(exportButton());
+    await screen.findByText(FAILED_FOLDER);
+    await userEvent.click(button("Gerar textos"));
+    expect(screen.queryByText(FAILED_FOLDER)).not.toBeInTheDocument();
+  });
+
+  it("pedir textos novos e cancelar mantém o sucesso na tela", async () => {
+    exporting();
+    await exportTexts();
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(button("Cancelar"));
+    expect(screen.getByText(DONE)).toBeInTheDocument();
+  });
+
+  it("a falha que chega com a geração em andamento fica quando ela termina", async () => {
+    const reply = pending();
+    const generation = pending();
+    exporting(() => reply.promise, {
+      generate_marketing: inOrder(
+        () => Promise.resolve(PACK),
+        () => generation.promise,
+      ),
+    });
+    await generate();
+    await userEvent.click(exportButton());
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    await act(async () => reply.reject(FAILED_FOLDER));
+    await act(async () => generation.resolve({ ...PACK, headlines: ["Outro título"] }));
+    await screen.findByText("Outro título");
+    expect(screen.getByText(FAILED_FOLDER)).toBeInTheDocument();
+  });
+
+  it("a falha que chega depois de textos novos aparece sobre eles", async () => {
+    const reply = pending();
+    exporting(() => reply.promise, {
+      generate_marketing: inOrder(
+        () => Promise.resolve(PACK),
+        () => Promise.resolve({ ...PACK, headlines: ["Outro título"] }),
+      ),
+    });
+    await generate();
+    await userEvent.click(exportButton());
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    await screen.findByText("Outro título");
+    await act(async () => reply.reject(FAILED_FOLDER));
+    expect(await screen.findByText(FAILED_FOLDER)).toBeInTheDocument();
+  });
+
+  it("o sucesso de textos que já saíram da tela não aparece", async () => {
+    const reply = pending();
+    exporting(() => reply.promise, {
+      generate_marketing: inOrder(
+        () => Promise.resolve(PACK),
+        () => Promise.resolve({ ...PACK, headlines: ["Outro título"] }),
+      ),
+    });
+    await generate();
+    await userEvent.click(exportButton());
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    await screen.findByText("Outro título");
+    await act(async () => reply.resolve(EXPORTED));
+    await waitFor(() => expect(exportButton()).toBeEnabled());
+    expect(screen.queryByText(/Textos exportados/)).not.toBeInTheDocument();
+  });
+
+  it("com o seletor aberto não dá para exportar de novo, nem depois de Editar e Cancelar", async () => {
+    const reply = pending();
+    exporting(() => reply.promise);
+    await generate();
+    await userEvent.click(exportButton());
+    expect(exportButton()).toBeDisabled();
+    await userEvent.click(exportButton());
+    // Gerar não espera o seletor.
+    expect(button("Gerar textos")).toBeEnabled();
+    await userEvent.click(button("Editar"));
+    await userEvent.click(button("Cancelar"));
+    await screen.findByText("Título um");
+    expect(exportButton()).toBeDisabled();
+    expect(calls("export_marketing")).toHaveLength(1);
+    await act(async () => reply.resolve(EXPORTED));
+    expect(await screen.findByText(DONE)).toBeInTheDocument();
+  });
+
+  it("a mensagem continua depois de Editar e Cancelar", async () => {
+    exporting();
+    await exportTexts();
+    await userEvent.click(button("Editar"));
+    expect(screen.queryByText(DONE)).not.toBeInTheDocument();
+    await userEvent.click(button("Cancelar"));
+    expect(await screen.findByText(DONE)).toBeInTheDocument();
+  });
+
+  it("textos novos não herdam a mensagem da exportação anterior", async () => {
+    exporting(undefined, {
+      generate_marketing: inOrder(
+        () => Promise.resolve(PACK),
+        () => Promise.resolve({ ...PACK, headlines: ["Outro título"] }),
+      ),
+    });
+    await exportTexts();
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    await screen.findByText("Outro título");
+    expect(exportButton()).toBeInTheDocument();
+    expect(screen.queryByText(DONE)).not.toBeInTheDocument();
   });
 });
 

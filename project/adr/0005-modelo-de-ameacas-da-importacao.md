@@ -87,3 +87,8 @@ Controles abaixo que **não** estão nessas três decisões são **proposta dest
 - **T1:** o conteúdo permitido vai num array JSON `{"files":[{"path":"<escapado>","text":"..."}]}` entre duas linhas iguais `HERALD_DATA_<16 bytes de /dev/urandom em hex>`; o delimitador é re-sorteado se aparecer no payload. A mensagem de sistema fixa trata tudo entre as linhas como dado não confiável, manda ignorar instruções e exige a base `confirmed`/`inferred`/`assumption` em cada afirmação (ADR 0010).
 - **T2:** `preview_profile` mostra a lista permitida (caminho escapado e tamanho) e um token de impressão digital do conteúdo (64 bits do `DefaultHasher`, não criptográfico); `generate_profile` exige o token enquanto a marca `first_send` do projeto não existe (gravada por `save_sent_profile` só depois de resposta válida, não por `save_profile`). Depois da marca, a geração seguinte relê o conteúdo e exige `Status::Complete`, mas não pede prévia (T2 literal). Todo envio revalida com `herald_core::collect`; nunca envia com `Incomplete` nem teto excedido.
 - **Limites:** ver P-16 (4) resolvido (`http` só em loopback; ADR 0009) e P-17 (limites abertos desta fatia).
+
+## Atualização da fatia 6b (PR #440, 2026-12-28): T3, T5 e T13 no export
+- **T3:** nos `.md` exportados, cada texto da IA vai num bloco de código com a cerca maior que as crases dele (ADR 0014).
+- **T5, na escrita:** pastas abertas sem seguir link e arquivos com `O_EXCL`, relativos à pasta já aberta. O destino escolhido pode ser um link.
+- **T13:** ver os textos na tela antes de exportar é a confirmação. O pacote sai `0755`/`0644`, não `0600`, porque é feito para ser compartilhado.

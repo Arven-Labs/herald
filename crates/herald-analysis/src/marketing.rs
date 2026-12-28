@@ -226,7 +226,7 @@ const MAX_ITEM_BYTES: usize = 4000;
 
 /// O texto vai à tela e à área de transferência: controles, separadores de linha do Unicode e o que
 /// está na tabela `is_invisible` ficam de fora. As junções de emoji (U+200D, U+FE0F) passam.
-fn item_ok(item: &str) -> bool {
+pub(crate) fn item_ok(item: &str) -> bool {
     item.len() <= MAX_ITEM_BYTES
         && !item.trim().is_empty()
         && !item.chars().any(|c| {
