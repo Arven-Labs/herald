@@ -439,7 +439,6 @@ async fn session(
         return Err(CaptureError::ProxyUnproven);
     }
     let mark = before.entries.len();
-    let already_open = windows(browser).await?;
 
     let navigation = page.execute(NavigateParams::new(target.url.as_str()));
     let Ok(Ok(answer)) = timeout(NAVIGATION, navigation).await else {
@@ -460,6 +459,7 @@ async fn session(
         click(&page, x, y).await?;
     }
     sleep(SETTLE).await;
+    let already_open = windows(browser).await?;
 
     let judge = || async {
         let (url, unreachable) = location(&page).await?;
