@@ -395,7 +395,7 @@ async fn session(
         .map_err(broken)?;
     // A biblioteca liga o toque em toda página, e o site sairia na versão de aparelho de toque.
     // Vale para os documentos abertos daqui em diante.
-    page.execute(SetTouchEmulationEnabledParams::new(false))
+    page.execute(SetTouchEmulationEnabledParams::new(true))
         .await
         .map_err(broken)?;
     for name in DENIED {
