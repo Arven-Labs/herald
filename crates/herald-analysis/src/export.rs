@@ -150,7 +150,7 @@ fn fill(
         ("slogans.md", slogans),
     ];
     for (name, items) in groups {
-        if !items.is_empty() {
+        if !items.is_empty() || name.ends_with(".md") {
             write_new(&copies, name, &markdown(items), hook)?;
         }
     }
