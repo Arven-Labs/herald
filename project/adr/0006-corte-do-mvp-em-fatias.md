@@ -42,6 +42,8 @@ O clone do GitHub (ADR 0005, T4) entra entre as fatias 3 e 4, quando o dono quis
 
 **Fatia 5c-1 (`herald capture <url> <saida.png> [--app-local]`):** dois códigos novos, `5` captura recusada (política, flag, proxy não confirmado, destino) e `6` captura que falhou (navegador, conexão, certificado, página). `2` também vale para URL inválida e saída que já existe, `74` para erro de gravação.
 
+**Fatia 5c-2 (`[--app-local] [--viewport LxA] [--full-page]`):** `2` também vale para viewport fora de 200x200 a 3840x2160; `5` também para página que abriu outra janela. Página acima de 16384 px sai cortada, com aviso no stderr e código `0` (ADR 0012).
+
 **Ação por teto:**
 
 | Teto | Ao passar |

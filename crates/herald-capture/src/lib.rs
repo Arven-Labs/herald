@@ -4,6 +4,7 @@
 mod browser;
 mod capture;
 mod managed_policy;
+mod options;
 mod policy;
 mod proxy;
 
@@ -17,4 +18,5 @@ mod policy_tests;
 mod proxy_tests;
 
 pub use capture::{capture, Capture, CaptureError, Report};
+pub use options::{CaptureOptions, MAX_HEIGHT, MAX_PAGE_HEIGHT, MAX_WIDTH, MIN_HEIGHT, MIN_WIDTH};
 pub use policy::{Target, TargetError};
