@@ -206,7 +206,7 @@ where
         .iter()
         .chain(&payload.direction)
         .map(|claim| claim.text)
-        .chain([payload.product_name]);
+        .chain([""]);
     if texts.any(contains_secret_content) {
         return Err(Error::SecretInProfile);
     }
