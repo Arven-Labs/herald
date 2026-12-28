@@ -22,6 +22,9 @@ pub const EXPORT_INVALID: &str =
 pub const EXPORT_FAILED: &str =
     "não foi possível gravar os textos nessa pasta; escolha outra e tente de novo";
 
+/// Texto fixo quando já há um seletor de export aberto (a tela pode ter sido recriada).
+pub const EXPORT_BUSY: &str = "já há uma exportação aberta; termine-a ou cancele-a e tente de novo";
+
 /// Trava contra um segundo seletor de export.
 #[derive(Debug, Default)]
 pub struct ExportGuard(ImportGuard);
@@ -46,10 +49,10 @@ pub fn failed_text(error: &ExportError) -> String {
     }
 }
 
-/// Exporta os textos. `Ok(None)`: cancelado, ou já havia um seletor aberto.
+/// Exporta os textos. `Ok(None)`: cancelado.
 ///
 /// # Errors
-/// Pacote fora do formato ou falha na gravação.
+/// Outro seletor aberto, pacote fora do formato ou falha na gravação.
 pub fn export_marketing_with(
     guard: &ExportGuard,
     product_name: &str,
@@ -59,7 +62,7 @@ pub fn export_marketing_with(
     pick: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<Option<String>, String> {
     let Some(_held) = guard.try_acquire() else {
-        return Ok(None);
+        return Err(EXPORT_BUSY.to_string());
     };
     // O pacote veio da webview: é relido com os mesmos limites da resposta da IA, antes do seletor.
     let pack = parse_marketing(&pack.to_string()).map_err(|_| EXPORT_INVALID.to_string())?;

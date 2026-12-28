@@ -121,6 +121,12 @@ export function MarketingPanel(props: Props) {
           </div>
         </div>
       )}
+      {/* Fora do bloco dos textos: a falha pode citar uma pasta incompleta, e eles já podem ser outros. */}
+      {props.exported !== null && "error" in props.exported && (
+        <p role="status" className="mt-2 break-all text-amber-400">
+          {props.exported.error}
+        </p>
+      )}
       {pack !== null && (
         <div className="mt-2">
           <p className="text-amber-400">
@@ -130,15 +136,9 @@ export function MarketingPanel(props: Props) {
           <button type="button" disabled={props.exporting} onClick={props.onExport} className={`${BUTTON} mt-2`}>
             Exportar textos
           </button>
-          {props.exported?.pack === pack && (
-            <p role="status" className={"path" in props.exported ? "mt-1 break-all text-zinc-300" : "mt-1 text-amber-400"}>
-              {"path" in props.exported ? (
-                <>
-                  Textos exportados para <bdi>{props.exported.path}</bdi>
-                </>
-              ) : (
-                props.exported.error
-              )}
+          {props.exported?.pack === pack && "path" in props.exported && (
+            <p role="status" className="mt-1 break-all text-zinc-300">
+              Textos exportados para <bdi>{props.exported.path}</bdi>
             </p>
           )}
           {(Object.keys(PACK_LABELS) as (keyof MarketingPack)[])

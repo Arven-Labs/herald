@@ -63,9 +63,12 @@ fn export_with(
     pack: &MarketingPack,
     hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
 ) -> Result<PathBuf, ExportError> {
-    let (campaign, folder) =
-        new_campaign(destination, hook).map_err(|_| ExportError { folder: None })?;
-    match fill(&campaign, &folder, info, pack, hook) {
+    let (marketing, name) = new_campaign(destination).map_err(|_| ExportError { folder: None })?;
+    let folder = destination.join("marketing").join(&name);
+    let filled = hook(Step::CampaignCreated(&folder))
+        .and_then(|()| open_dir(&marketing, &name))
+        .and_then(|campaign| fill(&campaign, &folder, info, pack, hook));
+    match filled {
         Ok(()) => Ok(folder),
         Err(_) => Err(ExportError {
             folder: Some(folder),
@@ -79,11 +82,9 @@ fn open_dir(parent: impl AsFd, name: &str) -> io::Result<OwnedFd> {
     Ok(openat(parent, name, flags, Mode::empty())?)
 }
 
-/// Cria a primeira `marketing/campaign-NNN` livre e a devolve aberta.
-fn new_campaign(
-    destination: &Path,
-    hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
-) -> io::Result<(OwnedFd, PathBuf)> {
+/// Cria a primeira `marketing/campaign-NNN` livre e devolve `marketing` aberta e o nome criado. A
+/// abertura da pasta nova fica com quem chama: a partir daqui, toda falha cita a pasta.
+fn new_campaign(destination: &Path) -> io::Result<(OwnedFd, String)> {
     // O destino é escolha explícita no seletor: um link aqui é seguido (ADR 0005, T5).
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
     let root = open(destination, flags, Mode::empty())?;
@@ -96,12 +97,7 @@ fn new_campaign(
     for number in 1..=MAX_CAMPAIGNS {
         let name = format!("campaign-{number:03}");
         match mkdirat(&marketing, name.as_str(), folders) {
-            Ok(()) => {
-                let folder = destination.join("marketing").join(&name);
-                hook(Step::CampaignCreated(&folder))?;
-                let campaign = open_dir(&marketing, &name)?;
-                return Ok((campaign, folder));
-            }
+            Ok(()) => return Ok((marketing, name)),
             Err(Errno::EXIST) => {}
             Err(error) => return Err(error.into()),
         }
@@ -187,7 +183,8 @@ fn markdown(items: &[String]) -> String {
     blocks.join("\n")
 }
 
-/// Cria um arquivo que ainda não existe e só volta depois de ele estar no disco.
+/// Cria um arquivo que ainda não existe e só volta depois do `fsync` do conteúdo. A pasta não é
+/// sincronizada: numa queda de energia, a entrada pode se perder (ADR 0014).
 fn write_new(
     folder: &OwnedFd,
     name: &str,
