@@ -28,19 +28,15 @@ pub(crate) fn is_export_copy(relative: &[u8]) -> bool {
     else {
         return false;
     };
-    COPY_FILES
-        .iter()
-        .any(|copy| name.eq_ignore_ascii_case(copy))
-        && copies.eq_ignore_ascii_case(b"copies")
+    COPY_FILES.contains(&name)
+        && copies == b"copies"
         && is_campaign_folder(campaign)
-        && marketing.eq_ignore_ascii_case(b"marketing")
+        && marketing == b"marketing"
 }
 
 /// `campaign-` seguido de três dígitos ASCII.
 fn is_campaign_folder(folder: &[u8]) -> bool {
     folder.split_at_checked(9).is_some_and(|(prefix, number)| {
-        prefix.eq_ignore_ascii_case(b"campaign-")
-            && number.len() == 3
-            && number.iter().all(u8::is_ascii_digit)
+        prefix == b"campaign-" && number.len() == 3 && number.iter().all(u8::is_ascii_digit)
     })
 }
