@@ -133,7 +133,7 @@ export function MarketingPanel(props: Props) {
             Textos gerados por IA: confira cada afirmação antes de publicar. O app não os guarda: somem ao
             fechar, trocar de projeto ou mudar o perfil. Exporte para manter uma cópia.
           </p>
-          <button type="button" disabled={props.exporting} onClick={props.onExport} className={`${BUTTON} mt-2`}>
+          <button type="button" disabled={false} onClick={props.onExport} className={`${BUTTON} mt-2`}>
             Exportar textos
           </button>
           {props.exported !== null && "path" in props.exported && props.exported.pack === pack && (
