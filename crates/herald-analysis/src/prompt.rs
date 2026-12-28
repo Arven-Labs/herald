@@ -229,7 +229,7 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn os_random() -> Result<[u8; DELIMITER_BYTES], Error> {
+pub(crate) fn os_random() -> Result<[u8; DELIMITER_BYTES], Error> {
     use std::io::Read;
     let mut bytes = [0_u8; DELIMITER_BYTES];
     std::fs::File::open("/dev/urandom")
@@ -269,7 +269,7 @@ fn request_with_prompt<F>(
     collected: &Collected,
     provider: &ProviderConfig,
     system: String,
-    mut random: F,
+    random: F,
 ) -> Result<ChatRequest, Error>
 where
     F: FnMut() -> Result<[u8; DELIMITER_BYTES], Error>,
@@ -286,7 +286,19 @@ where
             .collect(),
     };
     let payload = serde_json::to_string(&payload).map_err(|_| Error::Encode)?;
+    fenced_request(&provider.model, system, &payload, random)
+}
 
+/// Um pedido com o `payload` entre duas linhas de um delimitador aleatório que não aparece nele.
+pub(crate) fn fenced_request<F>(
+    model: &str,
+    system: String,
+    payload: &str,
+    mut random: F,
+) -> Result<ChatRequest, Error>
+where
+    F: FnMut() -> Result<[u8; DELIMITER_BYTES], Error>,
+{
     for _ in 0..DELIMITER_ATTEMPTS {
         let bytes = random()?;
         let delimiter = format!("{DELIMITER_PREFIX}{}", hex_encode(&bytes));
@@ -295,7 +307,7 @@ where
         }
         let user = format!("{delimiter}\n{payload}\n{delimiter}");
         return Ok(ChatRequest {
-            model: provider.model.clone(),
+            model: model.to_string(),
             messages: vec![
                 Message {
                     role: Role::System,
@@ -358,7 +370,7 @@ pub async fn complete_section(
 }
 
 /// Faz a chamada ao provedor e devolve o texto da resposta.
-async fn send(
+pub(crate) async fn send(
     config: &ProviderConfig,
     request: &ChatRequest,
     api_key: Option<&str>,
