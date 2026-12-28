@@ -157,7 +157,7 @@ fn fill(
 
     // Por último: uma pasta sem ele ficou incompleta. O nome só sai se poderia ser compartilhado.
     let name = info.product_name;
-    let shareable = name.len() <= MAX_NAME_BYTES && item_ok(name) && !contains_secret_content(name);
+    let shareable = name.len() < MAX_NAME_BYTES && item_ok(name) && !contains_secret_content(name);
     let file = InfoFile {
         product_name: shareable.then_some(name),
         language: info.language,
