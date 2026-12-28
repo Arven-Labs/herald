@@ -260,7 +260,6 @@ export function ProjectProfile(props: Props) {
     asked.version === version &&
     saved != null &&
     sameConfig(asked.provider, saved) &&
-    loadError === null &&
     profile != null &&
     sameContent(asked.profile, profile)
       ? asked

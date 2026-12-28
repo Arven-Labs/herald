@@ -406,6 +406,9 @@ fn a_pack_outside_the_shape_or_the_limits_is_refused() {
     }
     refused("tudo vazio", empty);
     refused("item de 4001 bytes", pack_json(&"a".repeat(4001)));
+    // Pontuação comum de anúncio não é invisível.
+    let punctuated = "“Rápido” — sem espera… • 24 h ‘já’ – agora";
+    assert!(parse_marketing(&pack_json(punctuated).to_string()).is_ok());
     for item in [
         "",
         "   ",
@@ -428,6 +431,14 @@ fn a_pack_outside_the_shape_or_the_limits_is_refused() {
         "a\u{feff}b",
         "a\u{e0100}b",
         "a\u{e01ef}b",
+        "a\u{ad}b",
+        "a\u{200c}b",
+        "a\u{2028}b",
+        "a\u{2029}b",
+        "a\u{2064}b",
+        "a\u{3164}b",
+        "a\u{fe00}b",
+        "a\u{fe0e}b",
     ] {
         refused(&format!("item {item:?}"), pack_json(item));
     }

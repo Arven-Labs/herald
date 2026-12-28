@@ -20,8 +20,10 @@ async function copyText(text: string): Promise<boolean> {
   } catch {
     const area = document.createElement("textarea");
     area.value = text;
+    area.style.position = "fixed";
+    const focused = document.activeElement;
     document.body.appendChild(area);
-    area.focus();
+    area.focus({ preventScroll: true });
     area.select();
     let copied = false;
     try {
@@ -30,6 +32,7 @@ async function copyText(text: string): Promise<boolean> {
       copied = false;
     }
     area.remove();
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
     return copied;
   }
 }

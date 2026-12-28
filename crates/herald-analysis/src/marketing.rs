@@ -4,6 +4,7 @@
 use std::slice::from_ref;
 
 use herald_ai::openai::ChatRequest;
+use herald_core::escape::is_invisible;
 use herald_core::secrets::contains_secret_content;
 use serde::{Deserialize, Serialize};
 
@@ -223,18 +224,15 @@ const MAX_ITEMS: usize = 10;
 /// Tamanho de um texto, em bytes. Hipótese de folga para uma descrição longa.
 const MAX_ITEM_BYTES: usize = 4000;
 
-/// O texto vai à tela e à área de transferência: controles, marcas e inversões de direção, espaços
-/// de largura zero e as etiquetas e seletores invisíveis do Unicode ficam de fora. As junções de
-/// emoji (U+200D, U+FE0F) passam.
+/// O texto vai à tela e à área de transferência: controles, separadores de linha do Unicode e tudo
+/// que não aparece na tela ficam de fora. As junções de emoji (U+200D, U+FE0F) passam.
 fn item_ok(item: &str) -> bool {
     item.len() <= MAX_ITEM_BYTES
         && !item.trim().is_empty()
         && !item.chars().any(|c| {
             (c.is_control() && c != '\n')
-                || matches!(c,
-                    '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2060}' | '\u{feff}'
-                    | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-                    | '\u{e0000}'..='\u{e007f}' | '\u{e0100}'..='\u{e01ef}')
+                || matches!(c, '\u{2028}' | '\u{2029}')
+                || (is_invisible(c) && !matches!(c, '\u{200d}' | '\u{fe0f}'))
         })
 }
 

@@ -38,16 +38,21 @@ const DEFAULT_IGNORABLE: &[(u32, u32)] = &[
     (0xE0000, 0xE0FFF),
 ];
 
+/// Caractere que não aparece na tela: a tabela acima.
+#[must_use]
+pub fn is_invisible(c: char) -> bool {
+    let cp = u32::from(c);
+    DEFAULT_IGNORABLE
+        .iter()
+        .any(|&(lo, hi)| (lo..=hi).contains(&cp))
+}
+
 fn passes(c: char) -> bool {
     use GeneralCategory as G;
     if c == ' ' {
         return true;
     }
-    let cp = u32::from(c);
-    if DEFAULT_IGNORABLE
-        .iter()
-        .any(|&(lo, hi)| (lo..=hi).contains(&cp))
-    {
+    if is_invisible(c) {
         return false;
     }
     matches!(

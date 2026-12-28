@@ -269,8 +269,11 @@ describe("os textos de marketing", () => {
     await generate();
     clipboard(() => Promise.reject(new Error("negado")));
     // O jsdom não tem `execCommand`: a reserva falha também.
-    fireEvent.click(screen.getAllByRole("button", { name: "Copiar" })[0]);
-    await screen.findByText(COPY_FAILED);
+    const first = screen.getAllByRole("button", { name: "Copiar" })[0];
+    fireEvent.click(first);
+    const warning = await screen.findByText(COPY_FAILED);
+    // Junto do item clicado, não no fim do painel.
+    expect(first.closest("li")).toContainElement(warning);
     expect(screen.queryByRole("button", { name: "Copiado" })).not.toBeInTheDocument();
   });
 
@@ -468,12 +471,26 @@ describe("os textos de marketing", () => {
       return true;
     });
     Object.defineProperty(document, "execCommand", { configurable: true, value: exec });
-    fireEvent.click(screen.getAllByRole("button", { name: "Copiar" })[0]);
-    await screen.findByRole("button", { name: "Copiado" });
-    expect(exec).toHaveBeenCalledWith("copy");
-    expect(copied).toEqual(["Título um"]);
-    expect(document.querySelector("body > textarea")).toBeNull();
-    Reflect.deleteProperty(document, "execCommand");
+    try {
+      const copy = screen.getAllByRole("button", { name: "Copiar" })[0];
+      copy.focus();
+      fireEvent.click(copy);
+      await screen.findByRole("button", { name: "Copiado" });
+      expect(exec).toHaveBeenCalledWith("copy");
+      expect(copied).toEqual(["Título um"]);
+      expect(document.querySelector("body > textarea")).toBeNull();
+      expect(document.activeElement).toBe(copy);
+    } finally {
+      Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
+  it("o provedor salvo trocado por fora tira a pergunta", async () => {
+    withProfile({ get_provider: inOrder(() => Promise.resolve(VIEW), () => Promise.resolve(OTHER)) });
+    await ask();
+    await openProfile();
+    await loaded(OTHER.base_url);
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
   });
 
   it("sem perfil não há botão", async () => {
