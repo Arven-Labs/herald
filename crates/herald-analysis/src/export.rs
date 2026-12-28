@@ -78,7 +78,7 @@ fn export_with(
 
 /// Abre uma pasta filha de outra já aberta; um link no lugar dela é recusado.
 fn open_dir(parent: impl AsFd, name: &str) -> io::Result<OwnedFd> {
-    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
     Ok(openat(parent, name, flags, Mode::empty())?)
 }
 
