@@ -1,4 +1,5 @@
-//! O que se pede do print: o tamanho da tela e se vai a página inteira.
+//! O que se pede do print (o tamanho da tela e se vai a página inteira) e o recorte que um print de
+//! página inteira usa.
 
 pub const MIN_WIDTH: u32 = 200;
 pub const MAX_WIDTH: u32 = 3840;

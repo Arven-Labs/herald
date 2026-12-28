@@ -38,8 +38,9 @@ pub struct Capture {
     pub png: Vec<u8>,
     /// Pedidos da página que o proxy barrou.
     pub blocked: u64,
-    /// Só em página inteira: a altura medida passou do teto. Não diz nada sobre a largura nem sobre
-    /// conteúdo que apareceu depois da medida.
+    /// Só em página inteira: a altura passou do teto antes ou logo depois do print. `false` não
+    /// garante a página toda: a altura que continua mudando depois do 2º print fica de fora, e a
+    /// largura além da tela não é avisada.
     pub height_capped: bool,
 }
 
@@ -105,14 +106,19 @@ const NAVIGATION: Duration = Duration::from_secs(30);
 /// Para o navegador fechar antes de ser morto.
 const CLOSE: Duration = Duration::from_secs(5);
 
-/// Permissões que o Chrome concede sem perguntar. As que abririam pergunta o headless já nega.
-const GRANTED_WITHOUT_ASKING: [&str; 6] = [
+/// Permissões negadas antes de abrir a página: as que medimos concedidas sem pergunta e as que uma
+/// política do sistema poderia liberar. Não é a lista completa do Chrome (ADR 0012).
+const DENIED: [&str; 10] = [
     "accelerometer",
     "gyroscope",
     "magnetometer",
     "background-sync",
     "payment-handler",
     "screen-wake-lock",
+    "geolocation",
+    "notifications",
+    "camera",
+    "microphone",
 ];
 
 /// O que se pede de uma captura.
@@ -329,30 +335,39 @@ async fn whole_height(page: &Page, viewport: u32) -> Result<(u32, bool), Capture
     Ok(page_height(metrics.css_content_size.height, viewport))
 }
 
-/// O PNG e se a altura passou do teto. A página inteira é um recorte além da tela, sem mudar o que
-/// o CSS considera tela (um `100vh` continua do mesmo tamanho).
+/// O PNG e se a altura passou do teto. A página inteira é um recorte além da tela, e um `100vh`
+/// sai do mesmo tamanho; a página recebe um `resize` enquanto o print sai.
 async fn print(page: &Page, options: &CaptureOptions) -> Result<(Vec<u8>, bool), CaptureError> {
     let broken = |_| CaptureError::Browser;
     if !options.full_page {
         let params = ScreenshotParams::builder().build();
         return Ok((page.screenshot(params).await.map_err(broken)?, false));
     }
-    let (height, before) = whole_height(page, options.height).await?;
-    let clip = Clip {
-        x: 0.0,
-        y: 0.0,
-        width: f64::from(options.width),
-        height: f64::from(height),
-        scale: 1.0,
+    let shot = |height: u32| {
+        let clip = Clip {
+            x: 0.0,
+            y: 0.0,
+            width: f64::from(options.width),
+            height: f64::from(height),
+            scale: 1.0,
+        };
+        let params = ScreenshotParams::builder()
+            .clip(clip)
+            .capture_beyond_viewport(true)
+            .build();
+        page.screenshot(params)
     };
-    let params = ScreenshotParams::builder()
-        .clip(clip)
-        .capture_beyond_viewport(true)
-        .build();
-    let png = page.screenshot(params).await.map_err(broken)?;
-    // A página pode ter crescido enquanto o print saía.
-    let (_, after) = whole_height(page, options.height).await?;
-    Ok((png, before || after))
+    let (height, before) = whole_height(page, options.height).await?;
+    let png = shot(height).await.map_err(broken)?;
+    let (now, after) = whole_height(page, options.height).await?;
+    if now == height {
+        return Ok((png, before || after));
+    }
+    // A altura mudou enquanto o print saía: mais um, na altura nova. Só um, porque uma página que
+    // cresce sem parar não teria fim.
+    let png = shot(now).await.map_err(broken)?;
+    let (_, last) = whole_height(page, options.height).await?;
+    Ok((png, after || last))
 }
 
 async fn session(
@@ -382,7 +397,7 @@ async fn session(
     page.execute(SetTouchEmulationEnabledParams::new(false))
         .await
         .map_err(broken)?;
-    for name in GRANTED_WITHOUT_ASKING {
+    for name in DENIED {
         browser
             .execute(SetPermissionParams::new(
                 PermissionDescriptor::new(name),
