@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-28 — Sessão 28, P-19 (1): o scan ignora o export
+
+- **Sessão individual, plano aprovado pelo dono** (#468). Não conta para o produto da vez (anchor).
+- **Entrega:** `marketing/campaign-NNN/copies/<um dos 9 grupos>.md` é listado como `ignorado: caminho de export do herald` e não é aberto. ADRs 0005, 0006 e 0014, P-19.
+- **Decidido pelo dono:** reconhecer pelo caminho; ignorar caixa; o rótulo.
+- **CI:** rodadas vermelhas em `afbec14` (3 testes do núcleo) e `98e640f` (1, export seguido de varredura). Os testes `an_exported_copy_outside_docs…` e `a_path_that_only_looks_like…` passaram de primeira (caracterização). O teste `an_oversized_or_unreadable…` e o caso `campaign-01a` entraram depois das revisões, sem rodada vermelha. Verde em `f074807`.
+- **Revisões:** `arquiteto` e `security-auditor` no plano; `security-auditor` e `adversarial-reviewer` no diff (`67f9b02`), sem achado crítico, alto ou médio de segurança. Depois delas entraram só testes, comentários e ADRs, sem releitura.
+- **Mutações:** base `f074807`, #469 a #484, fechadas. 15 caíram nos testes previstos; a m08 (#476) parou no Clippy e não conta, refeita como m08b (#484).
+- **Não verificado:** disco que não diferencia maiúsculas e a tela do app com o rótulo novo.
+- **Próximo:** não escolhido. Ver P-18 (1) e o resto da fatia 6 (ADR 0006, "Atualização da fatia 6").
+
 ### 2026-12-28 — Sessão 27, fatia 6b: exportar os textos de marketing
 
 - **Sessão individual, plano aprovado pelo dono** (#440). Não conta para o produto da vez (anchor).
