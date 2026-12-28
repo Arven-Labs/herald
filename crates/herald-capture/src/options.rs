@@ -65,7 +65,11 @@ mod tests {
             let options = CaptureOptions::new(width, height).expect("inside");
             assert_eq!((options.width, options.height), (width, height));
             assert!(!options.full_page);
-            assert!(options.full_page().full_page);
+            let whole = options.full_page();
+            assert_eq!(
+                (whole.width, whole.height, whole.full_page),
+                (width, height, true)
+            );
         }
         for (width, height) in [
             (0, 0),

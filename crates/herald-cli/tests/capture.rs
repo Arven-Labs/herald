@@ -130,13 +130,42 @@ fn the_screen_and_the_whole_page_come_from_the_options() {
     assert_eq!(text(&output.stderr), "");
     assert_eq!(size(&visible), (390, 844));
     let whole = path(&dir, "b.png");
-    let output = herald(&["capture", &url, &whole, "--full-page", "--app-local"]);
+    let output = herald(&[
+        "capture",
+        &url,
+        &whole,
+        "--full-page",
+        "--viewport",
+        "390x844",
+        "--app-local",
+    ]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stderr),
         "herald: aviso: a página é mais alta que 16384 px; o print foi cortado\n"
     );
-    assert_eq!(size(&whole), (1280, 16384));
+    assert_eq!(size(&whole), (390, 16384));
+}
+
+#[test]
+fn the_url_is_checked_before_the_viewport_and_the_viewport_before_the_output() {
+    let dir = Dir::new();
+    let out = path(&dir, "a.png");
+    fs::write(&out, "mine").expect("write");
+    for (url, message) in [
+        (
+            "a.test",
+            "URL inválida; use um endereço http:// ou https://",
+        ),
+        (
+            "http://a.test",
+            "viewport inválido; use LARGURAxALTURA, de 200x200 a 3840x2160",
+        ),
+    ] {
+        let output = herald(&["capture", url, &out, "--viewport", "1x1"]);
+        assert_eq!(output.status.code(), Some(2), "{url}");
+        assert_eq!(text(&output.stderr), format!("herald: {message}\n"));
+    }
 }
 
 #[test]

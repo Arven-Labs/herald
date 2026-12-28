@@ -696,6 +696,55 @@ fn a_page_taller_than_the_cap_is_cut_and_says_so() {
     assert_ne!(near("red"), near("blue"));
 }
 
+/// Uma página de 3000 px que muda de altura no `resize` que o próprio print dispara.
+#[test]
+fn a_page_that_grows_while_it_is_printed_is_printed_again() {
+    let _serial = serial();
+    for (grown, size_of, capped) in [
+        ("5000px", (1280, 5000), false),
+        ("20000px", (1280, 16384), true),
+    ] {
+        let body = format!(
+            "<style>body{{margin:0}}</style><div id=d style=height:3000px;background:blue></div>\
+             <script>addEventListener('resize',()=>d.style.height='{grown}')</script>"
+        );
+        let (shot, said) = png(&whole_page(), &body);
+        assert_eq!((size(&shot), said), (size_of, capped), "{grown}");
+    }
+}
+
+#[test]
+fn the_whole_page_of_a_slow_redirect_by_script_is_the_destination() {
+    let _serial = serial();
+    let (addr, _) = server(|path| {
+        if path == "/" {
+            page(
+                "white",
+                "<script>onload=()=>setTimeout(()=>location='/next',100)</script>",
+            )
+        } else {
+            Reply::Slow(
+                "<!doctype html><link rel=icon href=data:,><body style=margin:0>\
+                 <div style=height:3000px;background:blue></div>"
+                    .to_owned(),
+            )
+        }
+    });
+    let capture = whole_page().capture(&local_app(addr)).result;
+    assert_eq!(size(&capture.expect("capture").png), (1280, 3000));
+}
+
+/// Um prerender é uma página para o protocolo, e não é uma janela que o site abriu.
+#[test]
+fn a_prerendered_page_is_not_a_new_window() {
+    let _serial = serial();
+    let rules = "<script type=speculationrules>{\"prerender\":[{\"source\":\"list\",\
+                 \"urls\":[\"/next\"],\"eagerness\":\"immediate\"}]}</script>";
+    let (report, paths) = shot_of(&Run::new(), rules);
+    assert!(paths.iter().any(|p| p == "/next"), "{paths:?}");
+    report.result.expect("capture");
+}
+
 #[test]
 fn a_window_opened_by_a_click_refuses_the_capture() {
     let _serial = serial();
@@ -727,11 +776,12 @@ fn a_window_asked_without_a_click_does_not_open() {
 fn permissions_the_browser_grants_without_asking_are_denied() {
     let _serial = serial();
     let script = "<script>onload=()=>Promise.all(['accelerometer','gyroscope','magnetometer',\
-        'background-sync','payment-handler','screen-wake-lock']\
+        'background-sync','payment-handler','screen-wake-lock','geolocation','notifications',\
+        'camera','microphone']\
         .map(name=>navigator.permissions.query({name}).then(p=>p.state)))\
         .then(states=>fetch('/perm?'+states))</script>";
     let (report, paths) = shot_of(&Run::new(), script);
     report.result.expect("capture");
-    let denied = "/perm?denied,denied,denied,denied,denied,denied";
+    let denied = "/perm?denied,denied,denied,denied,denied,denied,denied,denied,denied,denied";
     assert!(paths.iter().any(|p| p == denied), "{paths:?}");
 }
