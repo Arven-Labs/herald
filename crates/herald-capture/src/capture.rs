@@ -39,8 +39,8 @@ pub struct Capture {
     /// Pedidos da página que o proxy barrou.
     pub blocked: u64,
     /// Só em página inteira: a altura passou do teto antes ou logo depois do print. `false` não
-    /// garante a página toda: o que muda depois da última medida fica de fora, e a largura além da
-    /// tela não é avisada.
+    /// garante a página toda: o que muda depois da medida usada no print entregue fica de fora, e a
+    /// largura além da tela não é avisada.
     pub height_capped: bool,
 }
 
