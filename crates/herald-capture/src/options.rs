@@ -51,7 +51,7 @@ impl CaptureOptions {
 /// A altura do recorte de página inteira e se o conteúdo passou do teto.
 pub(crate) fn page_height(content: f64, viewport: u32) -> (u32, bool) {
     // `max` e `min` ignoram um NaN.
-    let height = content.ceil().max(f64::from(viewport));
+    let height = content.floor().max(f64::from(viewport));
     let cap = f64::from(MAX_PAGE_HEIGHT);
     (height.min(cap) as u32, height > cap)
 }
