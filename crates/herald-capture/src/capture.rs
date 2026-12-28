@@ -368,7 +368,7 @@ async fn print(page: &Page, options: &CaptureOptions) -> Result<(Vec<u8>, bool),
     drop(png);
     let png = shot(now).await.map_err(broken)?;
     let (_, last) = whole_height(page, options.height).await?;
-    Ok((png, after || last))
+    Ok((png, after && !last))
 }
 
 async fn session(
