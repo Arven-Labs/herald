@@ -135,7 +135,7 @@ fn payload(profile: &ProductProfile) -> Payload<'_> {
     ];
     Payload {
         product_name: &product_name.text,
-        facts: claims(&about_the_product, |basis| basis == Basis::Confirmed),
+        facts: claims(&about_the_product, |basis| basis != Basis::Assumed),
         direction: claims(&guidance, |_| true),
     }
 }
