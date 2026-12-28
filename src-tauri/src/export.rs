@@ -44,7 +44,7 @@ pub fn failed_text(error: &ExportError) -> String {
         None => EXPORT_FAILED.to_string(),
         Some(folder) => format!(
             "{EXPORT_FAILED}. A pasta {} ficou incompleta e pode ser apagada",
-            escape(folder.as_os_str().as_bytes())
+            folder.display()
         ),
     }
 }
