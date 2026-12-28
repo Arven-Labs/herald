@@ -112,7 +112,7 @@ const DENIED: [&str; 10] = [
     "accelerometer",
     "gyroscope",
     "magnetometer",
-    "background-sync",
+    "midi",
     "payment-handler",
     "screen-wake-lock",
     "geolocation",
