@@ -142,6 +142,67 @@ try {
   const r = await wd("POST", `/session/${sessionId}/execute/async`, { script: PROBE, args: [] });
   console.log("probe:", JSON.stringify(r));
 
+  // MEDIÇÃO DESCARTÁVEL (fatia 6a): copiar por JavaScript funciona na janela real?
+  const s = `/session/${sessionId}`;
+  await wd("POST", `${s}/execute/sync`, {
+    script: `
+      window.__copy = {};
+      const box = document.createElement("div");
+      box.style = "position:fixed;top:0;left:0;z-index:99999;background:white;color:black";
+      const field = (id) => { const t = document.createElement("textarea"); t.id = id; box.appendChild(t); return t; };
+      const button = (id, fn) => { const b = document.createElement("button"); b.id = id; b.textContent = id; b.addEventListener("click", fn); box.appendChild(b); };
+      field("src").value = "NATIVO-ctrl-c";
+      field("p0"); field("p1"); field("p2");
+      button("api", () => {
+        window.__copy.hasClipboard = typeof navigator.clipboard;
+        window.__copy.secure = window.isSecureContext;
+        try {
+          navigator.clipboard.writeText("VIA-writeText").then(
+            () => { window.__copy.write = "resolveu"; },
+            (e) => { window.__copy.write = "recusou " + String(e); },
+          );
+        } catch (e) { window.__copy.write = "lançou " + String(e); }
+      });
+      button("exec", () => {
+        const t = document.createElement("textarea");
+        t.value = "VIA-execCommand";
+        box.appendChild(t);
+        t.select();
+        window.__copy.exec = document.execCommand("copy");
+        t.remove();
+      });
+      document.body.appendChild(box);
+    `,
+    args: [],
+  });
+  const el = async (css) =>
+    Object.values(await wd("POST", `${s}/element`, { using: "css selector", value: css }))[0];
+  const click = async (css) => wd("POST", `${s}/element/${await el(css)}/click`, {});
+  const keys = async (css, text) => wd("POST", `${s}/element/${await el(css)}/value`, { text });
+  const read = (id) =>
+    wd("POST", `${s}/execute/sync`, { script: `return document.getElementById("${id}").value;`, args: [] });
+  const pause = () => new Promise((done) => setTimeout(done, 1000));
+  const CTRL = "\uE009";
+  await keys("#src", `${CTRL}a`);
+  await keys("#src", `${CTRL}c`);
+  await keys("#p0", `${CTRL}v`);
+  await pause();
+  console.log("medicao controle (ctrl+c / ctrl+v):", JSON.stringify(await read("p0")));
+  await click("#api");
+  await pause();
+  await keys("#p1", `${CTRL}v`);
+  await pause();
+  console.log("medicao colado depois de writeText:", JSON.stringify(await read("p1")));
+  await click("#exec");
+  await pause();
+  await keys("#p2", `${CTRL}v`);
+  await pause();
+  console.log("medicao colado depois de execCommand:", JSON.stringify(await read("p2")));
+  console.log(
+    "medicao estado:",
+    JSON.stringify(await wd("POST", `${s}/execute/sync`, { script: "return window.__copy;", args: [] })),
+  );
+
   check("a janela tem o título herald", title === "herald" && r.title === "herald", [title, r.title]);
   check("o React montou sob a CSP (#root com conteúdo e botão)", r.rootLen > 0 && r.hasButton === true, [
     r.rootLen,
