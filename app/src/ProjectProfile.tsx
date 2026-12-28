@@ -259,7 +259,7 @@ export function ProjectProfile(props: Props) {
     asked !== null &&
     asked.version === version &&
     saved != null &&
-    sameConfig(asked.provider, saved) &&
+    (sameConfig(asked.provider, saved) || saved.model !== "") &&
     profile != null &&
     sameContent(asked.profile, profile)
       ? asked
