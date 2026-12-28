@@ -479,7 +479,7 @@ async fn session(
     if windows(browser)
         .await?
         .iter()
-        .any(|window| !already_open.contains(window))
+        .all(|window| !already_open.contains(window))
     {
         return Err(CaptureError::NewWindow);
     }
