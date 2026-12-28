@@ -104,7 +104,7 @@ pub(crate) fn parse(args: &[OsString]) -> Option<Args<'_>> {
     while let Some(option) = options.next() {
         match option.to_str()? {
             "--app-local" if !parsed.local_app => parsed.local_app = true,
-            "--full-page" if !parsed.full_page => parsed.full_page = true,
+            "--full-page" => parsed.full_page = true,
             "--viewport" if parsed.viewport.is_none() => {
                 parsed.viewport = Some(options.next().filter(|value| !is_option(value))?);
             }
