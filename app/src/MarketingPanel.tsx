@@ -122,7 +122,7 @@ export function MarketingPanel(props: Props) {
         </div>
       )}
       {/* Fora do bloco dos textos: a falha pode citar uma pasta incompleta, e eles já podem ser outros. */}
-      {props.exported !== null && "error" in props.exported && (
+      {pack !== null && props.exported !== null && "error" in props.exported && (
         <p role="status" className="mt-2 break-all text-amber-400">
           {props.exported.error}
         </p>
