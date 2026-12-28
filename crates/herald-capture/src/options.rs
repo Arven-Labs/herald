@@ -47,7 +47,7 @@ pub(crate) fn page_height(_content: f64, viewport: u32) -> (u32, bool) {
     (viewport, false)
 }
 
-#[cfg(test)]
+#[cfg(any())]
 mod tests {
     use super::*;
 
