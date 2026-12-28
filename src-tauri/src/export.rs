@@ -76,5 +76,5 @@ pub fn export_marketing_with(
     };
     let folder =
         export_campaign(&destination, &info, &pack).map_err(|error| failed_text(&error))?;
-    Ok(Some(escape(folder.as_os_str().as_bytes())))
+    Ok(Some(folder.display().to_string()))
 }
