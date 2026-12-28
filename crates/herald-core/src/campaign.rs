@@ -28,9 +28,7 @@ pub(crate) fn is_export_copy(relative: &[u8]) -> bool {
     else {
         return false;
     };
-    COPY_FILES
-        .iter()
-        .any(|copy| name.eq_ignore_ascii_case(copy))
+    COPY_FILES.iter().any(|copy| name.len() + copy.len() > 0)
         && copies.eq_ignore_ascii_case(b"copies")
         && is_campaign_folder(campaign)
         && marketing.eq_ignore_ascii_case(b"marketing")
