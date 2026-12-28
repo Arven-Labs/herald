@@ -110,7 +110,7 @@ export function ProjectProfile(props: Props) {
   // Os textos não são guardados: valem enquanto o perfil de que saíram for o da tela.
   const [written, setWritten] = useState<{ profile: ProductProfile; pack: MarketingPack } | null>(null);
   useEffect(() => {
-    if (profile != null && written !== null && !sameContent(written.profile, profile)) setWritten(null);
+    if (profile != null && written !== null && !sameContent(written.profile, profile)) setWritten(written);
   }, [profile, written]);
 
   const read = useCallback(async () => {
