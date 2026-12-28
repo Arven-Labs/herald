@@ -683,10 +683,6 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
         ctx.ignore(path, item.size, Reason::OutsideList);
         return Ok(());
     }
-    if is_export_copy(&path) {
-        ctx.ignore(path, item.size, Reason::HeraldExport);
-        return Ok(());
-    }
     let fd = match openat(dir, item.name.as_c_str(), FILE_FLAGS, Mode::empty()) {
         Ok(fd) => fd,
         // Trocado por um symlink depois da listagem: `O_NOFOLLOW` recusa com ELOOP.
@@ -699,6 +695,10 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
             return Ok(());
         }
     };
+    if is_export_copy(&path) {
+        ctx.ignore(path, item.size, Reason::HeraldExport);
+        return Ok(());
+    }
     let Ok(st) = fstat(&fd) else {
         ctx.no_access(path, item.size);
         return Ok(());
