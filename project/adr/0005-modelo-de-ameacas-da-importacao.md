@@ -92,3 +92,6 @@ Controles abaixo que **não** estão nessas três decisões são **proposta dest
 - **T3:** nos `.md` exportados, cada texto da IA vai num bloco de código com a cerca maior que as crases dele (ADR 0014).
 - **T5, na escrita:** pastas abertas sem seguir link e arquivos com `O_EXCL`, relativos à pasta já aberta. O destino escolhido pode ser um link.
 - **T13:** ver os textos na tela antes de exportar é a confirmação. O pacote sai `0755`/`0644`, não `0600`, porque é feito para ser compartilhado.
+
+## Atualização (2026-12-28, P-19 (1)): o export não volta ao prompt
+Depois da lista de permissão e antes de abrir o arquivo, o scan ignora os caminhos em que o export grava (ADR 0014). É filtro só pelo nome, então não é defesa contra um repositório hostil: ele só reduz o que é enviado.

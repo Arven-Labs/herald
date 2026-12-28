@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use herald_analysis::{export_campaign, CampaignInfo, ExportError, Language, MarketingPack, Style};
+use herald_core::limits::Limits;
+use herald_core::scan::{collect, Decision, Reason};
 use serde_json::{json, Value};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -241,4 +243,28 @@ fn a_name_that_could_not_be_shared_is_left_out() {
     let limit = "x".repeat(200);
     let folder = export(destination.path(), &limit, &pack()).expect("exportar");
     assert_eq!(info_of(&folder)["product_name"], limit.as_str());
+}
+
+/// O que o export grava dentro do próprio repositório não volta à análise (P-19). É este teste que
+/// une os nomes do export à regra do `herald-core`.
+#[test]
+fn texts_exported_into_the_repository_are_not_collected_again() {
+    let repo = TempDir::new();
+    fs::write(repo.path().join("README.md"), "# Loja").expect("readme");
+    let docs = repo.path().join("docs");
+    fs::create_dir(&docs).expect("docs");
+    export(&docs, "Loja", &pack()).expect("primeira campanha");
+    export(&docs, "Loja", &pack()).expect("segunda campanha");
+
+    let got = collect(repo.path(), &Limits::default()).expect("a raiz é válida");
+
+    let ignored = got
+        .scan()
+        .entries()
+        .iter()
+        .filter(|e| e.decision() == Decision::Ignored(Reason::HeraldExport))
+        .count();
+    assert_eq!(ignored, 18, "{:?}", got.scan().entries());
+    let collected: Vec<&[u8]> = got.contents().iter().map(|c| c.path()).collect();
+    assert_eq!(collected, vec![b"README.md".as_slice()]);
 }

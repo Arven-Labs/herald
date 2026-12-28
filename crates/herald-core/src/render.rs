@@ -12,7 +12,7 @@ use crate::scan::{Ceiling, Decision, Reason, Scan, Status};
 /// A ordem das linhas do resumo (a de declaração de `Reason`). `reason_text` é um `match`
 /// exaustivo: um `Reason` novo não compila até ganhar texto, mas só aparece no resumo se entrar
 /// aqui também, e nada confere isso (limite conhecido: o compilador não enumera variantes).
-const ORDER: [Reason; 12] = [
+const ORDER: [Reason; 13] = [
     Reason::OutsideList,
     Reason::Secret,
     Reason::SecretContent,
@@ -25,6 +25,7 @@ const ORDER: [Reason; 12] = [
     Reason::SpecialFile,
     Reason::OtherDevice,
     Reason::Gitignore,
+    Reason::HeraldExport,
 ];
 
 fn reason_text(reason: Reason) -> &'static str {
@@ -41,6 +42,7 @@ fn reason_text(reason: Reason) -> &'static str {
         Reason::SpecialFile => "arquivo especial",
         Reason::OtherDevice => "outro dispositivo",
         Reason::Gitignore => "gitignore",
+        Reason::HeraldExport => "caminho de export do herald",
     }
 }
 
@@ -209,6 +211,7 @@ ignorado: nome parece segredo\t1\n";
         t.symlink(std::path::Path::new("README.md"), "docs/link.md");
         t.fifo("docs/pipe.md");
         t.write("docs/other.rs", b"x");
+        t.write("docs/marketing/campaign-001/copies/ads.md", b"x");
         let text = render(b"/r", &run(&t));
         let user = section(&text, "== usuário ==");
         let find = |path: &str| -> String {
@@ -235,6 +238,10 @@ ignorado: nome parece segredo\t1\n";
                 "docs/pipe.md\tignorado: arquivo especial\t0",
             ),
             ("docs/other.rs", "docs/other.rs\tignorado: fora da lista\t1"),
+            (
+                "docs/marketing/campaign-001/copies/ads.md",
+                "docs/marketing/campaign-001/copies/ads.md\tignorado: caminho de export do herald\t1",
+            ),
         ]
         .iter()
         .filter(|(path, want)| find(path) != *want)
@@ -251,6 +258,7 @@ ignorado: nome parece segredo\t1\n";
             "ignorado: gitignore\t1",
             "ignorado: symlink\t1",
             "ignorado: arquivo especial\t1",
+            "ignorado: caminho de export do herald\t1",
             // `docs/other.rs` e o próprio `.gitignore`, que está fora da lista de permissão.
             "ignorado: fora da lista\t2",
         ] {
