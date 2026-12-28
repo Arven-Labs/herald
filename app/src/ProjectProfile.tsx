@@ -248,7 +248,6 @@ export function ProjectProfile(props: Props) {
     setPreview(null);
     setError(null);
     // A falha da exportação já foi vista; ao lado de textos novos pareceria falar deles.
-    setExported((last) => (last !== null && "error" in last ? null : last));
     setAsked({ profile: shownProfile, provider: configOf(saved), version });
   }
 
