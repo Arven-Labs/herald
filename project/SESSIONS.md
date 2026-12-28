@@ -2,6 +2,20 @@
 
 Mais recente no topo.
 
+### 2026-12-28 — Sessão 25, fatia 5c-2: janela nova, permissões, tela e página inteira
+
+- **Sessão individual, plano aprovado pelo dono** (#390). Não conta para o produto da vez (anchor).
+- **Entrega:** `herald capture <url> <saida.png> [--app-local] [--viewport LxA] [--full-page]`; janela nova recusa (código 5); permissões negadas; toque desligado. ADRs 0005, 0006, 0012 e P-08 atualizados.
+- **Decidido pelo dono:** um PR; acima de 16384 px cortar e avisar; conferir e recusar a janela nova; manter o teto depois de ver a memória do pior caso; retirar o teste de prerender.
+- **Medido antes do código** (#389, run 52201847174): a 5c-1 capturava com emulação de toque ligada; o `100vh` não estica; custo do pior caso na ADR 0012.
+- **CI:** rodadas vermelhas em `c7cbad5` (8 caíram), `4de74a2` (4, unitários da CLI, #391), `f365e6e` (3, processo da CLI, #391) e `ab0ba20` (2, achados das revisões). Nasceram verdes: janela pedida sem clique, redirecionamento lento com `--full-page` e ordem dos erros (caracterização). O teste da janela por clique caiu primeiro na premissa; a recusa foi provada pelas mutações. 17 testes novos.
+- **Prerender:** o teste com a premissa "`/next` foi pedido" passava sem prerender; exigindo que o documento rodasse, caiu (`50f07cc`, run 52208526142). Retirado.
+- **Revisões:** `security-auditor` e `arquiteto` no plano; os dois e o `adversarial-reviewer` no diff; auditor e revisor nos dois deltas. Sem achado crítico ou alto. Corrigidos: página que cresce durante o print saía cortada sem aviso; permissões que uma política liberaria; `--viewport` com `--full-page` sem teste.
+- **Mutações:** 19, base `4c2855d` (#392 a #410, fechados), todas caíram nos testes previstos, com duas diferenças: na m09 caiu também o teste da página que cresce; na m12 (`floor` no lugar de `ceil`) caiu só o unitário, e o caso de 3000,5 px no navegador passou.
+- **Não verificado:** o Chromium do Arch, captura `https` com sucesso, se o `setPermission` vence uma política, o custo com o print refeito.
+- **Falta o dono:** `herald capture https://example.com /tmp/ex.png --viewport 390x844 --full-page` no seu PC.
+- **Próximo:** não li o que vem depois da fatia 5 na ADR 0006.
+
 ### 2026-12-27 — Sessão 24, fatia 5c-1: `herald capture` tira um print pelo proxy
 
 - **Sessão individual, plano aprovado pelo dono** (#370). Não conta para o produto da vez (anchor).
