@@ -24,7 +24,7 @@ async function copyText(text: string): Promise<boolean> {
     const focused = document.activeElement;
     document.body.appendChild(area);
     area.focus({ preventScroll: true });
-    area.select();
+    area.setSelectionRange(0, 0);
     let copied = false;
     try {
       copied = document.execCommand("copy");
