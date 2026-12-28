@@ -39,8 +39,8 @@ pub struct Capture {
     /// Pedidos da página que o proxy barrou.
     pub blocked: u64,
     /// Só em página inteira: a altura passou do teto antes ou logo depois do print. `false` não
-    /// garante a página toda: a altura que continua mudando depois do 2º print fica de fora, e a
-    /// largura além da tela não é avisada.
+    /// garante a página toda: o que muda depois da última medida fica de fora, e a largura além da
+    /// tela não é avisada.
     pub height_capped: bool,
 }
 
@@ -364,7 +364,8 @@ async fn print(page: &Page, options: &CaptureOptions) -> Result<(Vec<u8>, bool),
         return Ok((png, before || after));
     }
     // A altura mudou enquanto o print saía: mais um, na altura nova. Só um, porque uma página que
-    // cresce sem parar não teria fim.
+    // cresce sem parar não teria fim. O 1º sai da memória antes: pode ter centenas de MB.
+    drop(png);
     let png = shot(now).await.map_err(broken)?;
     let (_, last) = whole_height(page, options.height).await?;
     Ok((png, after || last))
