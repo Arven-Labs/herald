@@ -149,12 +149,6 @@ fn fill(
         ("features.md", features),
         ("slogans.md", slogans),
     ];
-    for (name, items) in groups {
-        if !items.is_empty() {
-            write_new(&copies, name, &markdown(items), hook)?;
-        }
-    }
-
     // Por último: uma pasta sem ele ficou incompleta. O nome só sai se poderia ser compartilhado.
     let name = info.product_name;
     let shareable = name.len() <= MAX_NAME_BYTES && item_ok(name) && !contains_secret_content(name);
@@ -166,7 +160,14 @@ fn fill(
     };
     let mut json = serde_json::to_string_pretty(&file)?;
     json.push('\n');
-    write_new(campaign, "campaign-info.json", &json, hook)
+    write_new(campaign, "campaign-info.json", &json, hook)?;
+    for (name, items) in groups {
+        if !items.is_empty() {
+            write_new(&copies, name, &markdown(items), hook)?;
+        }
+    }
+
+    Ok(())
 }
 
 /// Cada texto num bloco de código, com a cerca maior que qualquer sequência de crases dele: o
