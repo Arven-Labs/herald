@@ -119,7 +119,7 @@ fn viewport(value: &OsStr) -> Option<CaptureOptions> {
     // `u32::from_str` aceitaria um `+`.
     let number = |text: &str| {
         text.bytes()
-            .all(|byte| byte.is_ascii_digit())
+            .any(|byte| byte.is_ascii_digit())
             .then(|| text.parse::<u32>().ok())
             .flatten()
     };
