@@ -192,7 +192,7 @@ pub(crate) fn run(args: &Args) -> ExitCode {
     if fs::symlink_metadata(out).is_ok() {
         return exists(out);
     }
-    let options = if args.full_page {
+    let options = if args.full_page && args.viewport.is_none() {
         options.full_page()
     } else {
         options
