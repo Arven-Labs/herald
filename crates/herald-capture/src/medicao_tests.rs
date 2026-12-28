@@ -138,7 +138,7 @@ async fn shot(page: &Page, width: f64, height: f64) -> Result<String, String> {
         .build();
     page.execute(params)
         .await
-        .map(|r| r.result.data.as_ref().to_owned())
+        .map(|r| AsRef::<str>::as_ref(&r.result.data).to_owned())
         .map_err(|e| e.to_string())
 }
 
