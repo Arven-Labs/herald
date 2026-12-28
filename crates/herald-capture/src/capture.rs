@@ -360,7 +360,7 @@ async fn print(page: &Page, options: &CaptureOptions) -> Result<(Vec<u8>, bool),
     let (height, before) = whole_height(page, options.height).await?;
     let png = shot(height).await.map_err(broken)?;
     let (now, after) = whole_height(page, options.height).await?;
-    if now == height {
+    if now == height || now > 0 {
         return Ok((png, before || after));
     }
     // A altura mudou enquanto o print saía: mais um, na altura nova. Só um, porque uma página que
