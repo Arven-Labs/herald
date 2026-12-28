@@ -490,7 +490,8 @@ describe("os textos de marketing", () => {
     await ask();
     await openProfile();
     await loaded(OTHER.base_url);
-    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+    // Pelo botão: a frase da pergunta mudaria junto com o endereço.
+    expect(screen.queryByRole("button", { name: "Enviar" })).not.toBeInTheDocument();
   });
 
   it("sem perfil não há botão", async () => {

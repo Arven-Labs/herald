@@ -24,7 +24,7 @@ O SPEC §5.5 pede textos de marketing a partir do perfil. É o terceiro comando 
 ## Limites conhecidos
 - **O modelo pode inventar,** ou afirmar o que veio em `direction`. O aviso na tela é a defesa.
 - **"Confirmado" é declarado pelo próprio modelo na análise** (P-17 (24)), a menos que a pessoa tenha trocado o selo; mudar só o texto mantém o selo.
-- **Invisíveis que passam:** U+200D e U+FE0F, mesmo repetidos, podem esconder dados. A recusa também pega texto legítimo com hífen opcional (U+00AD) ou seletor de texto (U+FE0E).
+- **Invisíveis que passam:** U+200D e U+FE0F, mesmo repetidos, podem esconder dados. A recusa também pega texto legítimo com hífen opcional (U+00AD) ou seletor de texto (U+FE0E), e as bandeiras de emoji feitas com etiquetas (Inglaterra, Escócia, País de Gales). U+FFF9 a U+FFFB, fora da tabela, também passam.
 - **Webview comprometida:** pode chamar o comando sem a pergunta, e pode gravar texto próprio com `save_profile`, trocar o destino com `save_provider` e enviá-lo. "Confirmar sempre" é garantia só da tela. A chave guardada não vai a outra origem. A defesa nativa da ADR 0010 tem de cobrir este comando.
 - **Varredura de segredo** é heurística (P-15) e olha um texto por vez; a recusa não diz o campo.
 - **Entrada:** o perfil só recusa vazio e NUL, então pode levar caracteres invisíveis ao provedor.
