@@ -198,7 +198,7 @@ where
     F: FnMut() -> Result<[u8; DELIMITER_BYTES], Error>,
 {
     let payload = payload(profile);
-    if payload.facts.is_empty() {
+    if payload.facts.is_empty() && payload.direction.is_empty() {
         return Err(Error::NoConfirmedClaims);
     }
     let mut texts = payload
