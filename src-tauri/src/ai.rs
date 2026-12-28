@@ -80,7 +80,7 @@ impl fmt::Debug for PreparedMarketing {
         f.debug_struct("PreparedMarketing")
             .field("provider", &self.provider)
             // O perfil leva texto do repositório e ainda não passou pela varredura de segredo.
-            .field("profile", &"<redigido>")
+            .field("profile", &self.profile)
             .field("api_key", &self.api_key.as_ref().map(|_| "<redigido>"))
             .finish()
     }
