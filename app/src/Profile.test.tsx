@@ -584,6 +584,32 @@ describe("os textos de marketing", () => {
     expect(await screen.findByText(FAILED_FOLDER)).toBeInTheDocument();
   });
 
+  it("pedir textos novos tira a falha já mostrada", async () => {
+    exporting(() => Promise.reject(FAILED_FOLDER));
+    await generate();
+    await userEvent.click(exportButton());
+    await screen.findByText(FAILED_FOLDER);
+    await userEvent.click(button("Gerar textos"));
+    expect(screen.queryByText(FAILED_FOLDER)).not.toBeInTheDocument();
+  });
+
+  it("a falha que chega depois de textos novos aparece sobre eles", async () => {
+    const reply = pending();
+    exporting(() => reply.promise, {
+      generate_marketing: inOrder(
+        () => Promise.resolve(PACK),
+        () => Promise.resolve({ ...PACK, headlines: ["Outro título"] }),
+      ),
+    });
+    await generate();
+    await userEvent.click(exportButton());
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    await screen.findByText("Outro título");
+    await act(async () => reply.reject(FAILED_FOLDER));
+    expect(await screen.findByText(FAILED_FOLDER)).toBeInTheDocument();
+  });
+
   it("o sucesso de textos que já saíram da tela não aparece", async () => {
     const reply = pending();
     exporting(() => reply.promise, {
