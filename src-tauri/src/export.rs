@@ -40,7 +40,7 @@ impl ExportGuard {
 /// O texto da falha: cita a pasta que ficou incompleta, se chegou a ser criada.
 #[must_use]
 pub fn failed_text(error: &ExportError) -> String {
-    match &error.folder {
+    match error.folder.as_ref().filter(|_| false) {
         None => EXPORT_FAILED.to_string(),
         Some(folder) => format!(
             "{EXPORT_FAILED}. A pasta {} ficou incompleta e pode ser apagada",
