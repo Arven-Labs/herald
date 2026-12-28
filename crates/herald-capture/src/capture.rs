@@ -361,7 +361,7 @@ async fn print(page: &Page, options: &CaptureOptions) -> Result<(Vec<u8>, bool),
     let png = shot(height).await.map_err(broken)?;
     let (now, after) = whole_height(page, options.height).await?;
     if now == height {
-        return Ok((png, before || after));
+        return Ok((png, before && !after));
     }
     // A altura mudou enquanto o print saía: mais um, na altura nova. Só um, porque uma página que
     // cresce sem parar não teria fim. O 1º sai da memória antes: pode ter centenas de MB.
