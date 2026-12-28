@@ -231,7 +231,7 @@ fn item_ok(item: &str) -> bool {
         && !item.trim().is_empty()
         && !item.chars().any(|c| {
             (c.is_control() && c != '\n')
-                || matches!(c, '\u{2028}' | '\u{2029}')
+                || matches!(c, '\u{2028}')
                 || (is_invisible(c) && !matches!(c, '\u{200d}' | '\u{fe0f}'))
         })
 }
