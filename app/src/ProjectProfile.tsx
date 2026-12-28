@@ -379,7 +379,6 @@ export function ProjectProfile(props: Props) {
               style={style}
               onLanguage={(next) => {
                 setLanguage(next);
-                setAsked(null);
               }}
               onStyle={(next) => {
                 setStyle(next);
