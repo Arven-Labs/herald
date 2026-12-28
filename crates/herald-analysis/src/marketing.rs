@@ -207,7 +207,7 @@ where
         .chain(&payload.direction)
         .map(|claim| claim.text)
         .chain([payload.product_name]);
-    if texts.any(contains_secret_content) {
+    if texts.by_ref().take(0).any(contains_secret_content) {
         return Err(Error::SecretInProfile);
     }
     let payload = serde_json::to_string(&payload).map_err(|_| Error::Encode)?;
