@@ -28,6 +28,7 @@ use rustix::fs::{fstat, openat, statat, AtFlags, Dir, FileType, Mode, OFlags, St
 use rustix::io::Errno;
 
 use crate::allow::classify;
+use crate::campaign::is_export_copy;
 use crate::gitignore;
 use crate::limits::Limits;
 use crate::secrets::{contains_secret_content, is_secret_path};
@@ -59,6 +60,8 @@ pub enum Reason {
     OtherDevice,
     /// Excluído por um `.gitignore` da própria árvore (ADR 0006, fatia 1b-1).
     Gitignore,
+    /// Caminho onde o export grava os textos gerados pela IA (ADR 0014): não volta à análise.
+    HeraldExport,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -657,9 +660,9 @@ fn grown_size(descriptor_len: Option<u64>, read: u64) -> u64 {
     descriptor_len.map_or(read, |len| len.max(read))
 }
 
-/// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, abrir sem seguir link, tipo e
-/// tamanho no descritor aberto, ler o conteúdo limitado a `max_file_bytes + 1`, teto, texto (NUL ou
-/// UTF-8 inválido em qualquer posição), segredo no conteúdo, e só então os tetos de aborto (só
+/// Decide um arquivo regular, na ordem: segredo, `.gitignore`, lista, caminho de export do herald
+/// (não é aberto), abrir sem seguir link, tipo e tamanho no descritor aberto, ler o conteúdo
+/// limitado a `max_file_bytes + 1`, teto, texto (NUL ou UTF-8 inválido em qualquer posição), segredo no conteúdo, e só então os tetos de aborto (só
 /// arquivo permitido conta). **Tamanho mostrado:** `len` lido em permitido, `não é texto` e
 /// `segredo no conteúdo`; o do descritor agora quando cresceu entre o `fstat` e a leitura (nunca
 /// menor que `len`, ver `grown_size`); o do `fstat`/`statat` quando o arquivo já chegava acima do
@@ -677,6 +680,10 @@ fn file(ctx: &mut Ctx<'_>, dir: &OwnedFd, item: &Listed, path: Vec<u8>) -> Resul
     }
     if classify(&path).is_none() {
         ctx.ignore(path, item.size, Reason::OutsideList);
+        return Ok(());
+    }
+    if is_export_copy(&path) {
+        ctx.ignore(path, item.size, Reason::HeraldExport);
         return Ok(());
     }
     let fd = match openat(dir, item.name.as_c_str(), FILE_FLAGS, Mode::empty()) {
@@ -1354,6 +1361,121 @@ mod tests {
         let s = run_with(&t, &l);
         assert_eq!(s.status(), Status::CeilingExceeded(Ceiling::PrunedEntries));
         assert!(s.entries().is_empty());
+    }
+
+    const EXPORT_NAMES: [&str; 9] = [
+        "headlines.md",
+        "subheadlines.md",
+        "short-descriptions.md",
+        "long-descriptions.md",
+        "ads.md",
+        "captions.md",
+        "calls-to-action.md",
+        "features.md",
+        "slogans.md",
+    ];
+
+    const EXPORT_IGNORED: Option<Decision> = Some(Decision::Ignored(Reason::HeraldExport));
+
+    #[test]
+    fn exported_copies_are_listed_but_never_collected() {
+        let t = Tree::new();
+        t.write("README.md", b"a");
+        let mut paths: Vec<String> = Vec::new();
+        for folder in [
+            "docs/marketing/campaign-001/copies",
+            "a/doc/marketing/campaign-999/copies",
+        ] {
+            paths.extend(EXPORT_NAMES.iter().map(|name| format!("{folder}/{name}")));
+        }
+        // Em disco que não diferencia caixa o export pode cair numa pasta já existente.
+        paths.extend(
+            [
+                "docs/Marketing/campaign-002/copies/ADS.md",
+                "docs/marketing/campaign-003/COPIES/ads.md",
+                "docs/marketing/Campaign-004/copies/ads.md",
+            ]
+            .map(String::from),
+        );
+        for path in &paths {
+            t.write(path, b"texto da IA");
+        }
+        let got = collect(t.root(), &Limits::default()).expect("a raiz é válida");
+        assert_readme_allowed(got.scan());
+        let wrong: Vec<String> = paths
+            .iter()
+            .filter(|p| decision(got.scan(), p) != EXPORT_IGNORED)
+            .map(|p| format!("{p}: {:?}", decision(got.scan(), p)))
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        let collected: Vec<String> = got
+            .contents()
+            .iter()
+            .map(|c| String::from_utf8_lossy(c.path()).into_owned())
+            .collect();
+        assert_eq!(collected, vec!["README.md".to_string()]);
+    }
+
+    #[test]
+    fn an_exported_copy_outside_docs_stays_outside_the_list() {
+        let t = Tree::new();
+        t.write("README.md", b"a");
+        t.write("marketing/campaign-001/copies/ads.md", b"x");
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(
+            decision(&s, "marketing/campaign-001/copies/ads.md"),
+            Some(Decision::Ignored(Reason::OutsideList))
+        );
+    }
+
+    #[test]
+    fn a_path_that_only_looks_like_an_export_is_allowed() {
+        let t = Tree::new();
+        let paths = [
+            "docs/marketing/campaign-001/brief.md",
+            "docs/marketing/campaign-001/copies/notas.md",
+            "docs/marketing/campaign-001/copies/ads.txt",
+            "docs/marketing/campaign-001/drafts/ads.md",
+            "docs/marketing/campaign-001/copies/sub/ads.md",
+            "docs/marketing/campaign-001/ads.md",
+            "docs/marketing/campaign-1/copies/ads.md",
+            "docs/marketing/campaign-0001/copies/ads.md",
+            "docs/marketing/campaign-abc/copies/ads.md",
+            "docs/marketing/launch-001/copies/ads.md",
+            "docs/marketing/workshop-001/copies/ads.md",
+            "docs/marketing/old/campaign-001/copies/ads.md",
+            "docs/campaign-001/copies/ads.md",
+            "docs/xmarketing/campaign-001/copies/ads.md",
+        ];
+        for path in paths {
+            t.write(path, b"a");
+        }
+        let s = run(&t);
+        let wrong: Vec<String> = paths
+            .iter()
+            .filter(|p| decision(&s, p) != Some(Decision::Allowed))
+            .map(|p| format!("{p}: {:?}", decision(&s, p)))
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn an_exported_copy_is_not_read_and_does_not_count_against_the_ceilings() {
+        let t = Tree::new();
+        t.write("README.md", b"a");
+        let copy = "docs/marketing/campaign-001/copies/ads.md";
+        t.write(copy, b"password = \"hunter2-and-more\"");
+        let s = run(&t);
+        assert_readme_allowed(&s);
+        assert_eq!(decision(&s, copy), EXPORT_IGNORED, "não é lido");
+
+        let t = Tree::new();
+        t.write("README.md", b"a");
+        t.write(copy, b"texto da IA");
+        let s = run_with(&t, &limits(|s| s.max_permitted_files = 1));
+        assert_eq!(s.status(), Status::Complete, "o export não conta");
+        assert_eq!(allowed(&s), vec!["README.md".to_string()]);
     }
 
     #[test]

@@ -12,6 +12,7 @@ compile_error!(
 );
 
 pub mod allow;
+mod campaign;
 pub mod escape;
 mod gitignore;
 pub mod limits;
