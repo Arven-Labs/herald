@@ -258,6 +258,7 @@ export function ProjectProfile(props: Props) {
     try {
       const pack = await generateMarketing(id, language, style, question.provider, question.profile);
       setWritten({ profile: question.profile, language, style, pack });
+      setExported((last) => (last !== null && "error" in last ? null : last));
     } catch (failure) {
       setError({ text: errorText(failure), focus: true });
       // A recusa pode ser porque o provedor ou o perfil salvos são outros: os dois são relidos.
