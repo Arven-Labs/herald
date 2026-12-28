@@ -425,7 +425,7 @@ export function ProjectProfile(props: Props) {
               exporting={exporting}
               exported={exported}
               onExport={() => {
-                if (written !== null) void exportTexts(written);
+                if (written !== null) void exportTexts({ ...written, language, style });
               }}
             />
             <ProfileView
