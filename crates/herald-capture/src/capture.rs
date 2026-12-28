@@ -115,7 +115,7 @@ const DENIED: [&str; 10] = [
     "background-sync",
     "payment-handler",
     "screen-wake-lock",
-    "geolocation",
+    "midi",
     "notifications",
     "camera",
     "microphone",
