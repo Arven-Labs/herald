@@ -254,7 +254,7 @@ async fn run(
         .disable_default_args()
         .respect_https_errors()
         .viewport(Viewport {
-            width: job.options.width,
+            width: job.options.width.max(1280),
             height: job.options.height,
             is_landscape: job.options.width > job.options.height,
             ..Viewport::default()
