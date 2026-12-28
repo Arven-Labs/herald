@@ -7,11 +7,13 @@
 //! chaveiro. O conteúdo do repositório e a resposta do provedor são entrada não confiável.
 //! `marketing` pede textos a partir do perfil já revisado (ADR 0013).
 
+pub mod export;
 pub mod marketing;
 pub mod profile;
 pub mod prompt;
 pub mod provider;
 
+pub use export::{export_campaign, CampaignInfo, ExportError};
 pub use marketing::{
     build_marketing_request_with, complete_marketing, parse_marketing, Language, MarketingPack,
     Style,
