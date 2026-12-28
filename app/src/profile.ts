@@ -91,6 +91,7 @@ export const PACK_LABELS: Record<keyof MarketingPack, string> = {
 /** Igualdade pelo conteúdo: a ordem das chaves muda entre uma releitura e uma seção regenerada. */
 export function sameContent(a: unknown, b: unknown): boolean {
   if (a === b) return true;
+  if (JSON.stringify(a) !== JSON.stringify(b)) return false;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
   const left = a as Record<string, unknown>;
   const right = b as Record<string, unknown>;
