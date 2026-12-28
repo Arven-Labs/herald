@@ -20,8 +20,8 @@ use std::sync::Arc;
 
 use herald_ai::keyring::Keyring;
 use herald_analysis::{
-    complete_profile, complete_section, Language, MarketingPack, Preview, ProductProfile,
-    ProviderConfig, Section, Style,
+    complete_marketing, complete_profile, complete_section, Language, MarketingPack, Preview,
+    ProductProfile, ProviderConfig, Section, Style,
 };
 use herald_core::escape::escape;
 use herald_core::limits::{Limits, LimitsError, LimitsSpec};
@@ -627,8 +627,22 @@ async fn generate_marketing(
     provider: ProviderConfig,
     profile: serde_json::Value,
 ) -> Result<MarketingPack, String> {
-    let _ = (dir, state, id, language, style, provider, profile);
-    Err("não implementado".to_string())
+    let dir = Arc::clone(dir.inner());
+    let state = Arc::clone(state.inner());
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
+        ai::prepare_marketing_with(&dir, &state, id, &provider, profile, Keyring::system)
+    })
+    .await
+    .map_err(|_| "a preparação do envio falhou".to_string())??;
+    complete_marketing(
+        &prepared.provider,
+        &prepared.profile,
+        prepared.api_key.as_deref(),
+        language,
+        style,
+    )
+    .await
+    .map_err(|error| error.to_string())
 }
 
 /// Liga ao `builder` o plugin de diálogo (só o lado Rust o usa: nenhuma capability o expõe à webview),
