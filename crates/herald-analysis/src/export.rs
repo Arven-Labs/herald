@@ -162,7 +162,7 @@ fn fill(
         product_name: shareable.then_some(name),
         language: info.language,
         style: info.style,
-        ai_generated: true,
+        ai_generated: false,
     };
     let mut json = serde_json::to_string_pretty(&file)?;
     json.push('\n');
