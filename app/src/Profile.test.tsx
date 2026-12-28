@@ -286,6 +286,7 @@ describe("os textos de marketing", () => {
     await userEvent.click(button("Enviar"));
     await screen.findByText(STORED_CHANGED);
     await screen.findByText("Loja nova");
+    expect(screen.getByText(STORED_CHANGED)).toBeInTheDocument();
     await userEvent.click(await generateButton());
     await userEvent.click(button("Enviar"));
     await screen.findByText(NOTICE);
@@ -375,7 +376,107 @@ describe("os textos de marketing", () => {
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
   });
 
-  it("sem perfil não há botão, e sem provedor ele fica travado", async () => {
+  it("com o envio em voo não dá para enviar de novo, cancelar nem pedir outra vez", async () => {
+    const reply = pending();
+    withProfile({ generate_marketing: () => reply.promise });
+    await ask();
+    await userEvent.click(button("Enviar"));
+    expect(screen.getByText("enviando...")).toBeInTheDocument();
+    expect(button("Enviar")).toBeDisabled();
+    expect(button("Cancelar")).toBeDisabled();
+    expect(button("Gerar textos")).toBeDisabled();
+    await userEvent.click(button("Enviar"));
+    expect(calls("generate_marketing")).toHaveLength(1);
+    await act(async () => reply.resolve(PACK));
+    await screen.findByText(NOTICE);
+  });
+
+  it("enquanto relê o perfil não dá para pedir nem enviar", async () => {
+    const reread = pending();
+    withProfile({
+      load_profile: inOrder(() => Promise.resolve(profileOf("Loja da Ana")), () => reread.promise),
+    });
+    await ask();
+    await openProfile();
+    await waitFor(() => expect(button("Gerar textos")).toBeDisabled());
+    expect(button("Enviar")).toBeDisabled();
+    await act(async () => reread.resolve(profileOf("Loja da Ana")));
+    await waitFor(() => expect(button("Enviar")).toBeEnabled());
+  });
+
+  it("com a prévia dos arquivos em voo não dá para pedir os textos", async () => {
+    const preview = pending();
+    withProfile({ preview_profile: () => preview.promise });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    expect(await generateButton()).toBeEnabled();
+    await userEvent.click(button("Ver o que será enviado"));
+    expect(button("Gerar textos")).toBeDisabled();
+  });
+
+  it("uma releitura que falhou fecha a pergunta, trava o pedido e não a traz de volta", async () => {
+    withProfile({
+      load_profile: inOrder(
+        () => Promise.resolve(profileOf("Loja da Ana")),
+        failing("registro indisponível"),
+        () => Promise.resolve(profileOf("Loja da Ana")),
+      ),
+    });
+    await ask();
+    await openProfile();
+    await screen.findByText("registro indisponível");
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+    expect(button("Gerar textos")).toBeDisabled();
+    await openProfile();
+    await waitFor(() => expect(button("Gerar textos")).toBeEnabled());
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+  });
+
+  it("salvar o mesmo provedor de novo tira a pergunta", async () => {
+    withProfile({ save_provider: () => Promise.resolve(null) });
+    await ask();
+    await userEvent.click(button("Salvar provedor"));
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(2));
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+  });
+
+  it("os textos não voltam quando o perfil volta a ser o de antes", async () => {
+    withProfile({
+      load_profile: inOrder(
+        () => Promise.resolve(profileOf("Loja da Ana")),
+        () => Promise.resolve(profileOf("Loja nova")),
+        () => Promise.resolve(profileOf("Loja da Ana")),
+      ),
+    });
+    await generate();
+    await openProfile();
+    await screen.findByText("Loja nova");
+    await openProfile();
+    await screen.findByText("Loja da Ana");
+    expect(screen.queryByText("Título um")).not.toBeInTheDocument();
+  });
+
+  it("se o navegador recusa a escrita, a reserva copia o mesmo texto", async () => {
+    withProfile();
+    await generate();
+    clipboard(() => Promise.reject(new Error("negado")));
+    const copied: string[] = [];
+    const exec = vi.fn(() => {
+      const area = document.activeElement as HTMLTextAreaElement;
+      copied.push(area.value.slice(area.selectionStart, area.selectionEnd));
+      return true;
+    });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: exec });
+    fireEvent.click(screen.getAllByRole("button", { name: "Copiar" })[0]);
+    await screen.findByRole("button", { name: "Copiado" });
+    expect(exec).toHaveBeenCalledWith("copy");
+    expect(copied).toEqual(["Título um"]);
+    expect(document.querySelector("body > textarea")).toBeNull();
+    Reflect.deleteProperty(document, "execCommand");
+  });
+
+  it("sem perfil não há botão", async () => {
     withProfile({ load_profile: () => Promise.resolve(null) });
     render(<App />);
     await openProfile();

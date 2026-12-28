@@ -357,7 +357,12 @@ fn the_marketing_send_takes_the_saved_profile_and_the_key_of_the_shown_origin() 
     .expect("guardar");
     let with = prepare().expect("com chave");
     assert_eq!(with.api_key.as_deref(), Some("chave-certa"));
-    assert!(!format!("{with:?}").contains("chave-certa"));
+    let printed = format!("{with:?}");
+    assert!(!printed.contains("chave-certa"));
+    assert!(
+        !printed.contains("guardado"),
+        "o perfil não se imprime: {printed}"
+    );
 }
 
 #[test]

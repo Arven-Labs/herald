@@ -79,7 +79,8 @@ impl fmt::Debug for PreparedMarketing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PreparedMarketing")
             .field("provider", &self.provider)
-            .field("profile", &self.profile)
+            // O perfil leva texto do repositório e ainda não passou pela varredura de segredo.
+            .field("profile", &"<redigido>")
             .field("api_key", &self.api_key.as_ref().map(|_| "<redigido>"))
             .finish()
     }

@@ -1,5 +1,5 @@
-// Seções, campos e origens do perfil, como a tela os mostra. O teste `config.rs` lê os dois objetos
-// abaixo, linha a linha, e exige o mesmo conjunto que o Rust serializa: uma chave por linha, com este
+// Seções, campos e origens do perfil, e as opções dos textos, como a tela os mostra. O teste
+// `config.rs` lê os objetos abaixo, linha a linha, e exige o mesmo conjunto que o Rust serializa: uma chave por linha, com este
 // recuo, e o objeto fecha em `};`.
 import type {
   Basis,

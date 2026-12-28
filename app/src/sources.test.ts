@@ -37,6 +37,7 @@ const FORBIDDEN: [string, RegExp][] = [
   ["__TAURI__", /__TAURI__/],
   // A tela só escreve na área de transferência.
   ["leitura da área de transferência", /clipboard\s*\??\.\s*read/],
+  ["execCommand que não é copiar", /execCommand\s*\((?!\s*["'`]copy["'`]\s*\))/],
 ];
 
 export function forbiddenApis(source: string): string[] {
@@ -77,7 +78,10 @@ describe("o código do front não usa API de HTML cru, de rede nem o objeto glob
       ["javascript:", "href='JavaScript:alert(1)'"],
       ["leitura da área de transferência", "await navigator.clipboard.readText()"],
       ["leitura da área de transferência", "navigator.clipboard?.read()"],
+      ["execCommand que não é copiar", "document.execCommand('paste')"],
+      ["execCommand que não é copiar", "document.execCommand(name)"],
     ];
+    expect(forbiddenApis('document.execCommand("copy")')).toEqual([]);
     const missed = samples.filter(([name, sample]) => !forbiddenApis(sample).includes(name));
     expect(missed).toEqual([]);
     expect(forbiddenApis("pre.textContent = reply.text; invoke('import_folder', { limits })")).toEqual([]);

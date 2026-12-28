@@ -5,6 +5,7 @@
 //! aleatório (ADR 0005, T1), a validação da resposta da IA e a configuração validada do provedor.
 //! Não conhece Tauri, SQLite nem keyring: a casca compõe esta crate com `herald-store` e o
 //! chaveiro. O conteúdo do repositório e a resposta do provedor são entrada não confiável.
+//! `marketing` pede textos a partir do perfil já revisado (ADR 0013).
 
 pub mod marketing;
 pub mod profile;

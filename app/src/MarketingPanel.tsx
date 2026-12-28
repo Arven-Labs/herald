@@ -21,6 +21,7 @@ async function copyText(text: string): Promise<boolean> {
     const area = document.createElement("textarea");
     area.value = text;
     document.body.appendChild(area);
+    area.focus();
     area.select();
     let copied = false;
     try {
@@ -126,24 +127,26 @@ export function MarketingPanel(props: Props) {
                   {pack[group].map((text, index) => {
                     const item = `${group}.${index}`;
                     return (
-                      <li key={item} className="mt-1 flex items-start gap-2">
-                        <p className="min-w-0 flex-1 break-words whitespace-pre-wrap text-zinc-200">
-                          <bdi>{text}</bdi>
-                        </p>
-                        <button type="button" onClick={() => void copy(pack, item, text)} className={BUTTON}>
-                          {current?.item === item && current.ok ? "Copiado" : "Copiar"}
-                        </button>
+                      <li key={item} className="mt-1">
+                        <div className="flex items-start gap-2">
+                          <p className="min-w-0 flex-1 break-words whitespace-pre-wrap text-zinc-200">
+                            <bdi>{text}</bdi>
+                          </p>
+                          <button type="button" onClick={() => void copy(pack, item, text)} className={BUTTON}>
+                            {current?.item === item && current.ok ? "Copiado" : "Copiar"}
+                          </button>
+                        </div>
+                        {current?.item === item && !current.ok && (
+                          <p role="status" className="mt-1 text-amber-400">
+                            não foi possível copiar; selecione o texto e copie
+                          </p>
+                        )}
                       </li>
                     );
                   })}
                 </ul>
               </div>
             ))}
-          {current !== null && !current.ok && (
-            <p role="status" className="mt-2 text-amber-400">
-              não foi possível copiar; selecione o texto e copie
-            </p>
-          )}
         </div>
       )}
     </div>

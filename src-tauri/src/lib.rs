@@ -616,7 +616,6 @@ async fn save_profile(
 
 /// Pede os textos de marketing a partir do perfil guardado. Não varre a pasta nem grava.
 // Os argumentos são os do IPC, um nome por palavra: o Tauri converte `a_b` em `aB`.
-#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn generate_marketing(
     dir: tauri::State<'_, Arc<DataDir>>,

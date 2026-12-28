@@ -281,8 +281,8 @@ fn generating_marketing_returns_the_pack_and_writes_nothing() {
         let base = Base::new();
         let id = base.register();
         let project = ProjectId::new(id);
-        // Indentado de propósito: regravar o perfil mudaria os bytes. A marca de 1º envio já nasce
-        // ligada em todo perfil gravado, então não há o que conferir nela.
+        // Indentado de propósito: regravar o perfil mudaria os bytes. A marca de 1º envio nasce
+        // ligada em todo perfil que o app grava; este teste não monta uma linha com ela desligada.
         let stored = serde_json::to_vec_pretty(&confirmed_profile()).expect("bytes");
         base.store()
             .save_sent_profile(project, &stored)
