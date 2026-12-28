@@ -124,8 +124,6 @@ export function ProjectProfile(props: Props) {
     } catch (failure) {
       if (turn !== latest.current) return;
       setLoadError(errorText(failure));
-      // A pergunta não volta sozinha quando a leitura voltar.
-      setAsked(null);
     }
     setReading(false);
   }, [id]);
