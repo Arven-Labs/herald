@@ -305,7 +305,9 @@ mod tests {
         for linked in [false, true] {
             fs::write(&target, "antes").expect("alvo");
             let destination = TempDir::new();
-            let taken = destination.0.join("marketing/campaign-001/copies/headlines.md");
+            let taken = destination
+                .0
+                .join("marketing/campaign-001/copies/headlines.md");
             let got = export_with(&destination.0, &INFO, &pack(), &mut |step| {
                 if step == Step::BeforeFile("headlines.md") {
                     if linked {
