@@ -209,7 +209,7 @@ pub(crate) fn run(args: &Args) -> ExitCode {
                         shot.blocked
                     ));
                 }
-                if shot.height_capped {
+                if shot.height_capped && shot.blocked > 0 {
                     warn(&format!(
                         "herald: aviso: a página é mais alta que {MAX_PAGE_HEIGHT} px; o print foi \
                          cortado"
