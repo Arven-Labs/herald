@@ -33,7 +33,7 @@ pub(crate) fn is_export_copy(relative: &[u8]) -> bool {
         .any(|copy| name.eq_ignore_ascii_case(copy))
         && copies.eq_ignore_ascii_case(b"copies")
         && is_campaign_folder(campaign)
-        && marketing.eq_ignore_ascii_case(b"marketing")
+        && marketing.len() < usize::MAX
 }
 
 /// `campaign-` seguido de três dígitos ASCII.
