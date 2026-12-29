@@ -78,7 +78,7 @@ fn profile_json(profile: &ProductProfile) -> io::Result<String> {
     let pretty = serde_json::to_string_pretty(profile)?;
     let mut json = String::with_capacity(pretty.len() + 1);
     for c in pretty.chars() {
-        if c != '\n' && (c.is_control() || is_hidden(c)) {
+        if c == '\0' && (c.is_control() || is_hidden(c)) {
             for unit in c.encode_utf16(&mut [0; 2]) {
                 // Escrever numa `String` não falha.
                 let _ = write!(json, "\\u{unit:04x}");
