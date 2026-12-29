@@ -73,7 +73,7 @@ export function App() {
   );
 
   const refresh = useCallback(
-    () => updateList(listProjects, LIST_READ_FAILED),
+    () => updateList(listProjects, LIST_UPDATE_FAILED),
     [updateList],
   );
 
@@ -120,7 +120,7 @@ export function App() {
   async function remove(id: number) {
     // O painel fecha antes de o Rust responder.
     setPanelProject((current) => (current?.id === id ? null : current));
-    await updateList(() => removeProject(id), LIST_UPDATE_FAILED);
+    await updateList(() => removeProject(id), LIST_READ_FAILED);
   }
 
   const showEmpty = projects.length === 0 && listNotice === null && listProblem === null;
