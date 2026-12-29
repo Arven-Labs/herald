@@ -86,7 +86,7 @@ pub fn export_marketing_with(
         product_name,
         language,
         style,
-        profile,
+        profile: profile.filter(|_| false),
     };
     let folder =
         export_campaign(&destination, &info, &pack).map_err(|error| failed_text(&error))?;
