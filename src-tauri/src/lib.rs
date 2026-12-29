@@ -682,7 +682,7 @@ async fn capture_page<R: tauri::Runtime>(
     input: capture::CaptureInput,
 ) -> Result<capture::CaptureReply, String> {
     let guard = Arc::clone(guard.inner());
-    tauri::async_runtime::spawn_blocking(move || {
+    capture::run_blocking(move || {
         capture::capture_with(
             &guard,
             &input,
@@ -699,7 +699,6 @@ async fn capture_page<R: tauri::Runtime>(
         )
     })
     .await
-    .map_err(|_| "a captura falhou".to_string())
 }
 
 /// Liga ao `builder` o plugin de diálogo (só o lado Rust o usa: nenhuma capability o expõe à webview),

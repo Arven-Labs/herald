@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use herald_app_lib::capture::{
-    capture_with, exists_text, leftover_text, refusal_text, title_for, write_failed_text,
-    CaptureGuard, CaptureInput, CaptureReply, CAPTURE_FILE_NAME, CAPTURE_TITLE,
+    capture_with, exists_text, leftover_text, refusal_text, run_blocking, title_for,
+    write_failed_text, CaptureGuard, CaptureInput, CaptureReply, CAPTURE_FILE_NAME, CAPTURE_TITLE,
 };
 use herald_capture::{Capture, CaptureError, CaptureOptions, Report, Target};
 use herald_core::escape::escape;
@@ -686,6 +686,22 @@ fn the_guard_is_released_after_each_outcome() {
         |_target, _options| png(b"x"),
     );
     assert!(guard.try_acquire().is_some(), "depois do sucesso");
+}
+
+#[test]
+fn a_panicking_capture_task_returns_the_fixed_failure_text() {
+    let result = tauri::async_runtime::block_on(run_blocking(|| -> CaptureReply {
+        panic!("falha simulada na tarefa de captura");
+    }));
+
+    assert_eq!(result, Err("a captura falhou".to_owned()));
+}
+
+#[test]
+fn a_completed_capture_task_returns_its_reply() {
+    let result = tauri::async_runtime::block_on(run_blocking(|| CaptureReply::Cancelled));
+
+    assert_eq!(result, Ok(CaptureReply::Cancelled));
 }
 
 #[test]

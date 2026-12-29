@@ -27,6 +27,8 @@ pub const CAPTURE_BUSY: &str =
 /// Texto fixo de URL inválida (sintaxe, esquema ou usuário/senha).
 pub const CAPTURE_INVALID_URL: &str =
     "URL inválida; use um endereço http:// ou https:// sem usuário ou senha";
+/// Texto fixo quando a tarefa bloqueante da captura não completa (pânico ou join).
+pub const CAPTURE_FAILED: &str = "a captura falhou";
 
 /// O que a tela manda: só a URL e as opções. O caminho de saída vem do seletor em Rust.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -62,6 +64,17 @@ impl CaptureGuard {
     pub fn try_acquire(&self) -> Option<Held<'_>> {
         self.0.try_acquire()
     }
+}
+
+/// Roda `task` no pool bloqueante do Tauri e traduz a falha do join no texto fixo da tela,
+/// `CAPTURE_FAILED` (específico da captura; outro comando com outro texto precisa de parâmetro ou
+/// helper próprio).
+pub async fn run_blocking<T: Send + 'static>(
+    task: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|_| CAPTURE_FAILED.to_owned())
 }
 
 /// Título do seletor: mostra o `host:porta` do destino (sem caminho, query nem usuário), para a
