@@ -46,7 +46,7 @@ fn message(error: &CaptureError) -> (String, u8) {
         CaptureError::Flag(flag) => (
             format!(
                 "captura recusada: o navegador não abriu com as flags esperadas: {}",
-                isolated(flag.as_bytes())
+                escape(flag.as_bytes())
             ),
             5,
         ),
