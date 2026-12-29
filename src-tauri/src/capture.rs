@@ -202,7 +202,7 @@ pub fn capture_with(
                 warnings: warnings(&shot, report.leftover.as_deref()),
             },
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                refused(&exists_text(&destination), report.leftover.as_deref())
+                refused(&write_failed_text(&destination), report.leftover.as_deref())
             }
             Err(_) => refused(&write_failed_text(&destination), report.leftover.as_deref()),
         },
