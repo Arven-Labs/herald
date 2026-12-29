@@ -19,7 +19,7 @@ pub fn write_png_new(out: &Path, bytes: &[u8]) -> io::Result<()> {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(0o600)
+            .mode(0o644)
             .open(path)?;
         file.write_all(bytes)
             .and_then(|()| file.sync_all())
