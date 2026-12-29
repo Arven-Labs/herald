@@ -356,6 +356,17 @@ fn a_destination_created_during_the_capture_is_refused_by_the_write() {
         }
     );
     assert_eq!(fs::read(&out).expect("ler"), b"antigo");
+    let names: Vec<String> = fs::read_dir(dir.path())
+        .expect("ler pasta")
+        .map(|entry| {
+            entry
+                .expect("entrada")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(names, ["corrida.png"]);
 }
 
 #[test]
