@@ -38,7 +38,7 @@ export function CapturePanel() {
       url: url.current?.value ?? "",
       local_app: localApp.current?.checked ?? false,
       width: viewportValue(width.current?.value ?? ""),
-      height: viewportValue(height.current?.value ?? ""),
+      height: Number(height.current?.value ?? ""),
       full_page: fullPage.current?.checked ?? false,
     };
   }
