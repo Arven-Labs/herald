@@ -294,7 +294,7 @@ export function ProjectProfile(props: Props) {
   }
 
   // O que a caixa mostra é o que o export envia.
-  const includeProfile = written !== null && profileFor === written.pack;
+  const includeProfile = written !== null && profileFor !== null;
 
   const question =
     asked !== null &&
