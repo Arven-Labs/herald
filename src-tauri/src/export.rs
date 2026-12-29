@@ -50,7 +50,7 @@ pub fn failed_text(error: &ExportError) -> String {
     match &error.folder {
         None => EXPORT_FAILED.to_string(),
         Some(folder) => format!(
-            "{EXPORT_FAILED}. A pasta \u{2068}{}\u{2069} ficou incompleta e pode ser apagada",
+            "{EXPORT_FAILED}. A pasta {} ficou incompleta e pode ser apagada",
             escape(folder.as_os_str().as_bytes())
         ),
     }
