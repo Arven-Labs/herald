@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use herald_app_lib::capture::{
-    capture_with, refusal_text, title_for, CaptureGuard, CaptureInput, CaptureReply,
-    CAPTURE_BUSY, CAPTURE_FILE_NAME, CAPTURE_INVALID_URL, CAPTURE_TITLE,
+    capture_with, refusal_text, title_for, CaptureGuard, CaptureInput, CaptureReply, CAPTURE_BUSY,
+    CAPTURE_FILE_NAME, CAPTURE_INVALID_URL, CAPTURE_TITLE,
 };
 use herald_capture::{Capture, CaptureError, CaptureOptions, Report, Target};
 use herald_core::escape::escape;
@@ -218,12 +218,8 @@ fn a_viewport_outside_the_limits_is_refused_before_the_picker() {
         let mut input = input("https://exemplo.test/");
         input.width = width;
         input.height = height;
-        let (reply, picks, captures) = run(
-            &guard,
-            &input,
-            Some(&dir.path().join("a.png")),
-            png(b"x"),
-        );
+        let (reply, picks, captures) =
+            run(&guard, &input, Some(&dir.path().join("a.png")), png(b"x"));
         assert_eq!(
             reply,
             CaptureReply::Refused {
@@ -240,7 +236,10 @@ fn a_viewport_outside_the_limits_is_refused_before_the_picker() {
         input.height = height;
         let out = dir.path().join(format!("ok-{width}-{height}.png"));
         let (reply, _picks, captures) = run(&guard, &input, Some(&out), png(b"x"));
-        assert!(matches!(reply, CaptureReply::Captured { .. }), "{width}x{height}");
+        assert!(
+            matches!(reply, CaptureReply::Captured { .. }),
+            "{width}x{height}"
+        );
         assert_eq!(captures, 1, "{width}x{height}");
     }
 }
@@ -381,7 +380,13 @@ fn a_capture_is_written_owner_only_and_returns_the_escaped_path() {
     assert_eq!(mode & 0o777, 0o600, "{mode:o}");
     let names: Vec<String> = fs::read_dir(dir.path())
         .expect("ler pasta")
-        .map(|entry| entry.expect("entrada").file_name().to_string_lossy().into_owned())
+        .map(|entry| {
+            entry
+                .expect("entrada")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
         .collect();
     assert_eq!(names, ["a\u{202e}b.png"]);
 }

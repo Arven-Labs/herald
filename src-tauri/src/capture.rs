@@ -3,6 +3,7 @@
 //! A webview nunca manda caminho; só a URL e as opções, e o `local_app` é um booleano que ela
 //! escolhe — o título do seletor mostra o `host:porta` do destino antes de a pessoa aceitar.
 
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use herald_capture::{
@@ -64,7 +65,10 @@ impl CaptureGuard {
 /// pessoa ver o que vai ser capturado antes de aceitar.
 #[must_use]
 pub fn title_for(target: &Target) -> String {
-    format!("{CAPTURE_TITLE} de {}", escape(target.host_port().as_bytes()))
+    format!(
+        "{CAPTURE_TITLE} de {}",
+        escape(target.host_port().as_bytes())
+    )
 }
 
 /// Texto fixo do caminho escolhido que já existe (arquivo, link, link quebrado ou pasta).
