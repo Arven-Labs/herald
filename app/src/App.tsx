@@ -66,7 +66,7 @@ export function App() {
         const list = await read();
         if (seq === listSeq.current) showList(list);
       } catch {
-        if (seq === listSeq.current) setListProblem(failure);
+        setListProblem(failure);
       }
     },
     [showList],
