@@ -174,9 +174,7 @@ pub fn capture_with(
     pick: impl FnOnce(&Target) -> Option<PathBuf>,
     run: impl FnOnce(&Target, &CaptureOptions) -> Report,
 ) -> CaptureReply {
-    let Some(_held) = guard.try_acquire() else {
-        return refused(CAPTURE_BUSY, None);
-    };
+    let _held = guard.try_acquire();
     let target = if input.local_app {
         Target::local_app(&input.url)
     } else {
