@@ -230,11 +230,11 @@ fn options_of(input: &CaptureInput) -> Option<CaptureOptions> {
 
 fn warnings(shot: &Capture, leftover: Option<&Path>) -> Vec<String> {
     let mut warnings = Vec::new();
-    if shot.blocked > 0 {
-        warnings.push(blocked_text(shot.blocked));
-    }
     if shot.height_capped {
         warnings.push(capped_text());
+    }
+    if shot.blocked > 0 {
+        warnings.push(blocked_text(shot.blocked));
     }
     if let Some(folder) = leftover {
         warnings.push(leftover_text(folder));
