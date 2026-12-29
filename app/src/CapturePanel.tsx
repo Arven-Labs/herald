@@ -35,7 +35,7 @@ export function CapturePanel() {
 
   function readInput(): CaptureInput {
     return {
-      url: url.current?.value ?? "",
+      url: "",
       local_app: localApp.current?.checked ?? false,
       width: viewportValue(width.current?.value ?? ""),
       height: viewportValue(height.current?.value ?? ""),
