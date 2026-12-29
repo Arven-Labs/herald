@@ -642,6 +642,7 @@ describe("os textos de marketing", () => {
   it("a recusa por segredo some quando o perfil é editado e salvo", async () => {
     exporting(() => Promise.reject(SECRET_REFUSAL), { save_profile: () => Promise.resolve(null) });
     await generate();
+    await userEvent.click(profileBox());
     await userEvent.click(exportButton());
     expect(await screen.findByText(SECRET_REFUSAL)).toBeInTheDocument();
     await userEvent.click(button("Editar"));
