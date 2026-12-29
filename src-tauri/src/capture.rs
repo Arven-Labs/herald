@@ -72,7 +72,7 @@ pub async fn run_blocking<T: Send + 'static>(
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(task)
         .await
-        .map_err(|_| CAPTURE_FAILED.to_owned())
+        .map_err(|_| CAPTURE_INVALID_URL.to_owned())
 }
 
 /// Título do seletor: mostra o `host:porta` do destino (sem caminho, query nem usuário), para a
