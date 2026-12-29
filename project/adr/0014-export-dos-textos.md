@@ -32,7 +32,7 @@ Os textos gerados pela IA (ADR 0013) sumiam ao fechar o app. O SPEC §5.7 pede u
 - Cancelar, o seletor não abrir e escolher um local sem caminho no disco dão o mesmo silêncio.
 - Uma falha que chega entre "Gerar textos" e "Enviar" fica ao lado dos textos novos.
 - A falha manda escolher outra pasta, o que não resolve disco cheio.
-- O caminho na falha não é isolado (`bdi`): letras da direita para a esquerda podem reordenar a frase.
+- ~~O caminho na falha não é isolado (`bdi`): letras da direita para a esquerda podem reordenar a frase.~~ **Resolvido (Sessão 31, #536):** o caminho vai entre FSI (U+2068) e PDI (U+2069), o equivalente a `<bdi>` no texto puro; o caminho continua escapado (`\u{202e}`), então um controle bidi do próprio caminho não fecha o isolado.
 - **Webview comprometida:** pode abrir o seletor com textos dela; a pessoa ainda escolhe a pasta. O Rust confere o formato, não a origem dos textos.
 - O seletor nativo não é exercitado no CI. Nenhum visualizador de Markdown foi testado.
 
