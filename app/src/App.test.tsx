@@ -169,6 +169,7 @@ describe("a tela de importar", () => {
 
 const LOJA = { id: 1, name: "loja", root: "/home/ana/loja" };
 const SITE = { id: 2, name: "site", root: "/home/ana/site" };
+const NOVO = { id: 3, name: "novo", root: "/home/ana/novo" };
 const listOf = (...projects: (typeof LOJA)[]) => ({ projects, notice: null });
 const open = (name: string) => screen.getByRole("button", { name: `Abrir ${name}` });
 const remove = (name: string) => screen.getByRole("button", { name: `Remover ${name}` });
@@ -241,6 +242,108 @@ describe("a lista de projetos registrados", () => {
     expect(open("site")).toBeInTheDocument();
     expect(calls("remove_project")).toEqual([["remove_project", { id: 1 }]]);
     expect(calls("list_projects")).toHaveLength(1);
+  });
+
+  it("uma releitura antiga não ressuscita o projeto removido", async () => {
+    const stale = pending();
+    let lists = 0;
+    route({
+      list_projects: () => {
+        lists += 1;
+        return lists === 1 ? Promise.resolve(listOf(LOJA, SITE)) : stale.promise;
+      },
+      import_folder: () => Promise.resolve(reply("ok")),
+      remove_project: () => Promise.resolve(listOf(SITE)),
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    await waitFor(() => expect(calls("list_projects")).toHaveLength(2));
+    await userEvent.click(remove("loja"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull());
+    await act(async () => {
+      stale.resolve(listOf(LOJA, SITE));
+    });
+    expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull();
+    expect(open("site")).toBeInTheDocument();
+  });
+
+  it("um erro atrasado da releitura não apaga a lista atual", async () => {
+    const stale = pending();
+    let lists = 0;
+    route({
+      list_projects: () => {
+        lists += 1;
+        return lists === 1 ? Promise.resolve(listOf(LOJA, SITE)) : stale.promise;
+      },
+      import_folder: () => Promise.resolve(reply("ok")),
+      remove_project: () => Promise.resolve(listOf(SITE)),
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    await waitFor(() => expect(calls("list_projects")).toHaveLength(2));
+    await userEvent.click(remove("loja"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull());
+    await act(async () => {
+      stale.reject(new Error("a leitura antiga falhou"));
+    });
+    expect(screen.queryByText("não foi possível ler a lista de projetos")).toBeNull();
+    expect(open("site")).toBeInTheDocument();
+  });
+
+  it("uma resposta antiga do remover não apaga o projeto importado depois", async () => {
+    const removal = pending();
+    let lists = 0;
+    route({
+      list_projects: () => {
+        lists += 1;
+        return Promise.resolve(lists === 1 ? listOf(LOJA, SITE) : listOf(SITE, NOVO));
+      },
+      import_folder: () => Promise.resolve(reply("ok")),
+      remove_project: () => removal.promise,
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    await waitFor(() => expect(open("novo")).toBeInTheDocument());
+    await act(async () => {
+      removal.resolve(listOf(SITE));
+    });
+    expect(open("novo")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull();
+  });
+
+  it("abrir um projeto que já não está na lista relê a lista", async () => {
+    let lists = 0;
+    route({
+      list_projects: () => {
+        lists += 1;
+        return Promise.resolve(lists === 1 ? listOf(LOJA, SITE) : listOf(LOJA));
+      },
+      open_project: () => Promise.resolve(reply("o projeto não está mais na lista", "project_not_found")),
+    });
+    const { container } = render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(open("site"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Abrir site" })).toBeNull());
+    expect(result(container)).toBe("o projeto não está mais na lista");
+    expect(calls("list_projects")).toHaveLength(2);
+    expect(open("loja")).toBeInTheDocument();
+  });
+
+  it("falha ao remover mantém a lista e diz que não atualizou", async () => {
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA, SITE)),
+      remove_project: () => Promise.reject(new Error("falhou")),
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    expect(await screen.findByText("não foi possível atualizar a lista de projetos")).toBeInTheDocument();
+    expect(open("loja")).toBeInTheDocument();
+    expect(open("site")).toBeInTheDocument();
   });
 
   it("depois de importar, a lista é relida e mostra o projeto novo", async () => {
