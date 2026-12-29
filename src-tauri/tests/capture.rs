@@ -613,7 +613,7 @@ fn warnings_come_in_a_fixed_order_and_escape_paths() {
 fn bidi_letters_in_capture_paths_stay_inside_the_isolate() {
     let path = Path::new("/x/\u{2068}שלום\u{202e}\u{2066}\u{2069}/a");
     let escaped = escape(path.as_os_str().as_bytes());
-    assert!(escaped.contains('שלום'), "{escaped}");
+    assert!(escaped.contains("שלום"), "{escaped}");
     assert!(escaped.contains("\\u{2068}"), "{escaped}");
     assert!(escaped.contains("\\u{202e}"), "{escaped}");
     assert!(escaped.contains("\\u{2066}"), "{escaped}");
