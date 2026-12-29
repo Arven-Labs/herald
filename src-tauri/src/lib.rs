@@ -655,8 +655,9 @@ async fn export_marketing<R: tauri::Runtime>(
     language: Language,
     style: Style,
     pack: serde_json::Value,
-    profile: serde_json::Value,
+    profile: Option<serde_json::Value>,
 ) -> Result<Option<String>, String> {
+    let profile = profile.unwrap_or_default();
     let guard = Arc::clone(guard.inner());
     tauri::async_runtime::spawn_blocking(move || {
         let pick = || {
