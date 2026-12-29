@@ -44,7 +44,6 @@ export function CapturePanel() {
   }
 
   async function capture() {
-    setReply(null);
     setError(null);
     let input: CaptureInput;
     try {
