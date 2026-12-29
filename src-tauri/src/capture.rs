@@ -76,10 +76,7 @@ pub fn title_for(target: &Target) -> String {
 /// Texto fixo do caminho escolhido que já existe (arquivo, link, link quebrado ou pasta).
 #[must_use]
 pub fn exists_text(out: &Path) -> String {
-    format!(
-        "esse caminho já existe; escolha outro nome: {}",
-        escape(out.as_os_str().as_bytes())
-    )
+    format!("esse caminho já existe; escolha outro nome: {}", out.display())
 }
 
 /// Texto fixo de largura/altura fora da faixa do `herald-capture`.
