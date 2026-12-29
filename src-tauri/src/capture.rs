@@ -220,7 +220,7 @@ fn refused(text: &str, leftover: Option<&Path>) -> CaptureReply {
 fn options_of(input: &CaptureInput) -> Option<CaptureOptions> {
     let width = u32::try_from(input.width).ok()?;
     let height = u32::try_from(input.height).ok()?;
-    let options = CaptureOptions::new(width, height)?;
+    let options = CaptureOptions::new(height, width)?;
     Some(if input.full_page {
         options.full_page()
     } else {
