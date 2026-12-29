@@ -41,7 +41,6 @@ pub struct CaptureInput {
 
 /// O desfecho de uma captura, como a tela o recebe.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CaptureReply {
     /// A pessoa cancelou o seletor: nada foi capturado nem gravado.
     Cancelled,
