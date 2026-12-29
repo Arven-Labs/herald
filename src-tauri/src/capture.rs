@@ -47,7 +47,8 @@ pub enum CaptureReply {
     Cancelled,
     /// O PNG foi gravado em `path` (escapado).
     Captured { path: String, warnings: Vec<String> },
-    /// A captura ou a gravação foi recusada; `text` é o texto fixo (com caminhos escapados).
+    /// A captura ou a gravação foi recusada; `text` é o texto fixo (caminhos e flag entre
+    /// FSI/PDI, escapados).
     Refused { text: String, warnings: Vec<String> },
 }
 
@@ -127,6 +128,8 @@ pub fn leftover_text(folder: &Path) -> String {
 }
 
 /// O texto de cada recusa do `herald-capture` (tabela aprovada no plano da fatia 5c-3).
+/// O caminho de `Policy` e a flag de `Flag` vão entre FSI e PDI (como um `<bdi>`) e escapados:
+/// `check_command_line` pode devolver um argumento com caminho ou extra.
 #[must_use]
 pub fn refusal_text(error: &CaptureError) -> String {
     match error {
@@ -139,7 +142,7 @@ pub fn refusal_text(error: &CaptureError) -> String {
             escape(path.as_os_str().as_bytes())
         ),
         CaptureError::Flag(flag) => format!(
-            "captura recusada: o navegador não abriu com as flags esperadas: {}",
+            "captura recusada: o navegador não abriu com as flags esperadas: \u{2068}{}\u{2069}",
             escape(flag.as_bytes())
         ),
         CaptureError::ProxyUnproven => {

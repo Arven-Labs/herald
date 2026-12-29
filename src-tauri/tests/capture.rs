@@ -470,7 +470,7 @@ fn every_refusal_has_the_approved_text() {
         ),
         (
             CaptureError::Flag("--x\u{1b}\u{202e}".to_owned()),
-            "captura recusada: o navegador não abriu com as flags esperadas: --x\\u{1b}\\u{202e}",
+            "captura recusada: o navegador não abriu com as flags esperadas: \u{2068}--x\\u{1b}\\u{202e}\u{2069}",
         ),
         (
             CaptureError::ProxyUnproven,
@@ -611,47 +611,38 @@ fn warnings_come_in_a_fixed_order_and_escape_paths() {
 fn bidi_letters_in_capture_paths_stay_inside_the_isolate() {
     let path = Path::new("/x/\u{2068}שלום\u{202e}\u{2066}\u{2069}/a");
     let escaped = escape(path.as_os_str().as_bytes());
-    assert!(escaped.contains("שלום"), "{escaped}");
-    assert!(escaped.contains("\\u{2068}"), "{escaped}");
-    assert!(escaped.contains("\\u{202e}"), "{escaped}");
-    assert!(escaped.contains("\\u{2066}"), "{escaped}");
-    assert!(escaped.contains("\\u{2069}"), "{escaped}");
-    let isolated = format!("\u{2068}{escaped}\u{2069}");
-    let actual = [
-        ("caminho existente", exists_text(path)),
-        ("falha de gravação", write_failed_text(path)),
-        ("perfil temporário", leftover_text(path)),
-        (
-            "política",
-            refusal_text(&CaptureError::Policy(path.to_path_buf())),
-        ),
-    ];
-    let expected = [
+    assert_eq!(escaped, "/x/\\u{2068}שלום\\u{202e}\\u{2066}\\u{2069}/a");
+    let flag = format!("--user-data-dir={}", path.display());
+    let cases = [
         (
             "caminho existente",
-            format!("esse caminho já existe; escolha outro nome: {isolated}"),
+            exists_text(path),
+            "esse caminho já existe; escolha outro nome: \u{2068}/x/\\u{2068}שלום\\u{202e}\\u{2066}\\u{2069}/a\u{2069}",
         ),
         (
             "falha de gravação",
-            format!(
-                "não consegui gravar o arquivo; confira espaço e permissão da pasta: {isolated}"
-            ),
+            write_failed_text(path),
+            "não consegui gravar o arquivo; confira espaço e permissão da pasta: \u{2068}/x/\\u{2068}שלום\\u{202e}\\u{2066}\\u{2069}/a\u{2069}",
         ),
         (
             "perfil temporário",
-            format!("não consegui apagar o perfil temporário; apague a pasta: {isolated}"),
+            leftover_text(path),
+            "não consegui apagar o perfil temporário; apague a pasta: \u{2068}/x/\\u{2068}שלום\\u{202e}\\u{2066}\\u{2069}/a\u{2069}",
         ),
         (
             "política",
-            format!(
-                "captura recusada: não consegui garantir que as políticas do sistema deixam o \
-                 proxy valer: {isolated}"
-            ),
+            refusal_text(&CaptureError::Policy(path.to_path_buf())),
+            "captura recusada: não consegui garantir que as políticas do sistema deixam o proxy valer: \u{2068}/x/\\u{2068}שלום\\u{202e}\\u{2066}\\u{2069}/a\u{2069}",
+        ),
+        (
+            "flag",
+            refusal_text(&CaptureError::Flag(flag)),
+            "captura recusada: o navegador não abriu com as flags esperadas: \u{2068}--user-data-dir=/x/\\u{2068}שלום\\u{202e}\\u{2066}\\u{2069}/a\u{2069}",
         ),
     ];
     let mut errors = Vec::new();
-    for ((label, text), (_, want)) in actual.iter().zip(&expected) {
-        if text != want {
+    for (label, text, want) in &cases {
+        if text.as_str() != *want {
             errors.push(format!("{label}: texto {text:?} != {want:?}"));
         }
         let opens = text.matches('\u{2068}').count();
