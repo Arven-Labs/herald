@@ -2,6 +2,19 @@
 
 Mais recente no topo.
 
+### 2026-12-29 — Sessão 33, P-20 (6): caminho e flag isolados na captura (FSI/PDI)
+
+- **Sessão individual, tarefa escolhida e autorizada pelo dono** (#541). Não conta para o produto da vez (anchor).
+- **Entrega:** nos textos de recusa/aviso da captura na casca (`exists_text`, `write_failed_text`, `leftover_text` e `CaptureError::Policy`/`Flag` em `refusal_text`), o caminho e a flag vão entre FSI (U+2068) e PDI (U+2069), como um `<bdi>`, ainda passando por `escape`; um controle bidi do próprio valor sai escapado (`\u{202e}` etc.) e não fecha o isolado. O `path` de `captured` fica sem FSI/PDI (a tela usa `<bdi>`); `title_for` fica sem (host em punycode/IPv6 ASCII). ADR 0012, P-20 (6).
+- **Decidido pelo dono:** escolher e assumir a próxima tarefa de código segura e valiosa, sem decisão de produto; escolhida P-20 (6), parte do bidi.
+- **Delta fora do plano (mudança minha, reversível):** `CaptureError::Flag` também foi isolada — as revisões mostraram que `check_command_line` pode devolver `--user-data-dir=<caminho>` ou argumento extra, então "não é caminho" estava errado.
+- **CI:** `cb501c3` não contou (erro de compilação: `character literal` no teste, `Desktop` parou em Format/Clippy/Test). Rodada vermelha válida em `28d94f9` (run `52588459479`): `Desktop` Test 6 falharam por asserção (`a_destination_created_during_the_capture_is_refused_by_the_write`, `a_write_failure_names_the_escaped_path`, `bidi_letters_in_capture_paths_stay_inside_the_isolate`, `every_refusal_has_the_approved_text`, `the_existing_refusal_escapes_the_path`, `warnings_come_in_a_fixed_order_and_escape_paths`) e Format acusou dois `format!`; em `a4f7949` caiu só `an_existing_destination_is_refused_before_the_capture` (expectativa antiga esquecida no vermelho; atualizada em `0dca1ce`); em `0dca1ce` só Format (indentação 16; quebrado em `bb7930f`). Verde em `bb7930f` (`Desktop`, `Rust`, `CI Private Files`); delta das revisões verde em `a5ddbfc`. 6 testes existentes atualizados (5 no vermelho; `an_existing_destination...` depois) e 1 novo (`bidi_letters...`, expectativas literais nos 5 textos).
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff (`bb7930f`, relatórios em `/tmp/opencode/herald-bdi/`): sem crítico; baixo do auditor e importante do revisor sobre `Flag` (pode carregar caminho/argumento extra) e importante do revisor sobre a Sessão 33 ausente. Aplicados em `a5ddbfc`: FSI/PDI em `Flag`, expectativas literais no teste, docstring de `Refused` e ADR/PENDING. Delta `a5ddbfc` relido pelos dois (auditor sem achado; revisor apontou a contagem CLI/casca, corrigida em `bbb5b74`: 6 iguais, 3 redigidas, 2 com FSI/PDI a mais; só docs, sem releitura). `SESSIONS.md`/`INDEX.md` entram no commit de registro depois das mutações.
+- **Mutações:** base `bbb5b74`, #542 a #552, fechadas. 11, todas caíram nos testes previstos: m01/m02 (`exists_text` sem FSI/PDI) em 4 testes; m03/m04 (`write_failed_text`) em 2; m05/m06 (`leftover_text`) em 2; m07/m08 (`Policy`) em 2; m09 (`exists_text` FSI→RLI) nos 4; m10/m11 (`Flag`) em 2.
+- **Não verificado:** a renderização de FSI/PDI no WebKitGTK/janela real; copiar a mensagem por seleção leva os invisíveis junto; os textos da CLI continuam sem isolado (anotado no P-08).
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-29 — Sessão 32, fatia 5c-3: a captura de tela no app
 
 - **Sessão individual, plano aprovado pelo dono** (#507). Não conta para o produto da vez (anchor).
