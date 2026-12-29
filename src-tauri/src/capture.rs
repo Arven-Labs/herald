@@ -67,10 +67,8 @@ impl CaptureGuard {
 /// pessoa ver o que vai ser capturado antes de aceitar.
 #[must_use]
 pub fn title_for(target: &Target) -> String {
-    format!(
-        "{CAPTURE_TITLE} de {}",
-        escape(target.host_port().as_bytes())
-    )
+    let _ = target;
+    CAPTURE_TITLE.to_owned()
 }
 
 /// Texto fixo do caminho escolhido que já existe (arquivo, link, link quebrado ou pasta).
