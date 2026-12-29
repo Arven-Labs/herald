@@ -18,6 +18,7 @@
     "allow-load-profile",
     "allow-save-profile",
     "allow-generate-marketing",
-    "allow-export-marketing"
+    "allow-export-marketing",
+    "allow-capture-page"
   ]
 }

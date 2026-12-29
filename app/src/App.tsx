@@ -8,6 +8,7 @@ import {
   type ProjectList,
   type ProjectView,
 } from "./api";
+import { CapturePanel } from "./CapturePanel";
 import { FIELDS, parseLimits, type FieldValue, type LimitsInput } from "./limits";
 import { ProfilePanel } from "./ProfilePanel";
 import { useProvider } from "./useProvider";
@@ -209,6 +210,7 @@ export function App() {
       <pre className="mt-4 overflow-auto rounded border border-zinc-800 bg-zinc-900 p-3 font-mono text-xs whitespace-pre-wrap">
         {result}
       </pre>
+      <CapturePanel />
     </main>
   );
 }

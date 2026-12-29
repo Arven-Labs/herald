@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use herald_app_lib::ai::{PROVIDER_REQUIRED_KEY_CLEAR, PROVIDER_REQUIRED_KEY_SET};
+use herald_app_lib::capture::CAPTURE_INVALID_URL;
 use herald_app_lib::configure;
 use herald_app_lib::projects::DataDir;
 use tauri::ipc::{CallbackFn, InvokeBody};
@@ -28,6 +29,52 @@ fn ask(cmd: &str, body: serde_json::Value) -> Result<(), String> {
     let result = ask_with(cmd, body, Some(dir.clone()));
     let _ = std::fs::remove_dir_all(&dir);
     result
+}
+
+/// Como `ask`, mas devolve o JSON da resposta em `Ok` (para comandos que respondem um valor).
+fn ask_reply(cmd: &str, body: serde_json::Value) -> Result<serde_json::Value, String> {
+    let dir = std::env::temp_dir().join(format!(
+        "herald-acl-reply-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = ask_reply_with(cmd, body, Some(dir.clone()));
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+fn ask_reply_with(
+    cmd: &str,
+    body: serde_json::Value,
+    dir: Option<PathBuf>,
+) -> Result<serde_json::Value, String> {
+    let app = configure(mock_builder())
+        .build(tauri::generate_context!())
+        .expect("montar o app com o contexto real");
+    if let Some(dir) = dir {
+        let state: DataDir = Ok(dir);
+        app.manage(Arc::new(state));
+    }
+    let webview = app.get_webview_window("main").unwrap_or_else(|| {
+        WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("criar a janela main")
+    });
+    get_ipc_response(
+        &webview,
+        InvokeRequest {
+            cmd: cmd.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().expect("url"),
+            body: InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+    )
+    .map_err(|value| value.to_string())?
+    .deserialize::<serde_json::Value>()
+    .map_err(|error| error.to_string())
 }
 
 /// Como `ask`, mas `None` NÃO gerencia o estado: prende a ordem `build` → `manage` → `run`.
@@ -264,6 +311,59 @@ fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() 
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn the_capture_command_passes_the_acl_and_stops_at_its_arguments() {
+    // URL inválida: passa do ACL e da leitura dos argumentos, e para na validação, antes de abrir
+    // o seletor (que travaria o teste).
+    let refused = ask_reply(
+        "capture_page",
+        serde_json::json!({
+            "input": {
+                "url": "sem-esquema",
+                "local_app": false,
+                "width": 1280,
+                "height": 800,
+                "full_page": false,
+            }
+        }),
+    );
+    assert_eq!(
+        refused,
+        Ok(serde_json::json!({
+            "kind": "refused",
+            "text": CAPTURE_INVALID_URL,
+            "warnings": [],
+        }))
+    );
+
+    // Campo desconhecido dentro de `input` (`path`): recusado pela leitura dos argumentos, e não
+    // pelo ACL (o Tauri ignora chaves extras no nível de cima do corpo).
+    let unknown = ask_reply(
+        "capture_page",
+        serde_json::json!({
+            "input": {
+                "url": "http://exemplo.test/",
+                "local_app": false,
+                "width": 1280,
+                "height": 800,
+                "full_page": false,
+                "path": "/tmp/x.png",
+            }
+        }),
+    );
+    assert!(
+        matches!(&unknown, Err(e) if !e.contains("not allowed") && e.contains("unknown field")),
+        "{unknown:?}"
+    );
+
+    // Sem `input`: argumento ausente, também depois do ACL.
+    let missing = ask_reply("capture_page", serde_json::json!({}));
+    assert!(
+        matches!(&missing, Err(e) if !e.contains("not allowed") && e.contains("invalid args")),
+        "{missing:?}"
+    );
 }
 
 #[test]
