@@ -177,6 +177,9 @@ pub fn capture_with(
     let Some(_held) = guard.try_acquire() else {
         return refused(CAPTURE_BUSY, None);
     };
+    let Some(options) = options_of(input) else {
+        return refused(&invalid_viewport_text(), None);
+    };
     let target = if input.local_app {
         Target::local_app(&input.url)
     } else {
@@ -184,9 +187,6 @@ pub fn capture_with(
     };
     let Ok(target) = target else {
         return refused(CAPTURE_INVALID_URL, None);
-    };
-    let Some(options) = options_of(input) else {
-        return refused(&invalid_viewport_text(), None);
     };
     let Some(destination) = pick(&target) else {
         return CaptureReply::Cancelled;
