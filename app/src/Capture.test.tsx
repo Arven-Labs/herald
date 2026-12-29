@@ -76,7 +76,7 @@ describe("a tela de captura", () => {
     ]);
   });
 
-  it("com os campos em branco manda 1280x800 e caixas desmarcadas", async () => {
+  it("sem tocar nos campos manda os padrões 1280x800 e caixas desmarcadas", async () => {
     render(<CapturePanel />);
 
     await userEvent.click(screen.getByRole("button", { name: "Capturar" }));
@@ -230,11 +230,22 @@ describe("a tela de captura", () => {
     });
   });
 
-  it.each(["", "0", "-1", "1.5", "1e21"])(
-    "número inválido (%s) não chama o comando e mostra o texto fixo",
-    async (bad) => {
+  it.each([
+    ["Largura (px)", ""],
+    ["Largura (px)", "0"],
+    ["Largura (px)", "-1"],
+    ["Largura (px)", "1.5"],
+    ["Largura (px)", "1e21"],
+    ["Altura (px)", ""],
+    ["Altura (px)", "0"],
+    ["Altura (px)", "-1"],
+    ["Altura (px)", "1.5"],
+    ["Altura (px)", "1e21"],
+  ])(
+    "%s com número inválido (%s) não chama o comando e mostra o texto fixo",
+    async (field, bad) => {
       render(<CapturePanel />);
-      fireEvent.change(screen.getByLabelText("Largura (px)"), { target: { value: bad } });
+      fireEvent.change(screen.getByLabelText(field), { target: { value: bad } });
 
       await userEvent.click(screen.getByRole("button", { name: "Capturar" }));
 

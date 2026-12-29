@@ -199,7 +199,7 @@ pub fn capture_with(
         Ok(shot) => match write_png_new(&destination, &shot.png) {
             Ok(()) => CaptureReply::Captured {
                 path: escape(destination.as_os_str().as_bytes()),
-                warnings: warnings(Some(&shot), report.leftover.as_deref()),
+                warnings: warnings(&shot, report.leftover.as_deref()),
             },
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 refused(&exists_text(&destination), report.leftover.as_deref())
@@ -228,15 +228,13 @@ fn options_of(input: &CaptureInput) -> Option<CaptureOptions> {
     })
 }
 
-fn warnings(shot: Option<&Capture>, leftover: Option<&Path>) -> Vec<String> {
+fn warnings(shot: &Capture, leftover: Option<&Path>) -> Vec<String> {
     let mut warnings = Vec::new();
-    if let Some(shot) = shot {
-        if shot.blocked > 0 {
-            warnings.push(blocked_text(shot.blocked));
-        }
-        if shot.height_capped {
-            warnings.push(capped_text());
-        }
+    if shot.blocked > 0 {
+        warnings.push(blocked_text(shot.blocked));
+    }
+    if shot.height_capped {
+        warnings.push(capped_text());
     }
     if let Some(folder) = leftover {
         warnings.push(leftover_text(folder));

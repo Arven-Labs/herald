@@ -79,32 +79,7 @@ fn ask_reply_with(
 
 /// Como `ask`, mas `None` NÃO gerencia o estado: prende a ordem `build` → `manage` → `run`.
 fn ask_with(cmd: &str, body: serde_json::Value, dir: Option<PathBuf>) -> Result<(), String> {
-    let app = configure(mock_builder())
-        .build(tauri::generate_context!())
-        .expect("montar o app com o contexto real");
-    if let Some(dir) = dir {
-        let state: DataDir = Ok(dir);
-        app.manage(Arc::new(state));
-    }
-    let webview = app.get_webview_window("main").unwrap_or_else(|| {
-        WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .expect("criar a janela main")
-    });
-    get_ipc_response(
-        &webview,
-        InvokeRequest {
-            cmd: cmd.into(),
-            callback: CallbackFn(0),
-            error: CallbackFn(1),
-            url: "tauri://localhost".parse().expect("url"),
-            body: InvokeBody::Json(body),
-            headers: Default::default(),
-            invoke_key: INVOKE_KEY.to_string(),
-        },
-    )
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+    ask_reply_with(cmd, body, dir).map(|_| ())
 }
 
 #[test]

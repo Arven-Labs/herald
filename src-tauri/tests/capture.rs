@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use herald_app_lib::capture::{
-    capture_with, refusal_text, title_for, CaptureGuard, CaptureInput, CaptureReply, CAPTURE_BUSY,
-    CAPTURE_FILE_NAME, CAPTURE_INVALID_URL, CAPTURE_TITLE,
+    capture_with, refusal_text, title_for, CaptureGuard, CaptureInput, CaptureReply,
+    CAPTURE_FILE_NAME, CAPTURE_TITLE,
 };
 use herald_capture::{Capture, CaptureError, CaptureOptions, Report, Target};
 use herald_core::escape::escape;
@@ -115,7 +115,8 @@ fn an_invalid_url_is_refused_before_the_picker() {
         assert_eq!(
             reply,
             CaptureReply::Refused {
-                text: CAPTURE_INVALID_URL.to_owned(),
+                text: "URL inválida; use um endereço http:// ou https:// sem usuário ou senha"
+                    .to_owned(),
                 warnings: Vec::new(),
             },
             "{url}"
@@ -254,7 +255,8 @@ fn an_invalid_url_wins_over_an_invalid_viewport() {
     assert_eq!(
         reply,
         CaptureReply::Refused {
-            text: CAPTURE_INVALID_URL.to_owned(),
+            text: "URL inválida; use um endereço http:// ou https:// sem usuário ou senha"
+                .to_owned(),
             warnings: Vec::new(),
         }
     );
@@ -283,7 +285,8 @@ fn a_capture_in_progress_refuses_a_second_call() {
     assert_eq!(
         reply,
         CaptureReply::Refused {
-            text: CAPTURE_BUSY.to_owned(),
+            text: "já há uma captura em andamento; conclua-a ou cancele o seletor e tente de novo"
+                .to_owned(),
             warnings: Vec::new(),
         }
     );
@@ -328,6 +331,31 @@ fn an_existing_destination_is_refused_before_the_capture() {
     }
     assert_eq!(fs::read(&existing).expect("ler"), b"antigo");
     assert_eq!(fs::read(&target).expect("ler"), b"alvo");
+}
+
+#[test]
+fn a_destination_created_during_the_capture_is_refused_by_the_write() {
+    let dir = TempDir::new();
+    let out = dir.path().join("corrida.png");
+    let reply = capture_with(
+        &CaptureGuard::default(),
+        &input("https://exemplo.test/"),
+        |_target| Some(out.clone()),
+        |_target, _options| {
+            fs::write(&out, b"antigo").expect("criar durante a captura");
+            png(b"novo")
+        },
+    );
+
+    let escaped = escape(out.as_os_str().as_bytes());
+    assert_eq!(
+        reply,
+        CaptureReply::Refused {
+            text: format!("esse caminho já existe; escolha outro nome: {escaped}"),
+            warnings: Vec::new(),
+        }
+    );
+    assert_eq!(fs::read(&out).expect("ler"), b"antigo");
 }
 
 #[test]
@@ -423,13 +451,13 @@ fn every_refusal_has_the_approved_text() {
             "nenhum Chromium ou Chrome encontrado; instale o pacote `chromium`",
         ),
         (
-            CaptureError::Policy("/etc/a\tb".into()),
+            CaptureError::Policy("/etc/a\tb\u{202e}".into()),
             "captura recusada: não consegui garantir que as políticas do sistema deixam o proxy \
-             valer: /etc/a\\u{9}b",
+             valer: /etc/a\\u{9}b\\u{202e}",
         ),
         (
-            CaptureError::Flag("--x\u{1b}".to_owned()),
-            "captura recusada: o navegador não abriu com as flags esperadas: --x\\u{1b}",
+            CaptureError::Flag("--x\u{1b}\u{202e}".to_owned()),
+            "captura recusada: o navegador não abriu com as flags esperadas: --x\\u{1b}\\u{202e}",
         ),
         (
             CaptureError::ProxyUnproven,
