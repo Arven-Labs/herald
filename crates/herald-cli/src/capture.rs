@@ -17,7 +17,14 @@ use herald_core::escape::escape;
 use crate::warn;
 
 fn shown(path: &Path) -> String {
-    escape(path.as_os_str().as_bytes())
+    isolated(path.as_os_str().as_bytes())
+}
+
+/// Envolve `bytes` entre FSI (U+2068) e PDI (U+2069), como um `<bdi>`, e escapa o valor: letras
+/// R/AL reordenariam a frase sem o isolado, e um controle bidi do próprio valor sai escapado
+/// (`\u{202e}`) e não fecha o isolado.
+fn isolated(bytes: &[u8]) -> String {
+    format!("\u{2068}{}\u{2069}", escape(bytes))
 }
 
 /// A frase (sem o `herald: `) e o código de saída.
@@ -39,7 +46,7 @@ fn message(error: &CaptureError) -> (String, u8) {
         CaptureError::Flag(flag) => (
             format!(
                 "captura recusada: o navegador não abriu com as flags esperadas: {}",
-                escape(flag.as_bytes())
+                isolated(flag.as_bytes())
             ),
             5,
         ),
