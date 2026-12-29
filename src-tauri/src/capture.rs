@@ -178,7 +178,7 @@ pub fn capture_with(
         return refused(CAPTURE_BUSY, None);
     };
     let target = if input.local_app {
-        Target::local_app(&input.url)
+        Target::public(&input.url)
     } else {
         Target::public(&input.url)
     };
