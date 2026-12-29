@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use herald_analysis::{ExportError, Language, Style};
 use herald_app_lib::export::{
-    export_marketing_with, failed_text, ExportGuard, EXPORT_FAILED, EXPORT_INVALID, EXPORT_TITLE,
+    export_marketing_with, failed_text, ExportGuard, EXPORT_FAILED, EXPORT_INVALID, EXPORT_SECRET,
+    EXPORT_TITLE,
 };
 use serde_json::{json, Value};
 
@@ -55,6 +56,100 @@ fn pack(item: &str) -> Value {
 }
 
 fn export(pack: Value, destination: Option<&Path>) -> (Result<Option<String>, String>, bool) {
+    export_with_profile(pack, Value::Null, destination)
+}
+
+fn profile(description: &str) -> Value {
+    let claim = |text: &str| json!({ "text": text, "basis": "assumption" });
+    let list = || json!([claim("item")]);
+    json!({
+        "identity": {
+            "product_name": claim("Loja"),
+            "short_description": claim(description),
+            "detailed_description": claim("detalhada"),
+            "product_category": claim("categoria"),
+        },
+        "problem_and_solution": {
+            "main_problem": claim("problema"),
+            "proposed_solution": claim("solução"),
+            "main_use_cases": list(),
+        },
+        "features": {
+            "main_features": list(),
+            "secondary_features": list(),
+            "most_marketable_features": list(),
+        },
+        "audience": {
+            "target_audience": claim("alvo"),
+            "customer_profiles": list(),
+            "user_pain_points": list(),
+        },
+        "positioning": {
+            "differentiators": list(),
+            "evidenced_advantages": list(),
+            "suggested_positioning": claim("sugerido"),
+            "marketing_angles": list(),
+        },
+        "marketing_recommendations": {
+            "advertising_approaches": list(),
+            "content_themes": list(),
+            "features_to_promote_first": list(),
+        },
+    })
+}
+
+#[test]
+fn the_profile_is_written_when_the_screen_sends_it() {
+    let destination = TempDir::new();
+    let (got, _) = export_with_profile(pack("um"), profile("curta"), Some(&destination.0));
+    got.expect("exportar").expect("caminho");
+    let written = destination
+        .0
+        .join("marketing/campaign-001/profile/product-profile.json");
+    let written = fs::read_to_string(written).expect("perfil gravado");
+    let written: Value = serde_json::from_str(&written).expect("json");
+    assert_eq!(written, profile("curta"));
+}
+
+#[test]
+fn without_a_profile_there_is_no_profile_folder() {
+    let destination = TempDir::new();
+    let (got, _) = export(pack("um"), Some(&destination.0));
+    got.expect("exportar").expect("caminho");
+    let campaign = destination.0.join("marketing/campaign-001");
+    assert!(campaign.join("campaign-info.json").exists());
+    assert!(!campaign.join("profile").exists());
+}
+
+#[test]
+fn a_secret_in_an_assumption_refuses_everything_before_the_picker_opens() {
+    let token = format!("ghp_{}", "a1".repeat(18));
+    let destination = TempDir::new();
+    let (got, asked) = export_with_profile(pack("um"), profile(&token), Some(&destination.0));
+    assert_eq!(
+        got,
+        Err(
+            "o perfil tem um trecho que parece segredo (chave, token ou senha); nada foi gravado. Desmarque a caixa do perfil para exportar só os textos"
+                .to_string()
+        )
+    );
+    assert!(!asked, "o seletor não pode abrir");
+    assert!(!destination.0.join("marketing").exists());
+}
+
+/// A tela esconde essa recusa quando os textos mudam, e a reconhece pelo texto.
+#[test]
+fn the_screen_compares_with_the_same_secret_text() {
+    let api = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src/api.ts"))
+        .expect("app/src/api.ts");
+    assert!(api.contains(&format!("\"{EXPORT_SECRET}\"")));
+}
+
+fn export_with_profile(
+    pack: Value,
+    profile: Value,
+    destination: Option<&Path>,
+) -> (Result<Option<String>, String>, bool) {
     let asked = Cell::new(false);
     let got = export_marketing_with(
         &ExportGuard::default(),
@@ -62,6 +157,7 @@ fn export(pack: Value, destination: Option<&Path>) -> (Result<Option<String>, St
         Language::En,
         Style::Benefit,
         pack,
+        profile,
         || {
             asked.set(true);
             destination.map(Path::to_path_buf)
@@ -157,6 +253,7 @@ fn a_second_export_while_one_is_open_does_not_open_another_picker() {
             Language::En,
             Style::Benefit,
             pack("um"),
+            Value::Null,
             || {
                 asked.set(true);
                 None

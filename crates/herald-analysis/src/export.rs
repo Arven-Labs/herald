@@ -1,18 +1,23 @@
-//! Export dos textos de marketing para uma pasta escolhida (SPEC §5.7, ADR 0014). Os textos vieram
-//! da IA e a pasta pode ser a do próprio repositório importado: os nomes são fixos, a gravação é
-//! relativa a pastas já abertas, sem seguir link, e nada é sobrescrito nem apagado.
+//! Export dos textos de marketing e, a pedido, do perfil do produto para uma pasta escolhida (SPEC
+//! §5.7, ADR 0014). Os dois vieram da IA e a pasta pode ser a do próprio repositório importado: os
+//! nomes são fixos, a gravação é relativa a pastas já abertas, sem seguir link, e nada é
+//! sobrescrito nem apagado.
 
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
+use herald_core::escape::is_invisible;
 use herald_core::secrets::contains_secret_content;
 use rustix::fs::{mkdirat, open, openat, Mode, OFlags};
 use rustix::io::Errno;
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::marketing::{item_ok, Language, MarketingPack, Style};
+use crate::profile::ProductProfile;
 
 /// Teto do nome do produto no `campaign-info.json`, em bytes.
 const MAX_NAME_BYTES: usize = 200;
@@ -20,12 +25,70 @@ const MAX_NAME_BYTES: usize = 200;
 /// reconhece o export assim.
 const MAX_CAMPAIGNS: u16 = 999;
 
-/// O que acompanha os textos no `campaign-info.json`.
+/// O que acompanha os textos: os dados do `campaign-info.json` e, a pedido, o perfil.
 #[derive(Debug, Clone, Copy)]
 pub struct CampaignInfo<'a> {
     pub product_name: &'a str,
     pub language: Language,
     pub style: Style,
+    /// O perfil que vai junto, se a pessoa pediu.
+    pub profile: Option<ShareableProfile<'a>>,
+}
+
+/// O perfil que pode ir para uma pasta compartilhada: só existe depois da varredura de segredo.
+#[derive(Debug, Clone, Copy)]
+pub struct ShareableProfile<'a>(&'a ProductProfile);
+
+impl<'a> ShareableProfile<'a> {
+    /// `None` se alguma string do perfil parece segredo (heurística, uma string por vez).
+    #[must_use]
+    pub fn new(profile: &'a ProductProfile) -> Option<Self> {
+        let value = serde_json::to_value(profile).ok()?;
+        (!has_secret(&value)).then_some(Self(profile))
+    }
+}
+
+/// Não se vê na tela: a tabela do `herald-core` mais os separadores e as anotações que ela não
+/// cobre.
+fn is_hidden(c: char) -> bool {
+    is_invisible(c) || matches!(c, '\u{2028}' | '\u{2029}' | '\u{fff9}'..='\u{fffb}')
+}
+
+/// Todas as strings, para um campo novo do perfil entrar sozinho. Olha também o texto sem o que
+/// não se vê, que no meio de um token o esconderia do padrão. A quebra de linha e o tab ficam: sem
+/// eles, a palavra vizinha colaria no token.
+fn has_secret(value: &Value) -> bool {
+    match value {
+        Value::String(text) => {
+            let seen: String = text
+                .chars()
+                .filter(|&c| matches!(c, '\n' | '\r' | '\t') || !(is_hidden(c) || c.is_control()))
+                .collect();
+            contains_secret_content(text) || contains_secret_content(&seen)
+        }
+        Value::Array(items) => items.iter().any(has_secret),
+        Value::Object(map) => map.values().any(has_secret),
+        Value::Null | Value::Bool(_) | Value::Number(_) => false,
+    }
+}
+
+/// O perfil em JSON, com invisíveis e controles como `\uXXXX`: quem abre o arquivo os vê, e quem
+/// o lê como JSON recebe o mesmo texto. Uma quebra de linha crua só existe na indentação.
+fn profile_json(profile: &ProductProfile) -> io::Result<String> {
+    let pretty = serde_json::to_string_pretty(profile)?;
+    let mut json = String::with_capacity(pretty.len() + 1);
+    for c in pretty.chars() {
+        if c != '\n' && (c.is_control() || is_hidden(c)) {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                // Escrever numa `String` não falha.
+                let _ = write!(json, "\\u{unit:04x}");
+            }
+        } else {
+            json.push(c);
+        }
+    }
+    json.push('\n');
+    Ok(json)
 }
 
 /// A exportação falhou; `folder` é a pasta nova que ficou incompleta, se chegou a ser criada.
@@ -42,11 +105,14 @@ enum Step<'a> {
     CampaignCreated(&'a Path),
     /// `copies/` acabou de ser criada e ainda não foi aberta.
     CopiesCreated(&'a Path),
+    /// `profile/` acabou de ser criada e ainda não foi aberta.
+    ProfileCreated(&'a Path),
     /// Um arquivo vai ser criado.
     BeforeFile(&'a str),
 }
 
-/// Cria `destino/marketing/campaign-NNN/` com os textos e o `campaign-info.json`, este por último.
+/// Cria `destino/marketing/campaign-NNN/` com os textos, o perfil (se veio) e o
+/// `campaign-info.json`, este por último.
 ///
 /// # Errors
 /// Pasta que não aceita a gravação, `marketing` que não é pasta de verdade ou falha de E/S.
@@ -81,6 +147,18 @@ fn export_with(
 fn open_dir(parent: impl AsFd, name: &str) -> io::Result<OwnedFd> {
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     Ok(openat(parent, name, flags, Mode::empty())?)
+}
+
+/// Cria uma subpasta que ainda não existe e a abre; `created` é o momento entre os dois passos.
+fn new_dir(
+    parent: &OwnedFd,
+    name: &str,
+    created: Step<'_>,
+    hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
+) -> io::Result<OwnedFd> {
+    mkdirat(parent, name, Mode::from_raw_mode(0o755))?;
+    hook(created)?;
+    open_dir(parent, name)
 }
 
 /// Cria a primeira `marketing/campaign-NNN` livre e devolve `marketing` aberta e o nome criado. A
@@ -123,9 +201,8 @@ fn fill(
     pack: &MarketingPack,
     hook: &mut dyn FnMut(Step<'_>) -> io::Result<()>,
 ) -> io::Result<()> {
-    mkdirat(campaign, "copies", Mode::from_raw_mode(0o755))?;
-    hook(Step::CopiesCreated(&folder.join("copies")))?;
-    let copies = open_dir(campaign, "copies")?;
+    let path = folder.join("copies");
+    let copies = new_dir(campaign, "copies", Step::CopiesCreated(&path), hook)?;
 
     // Sem `..`: um grupo novo no pacote não compila até ter o seu arquivo.
     let MarketingPack {
@@ -155,6 +232,12 @@ fn fill(
         if !items.is_empty() {
             write_new(&copies, name, &markdown(items), hook)?;
         }
+    }
+
+    if let Some(ShareableProfile(profile)) = info.profile {
+        let path = folder.join("profile");
+        let dir = new_dir(campaign, "profile", Step::ProfileCreated(&path), hook)?;
+        write_new(&dir, "product-profile.json", &profile_json(profile)?, hook)?;
     }
 
     // Por último: uma pasta sem ele ficou incompleta. O nome só sai se poderia ser compartilhado.
@@ -234,6 +317,7 @@ mod tests {
         product_name: "Loja",
         language: Language::En,
         style: Style::Benefit,
+        profile: None,
     };
 
     fn pack() -> MarketingPack {
@@ -348,6 +432,123 @@ mod tests {
             2
         );
         assert!(!folder.join("campaign-info.json").exists());
+    }
+
+    fn profile() -> ProductProfile {
+        let claim = || serde_json::json!({ "text": "item", "basis": "assumption" });
+        let list = || serde_json::json!([claim()]);
+        crate::profile::profile_from_value(serde_json::json!({
+            "identity": {
+                "product_name": claim(),
+                "short_description": claim(),
+                "detailed_description": claim(),
+                "product_category": claim(),
+            },
+            "problem_and_solution": {
+                "main_problem": claim(),
+                "proposed_solution": claim(),
+                "main_use_cases": list(),
+            },
+            "features": {
+                "main_features": list(),
+                "secondary_features": list(),
+                "most_marketable_features": list(),
+            },
+            "audience": {
+                "target_audience": claim(),
+                "customer_profiles": list(),
+                "user_pain_points": list(),
+            },
+            "positioning": {
+                "differentiators": list(),
+                "evidenced_advantages": list(),
+                "suggested_positioning": claim(),
+                "marketing_angles": list(),
+            },
+            "marketing_recommendations": {
+                "advertising_approaches": list(),
+                "content_themes": list(),
+                "features_to_promote_first": list(),
+            },
+        }))
+        .expect("perfil")
+    }
+
+    fn with_profile(profile: &ProductProfile) -> CampaignInfo<'_> {
+        CampaignInfo {
+            profile: Some(ShareableProfile::new(profile).expect("sem segredo")),
+            ..INFO
+        }
+    }
+
+    #[test]
+    fn the_profile_is_written_before_campaign_info() {
+        let destination = TempDir::new();
+        let profile = profile();
+        let mut seen = Vec::new();
+        export_with(
+            &destination.0,
+            &with_profile(&profile),
+            &pack(),
+            &mut |step| {
+                if let Step::BeforeFile(name) = step {
+                    seen.push(name.to_string());
+                }
+                Ok(())
+            },
+        )
+        .expect("exportar");
+        assert_eq!(seen.len(), 11, "{seen:?}");
+        assert_eq!(&seen[9..], ["product-profile.json", "campaign-info.json"]);
+    }
+
+    #[test]
+    fn a_profile_that_fails_leaves_no_campaign_info() {
+        let destination = TempDir::new();
+        let profile = profile();
+        let got = export_with(
+            &destination.0,
+            &with_profile(&profile),
+            &pack(),
+            &mut |step| {
+                if step == Step::BeforeFile("product-profile.json") {
+                    return Err(io::Error::other("falha provocada"));
+                }
+                Ok(())
+            },
+        );
+        let folder = destination.0.join("marketing/campaign-001");
+        assert_eq!(
+            got,
+            Err(ExportError {
+                folder: Some(folder.clone())
+            })
+        );
+        assert!(!folder.join("campaign-info.json").exists());
+    }
+
+    #[test]
+    fn the_profile_folder_swapped_for_a_link_is_refused_and_the_target_stays_empty() {
+        let destination = TempDir::new();
+        let outside = TempDir::new();
+        let profile = profile();
+        let mut swapped = false;
+        let got = export_with(
+            &destination.0,
+            &with_profile(&profile),
+            &pack(),
+            &mut |step| {
+                if let Step::ProfileCreated(path) = step {
+                    fs::remove_dir(path)?;
+                    symlink(&outside.0, path)?;
+                    swapped = true;
+                }
+                Ok(())
+            },
+        );
+        assert!(swapped, "a troca precisa ter acontecido");
+        assert!(got.is_err(), "{got:?}");
+        assert_eq!(fs::read_dir(&outside.0).expect("alvo").count(), 0);
     }
 
     #[test]

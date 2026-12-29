@@ -7,15 +7,15 @@ Os textos gerados pela IA (ADR 0013) sumiam ao fechar o app. O SPEC §5.7 pede u
 
 ## Decisão
 - `herald_analysis::export_campaign(destino, info, pack)` cria `marketing/campaign-NNN/` com `copies/<grupo>.md` (grupo vazio não gera arquivo) e `campaign-info.json`, gravado por último. Nomes fixos; nada é sobrescrito nem apagado.
-- **Só textos e campanha** (dono): o perfil não vai. Um `.md` por grupo (dono).
+- ~~**Só textos e campanha** (dono): o perfil não vai.~~ Revisto: o perfil vai a pedido ("Atualização: o perfil no pacote"). Um `.md` por grupo (dono).
 - **Cada texto num bloco de código** (dono), com a cerca maior que qualquer sequência de crases dele: o Markdown não interpreta link, imagem remota nem HTML (ADR 0005, T3).
 - **Gravação por descritores** (dono), com `rustix`: cada pasta é aberta sem seguir link, relativa à anterior; arquivos com `O_CREAT | O_EXCL`. Pastas `0755`, arquivos `0644` (o `umask` restringe): o pacote é feito para ser compartilhado, diferente dos arquivos do app (`0600`, T13).
 - `campaign-info.json`: idioma, estilo, `ai_generated: true` e o nome do produto. **O nome é omitido** (dono) se passar de 200 bytes, tiver caractere recusado nos textos ou parecer segredo; a tela não avisa.
-- `export_marketing(product_name, language, style, pack)` não lê o banco. A tela manda o nome, o idioma e o estilo **da geração**. O pacote é relido com os limites da resposta da IA **antes** do seletor, e a webview nunca manda caminho. O seletor tem título próprio.
+- `export_marketing(product_name, language, style, pack, profile)` não lê o banco. A tela manda o nome, o idioma e o estilo **da geração**. O pacote é relido com os limites da resposta da IA **antes** do seletor, e a webview nunca manda caminho. O seletor tem título próprio.
 - Um seletor por vez: o segundo pedido recebe um aviso (dono).
 - A falha cita a pasta que ficou incompleta (dono) e continua visível mesmo que os textos tenham mudado; pedir textos novos a tira (dono). O sucesso só aparece ao lado dos textos exportados.
 - Ver os textos na tela antes de exportar atende à confirmação da T13.
-- **Diferenças para o SPEC §5.7:** sem `profile/`, `screenshots` e `creatives`.
+- **Diferenças para o SPEC §5.7:** sem `screenshots` e `creatives`.
 - **Emenda à ADR 0010:** `herald-analysis` passa a depender de `rustix` e a gravar em disco. Reavaliar uma crate própria quando entrarem imagens e prints.
 
 ## Alternativas descartadas
@@ -43,3 +43,19 @@ Os textos gerados pela IA (ADR 0013) sumiam ao fechar o app. O SPEC §5.7 pede u
 - **Limites:** um arquivo escrito à mão nesse caminho também é ignorado (aparece na listagem); um repo de terceiro pode usar o caminho para tirar arquivos da análise (só reduz o envio); `campaign-` com mais de 3 dígitos não é reconhecido; perfis já salvos não são revisados; disco sem diferença de caixa não foi medido.
 - **Mudança de comportamento:** um **arquivo** exportado sem permissão de leitura deixa de tornar a varredura incompleta (uma pasta sem permissão continua tornando); os exports deixam de contar nos tetos de arquivos permitidos e de bytes (continuam contando em entradas e no trabalho do `.gitignore`); e um repo cujos únicos arquivos permitidos são exports passa a não ter o que analisar.
 - `campaign-000` também é reconhecido, embora o export comece em 001.
+
+## Atualização (2026-12-28, PR #485): o perfil no pacote
+- **A pedido** (dono): caixa desmarcada, `Incluir o perfil do produto (inclui suposições)`. Vai o perfil inteiro **da geração dos textos**, com o `basis` de cada afirmação, em `profile/product-profile.json`, gravado antes do `campaign-info.json`. Textos novos voltam com a caixa desmarcada.
+- **Segredo no perfil: nada é gravado** (dono), com um texto fixo que manda desmarcar a caixa. `ShareableProfile` só existe depois da varredura de todas as strings, no texto cru e no texto sem invisíveis e controles (as quebras de linha e os tabs ficam). Essa recusa some quando os textos ou o perfil mudam.
+- Os controles, os caracteres da tabela `is_invisible`, U+2028, U+2029 e U+FFF9 a U+FFFB são gravados como escape JSON; o JSON relido é igual. Emojis compostos aparecem com `\u200d` e `\ufe0f` no arquivo.
+- A webview manda o perfil (`null` = sem perfil; a chave ausente é erro), relido no Rust antes do seletor. Ler o perfil salvo pelo `id` foi descartado: uma webview comprometida já grava perfil com `save_profile`.
+- O `.json` fica fora da lista de permissão do scan, então não volta à análise.
+- **Limites:**
+  - A pasta é para compartilhar (`0644`) e pode ir a um commit público; o perfil leva estratégia e suposições.
+  - A varredura é heurística e olha uma string por vez: passam `glpat-`, `npm_`, senha curta (P-15) e um segredo dividido entre duas strings ou entre duas linhas.
+  - Outros caracteres de formato (por exemplo U+070F) saem crus e escondem um token da varredura.
+  - **Os `.md` não são varridos no export** (dono).
+  - Com o seletor aberto, editar o perfil, desmarcar a caixa ou trocar de projeto ainda grava o que foi enviado no clique.
+  - Desmarcar a caixa não tira a recusa da tela; ela sai na próxima exportação, em "Gerar textos" ou quando os textos ou o perfil mudam.
+  - Webview comprometida pode mandar outro perfil; a pessoa ainda escolhe a pasta.
+  - O repasse do perfil em `lib.rs` só é provado pela recusa: o seletor nativo e a caixa na janela real não são exercitados no CI.

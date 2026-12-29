@@ -655,16 +655,18 @@ async fn export_marketing<R: tauri::Runtime>(
     language: Language,
     style: Style,
     pack: serde_json::Value,
+    profile: serde_json::Value,
 ) -> Result<Option<String>, String> {
     let guard = Arc::clone(guard.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        export::export_marketing_with(&guard, &product_name, language, style, pack, || {
+        let pick = || {
             app.dialog()
                 .file()
                 .set_title(EXPORT_TITLE)
                 .blocking_pick_folder()
                 .and_then(|path| path.into_path().ok())
-        })
+        };
+        export::export_marketing_with(&guard, &product_name, language, style, pack, profile, pick)
     })
     .await
     .map_err(|_| EXPORT_FAILED.to_string())?
