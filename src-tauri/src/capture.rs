@@ -74,10 +74,13 @@ pub fn title_for(target: &Target) -> String {
 }
 
 /// Texto fixo do caminho escolhido que já existe (arquivo, link, link quebrado ou pasta).
+/// O caminho vai entre FSI (U+2068) e PDI (U+2069), como um `<bdi>`, e escapado: letras R/AL
+/// reordenariam a frase sem o isolado, e um controle bidi do próprio caminho sai escapado
+/// (`\u{202e}`) e não fecha o isolado.
 #[must_use]
 pub fn exists_text(out: &Path) -> String {
     format!(
-        "esse caminho já existe; escolha outro nome: {}",
+        "esse caminho já existe; escolha outro nome: \u{2068}{}\u{2069}",
         escape(out.as_os_str().as_bytes())
     )
 }
@@ -91,11 +94,12 @@ pub fn invalid_viewport_text() -> String {
     )
 }
 
-/// Texto fixo da gravação que falhou, citando o caminho escolhido.
+/// Texto fixo da gravação que falhou, citando o caminho escolhido entre FSI e PDI (como um
+/// `<bdi>`) e escapado.
 #[must_use]
 pub fn write_failed_text(out: &Path) -> String {
     format!(
-        "não consegui gravar o arquivo; confira espaço e permissão da pasta: {}",
+        "não consegui gravar o arquivo; confira espaço e permissão da pasta: \u{2068}{}\u{2069}",
         escape(out.as_os_str().as_bytes())
     )
 }
@@ -112,11 +116,12 @@ pub fn capped_text() -> String {
     format!("a página é mais alta que {MAX_PAGE_HEIGHT} px; o print foi cortado")
 }
 
-/// Aviso do perfil temporário que não pôde ser apagado.
+/// Aviso do perfil temporário que não pôde ser apagado, com a pasta entre FSI e PDI (como um
+/// `<bdi>`) e escapada.
 #[must_use]
 pub fn leftover_text(folder: &Path) -> String {
     format!(
-        "não consegui apagar o perfil temporário; apague a pasta: {}",
+        "não consegui apagar o perfil temporário; apague a pasta: \u{2068}{}\u{2069}",
         escape(folder.as_os_str().as_bytes())
     )
 }
@@ -130,7 +135,7 @@ pub fn refusal_text(error: &CaptureError) -> String {
         }
         CaptureError::Policy(path) => format!(
             "captura recusada: não consegui garantir que as políticas do sistema deixam o proxy \
-             valer: {}",
+             valer: \u{2068}{}\u{2069}",
             escape(path.as_os_str().as_bytes())
         ),
         CaptureError::Flag(flag) => format!(

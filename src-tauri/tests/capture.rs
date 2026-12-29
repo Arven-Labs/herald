@@ -351,9 +351,7 @@ fn a_destination_created_during_the_capture_is_refused_by_the_write() {
     assert_eq!(
         reply,
         CaptureReply::Refused {
-            text: format!(
-                "esse caminho já existe; escolha outro nome: \u{2068}{escaped}\u{2069}"
-            ),
+            text: format!("esse caminho já existe; escolha outro nome: \u{2068}{escaped}\u{2069}"),
             warnings: Vec::new(),
         }
     );
@@ -388,9 +386,7 @@ fn the_existing_refusal_escapes_the_path() {
     assert_eq!(
         reply,
         CaptureReply::Refused {
-            text: format!(
-                "esse caminho já existe; escolha outro nome: \u{2068}{escaped}\u{2069}"
-            ),
+            text: format!("esse caminho já existe; escolha outro nome: \u{2068}{escaped}\u{2069}"),
             warnings: Vec::new(),
         }
     );
