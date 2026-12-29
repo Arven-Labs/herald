@@ -2,6 +2,19 @@
 
 Mais recente no topo.
 
+### 2026-12-29 — Sessão 29, o perfil do produto no pacote exportado
+
+- **Sessão individual, plano aprovado pelo dono** (#485). Não conta para o produto da vez (anchor).
+- **Entrega:** com a caixa `Incluir o perfil do produto (inclui suposições)` marcada, o export grava também `profile/product-profile.json`, com a origem de cada afirmação. ADRs 0005 (T13) e 0014, P-19 (7).
+- **Decidido pelo dono:** o perfil inteiro; caixa desmarcada; segredo no perfil recusa tudo, com o texto da recusa; a confirmação "Textos e perfil exportados para"; só o perfil é varrido (os `.md` não).
+- **Desvio do plano:** o teste que une o texto da recusa entre Rust e tela está no lado Rust (`src-tauri/tests/export.rs` lê `api.ts`).
+- **CI:** rodadas vermelhas em `376b668` (`Rust`: 4; `Desktop`: 3 da casca, o de ACL e 7 da tela), `8340e20` (os 3 unitários, que a primeira rodada não alcançaria) e `d2d6379` (3, achados das revisões). 12 testes Rust e 7 de tela novos. Passaram de primeira: a casca sem perfil não cria `profile/`, e na tela a recusa que some com textos novos e os reforços da caixa desmarcada. Verde em `555e754`.
+- **Revisões:** `security-auditor` e `arquiteto` no plano; `security-auditor` e `adversarial-reviewer` no diff (`6aefbdf`) e no delta (`555e754`). Sem achado crítico ou alto. Depois do delta entraram só frases das ADRs, sem releitura.
+- **Mutações:** base `555e754`, #486 a #506, fechadas. 21, todas caíram nos testes previstos (a m09 também no passo de formatação).
+- **Não verificado:** o seletor nativo e a caixa na janela real.
+- **Falta o dono:** com um perfil gerado, marcar a caixa, "Exportar textos" e abrir o `product-profile.json`.
+- **Próximo:** não escolhido.
+
 ### 2026-12-28 — Sessão 28, P-19 (1): o scan ignora o export
 
 - **Sessão individual, plano aprovado pelo dono** (#468). Não conta para o produto da vez (anchor).
