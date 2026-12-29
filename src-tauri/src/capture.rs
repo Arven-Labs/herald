@@ -221,11 +221,7 @@ fn options_of(input: &CaptureInput) -> Option<CaptureOptions> {
     let width = u32::try_from(input.width).ok()?;
     let height = u32::try_from(input.height).ok()?;
     let options = CaptureOptions::new(width, height)?;
-    Some(if input.full_page {
-        options.full_page()
-    } else {
-        options
-    })
+    Some(options)
 }
 
 fn warnings(shot: &Capture, leftover: Option<&Path>) -> Vec<String> {
