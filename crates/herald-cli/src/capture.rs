@@ -17,7 +17,7 @@ use herald_core::escape::escape;
 use crate::warn;
 
 fn shown(path: &Path) -> String {
-    isolated(path.as_os_str().as_bytes())
+    escape(path.as_os_str().as_bytes())
 }
 
 /// Envolve `bytes` entre FSI (U+2068) e PDI (U+2069), como um `<bdi>`, e escapa o valor: letras
