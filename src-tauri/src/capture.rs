@@ -100,7 +100,7 @@ pub fn invalid_viewport_text() -> String {
 #[must_use]
 pub fn write_failed_text(out: &Path) -> String {
     format!(
-        "não consegui gravar o arquivo; confira espaço e permissão da pasta: \u{2068}{}\u{2069}",
+        "não consegui gravar o arquivo; confira espaço e permissão da pasta: \u{2068}{}",
         escape(out.as_os_str().as_bytes())
     )
 }
