@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-29 (Sessão 35: P-20 (8), teste do join do `capture_page`)
+> Última atualização: 2026-12-29 (Sessão 36: P-08, FSI/PDI no caminho e na flag da CLI da captura)
 
 ## Como usar este arquivo
 
