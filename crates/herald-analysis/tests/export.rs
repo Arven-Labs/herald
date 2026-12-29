@@ -173,12 +173,18 @@ fn a_secret_in_any_text_of_the_profile_is_not_shareable() {
         .map(|pointer| (pointer, token.clone()))
         .collect();
     let (head, tail) = token.split_at(20);
-    for cut in ['\u{200b}', '\u{1}'] {
-        cases.push((
-            "/audience/target_audience/text".into(),
-            format!("{head}{cut}{tail}"),
-        ));
-    }
+    let mut cut: Vec<String> = ['\u{200b}', '\u{1}', '\u{2028}', '\u{2029}', '\u{fff9}']
+        .into_iter()
+        .map(|c| format!("{head}{c}{tail}"))
+        .collect();
+    // A quebra de linha em volta do token não é invisível: não pode colar a palavra vizinha nele.
+    cut.push(format!("chave\n{head}\u{200b}{tail}"));
+    cut.push(format!("chave\t{head}\u{200b}{tail}"));
+    cut.push(format!("{head}\u{200b}{tail}\n_fim"));
+    cases.extend(
+        cut.into_iter()
+            .map(|text| ("/audience/target_audience/text".to_string(), text)),
+    );
 
     let wrong: Vec<String> = cases
         .into_iter()
@@ -194,7 +200,15 @@ fn a_secret_in_any_text_of_the_profile_is_not_shareable() {
 
 #[test]
 fn invisible_characters_of_the_profile_are_written_as_escapes() {
-    let hidden = ['\u{202e}', '\u{e0041}', '\u{85}', '\u{7f}'];
+    let hidden = [
+        '\u{202e}',
+        '\u{e0041}',
+        '\u{85}',
+        '\u{7f}',
+        '\u{2028}',
+        '\u{2029}',
+        '\u{fff9}',
+    ];
     let mut value = profile_value();
     value["identity"]["short_description"]["text"] =
         json!(format!("a{}b\nc", String::from_iter(hidden)));
@@ -209,6 +223,15 @@ fn invisible_characters_of_the_profile_are_written_as_escapes() {
         .collect();
     assert!(raw.is_empty(), "crus no arquivo: {raw:?}");
     assert_eq!(profile_from_bytes(written.as_bytes()), Ok(profile));
+}
+
+/// Linhas vizinhas coladas formariam um "valor" de atribuição que ninguém escreveu.
+#[test]
+fn line_breaks_do_not_turn_a_clean_profile_into_a_secret() {
+    let mut value = profile_value();
+    value["audience"]["target_audience"]["text"] =
+        json!("Uso de token: seguro\nCompartilhamento de telas");
+    assert!(ShareableProfile::new(&profile_of(value)).is_some());
 }
 
 /// O perfil exportado para dentro do repositório não volta à análise.

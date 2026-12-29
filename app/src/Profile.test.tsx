@@ -590,6 +590,10 @@ describe("os textos de marketing", () => {
     await userEvent.click(profileBox());
     expect(screen.getByText(DONE_WITH_PROFILE)).toBeInTheDocument();
     expect(screen.queryByText(DONE)).not.toBeInTheDocument();
+    expect(profileBox()).not.toBeChecked();
+    await userEvent.click(exportButton());
+    expect(await screen.findByText(DONE)).toBeInTheDocument();
+    expect(sentProfiles()).toEqual([profileOf("Loja da Ana"), null]);
   });
 
   it("textos novos voltam com a caixa desmarcada, mesmo marcada durante a geração", async () => {
@@ -608,10 +612,32 @@ describe("os textos de marketing", () => {
     await act(async () => generation.resolve({ ...PACK, headlines: ["Outro título"] }));
     await screen.findByText("Outro título");
     expect(profileBox()).not.toBeChecked();
+    await userEvent.click(exportButton());
+    await screen.findByText(DONE);
+    expect(sentProfiles()).toEqual([null]);
   });
 
   const SECRET_REFUSAL =
     "o perfil tem um trecho que parece segredo (chave, token ou senha); nada foi gravado. Desmarque a caixa do perfil para exportar só os textos";
+
+  it("a recusa por segredo some quando chegam textos novos", async () => {
+    const generation = pending();
+    exporting(() => Promise.reject(SECRET_REFUSAL), {
+      generate_marketing: inOrder(
+        () => Promise.resolve(PACK),
+        () => generation.promise,
+      ),
+    });
+    await generate();
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    await userEvent.click(profileBox());
+    await userEvent.click(exportButton());
+    expect(await screen.findByText(SECRET_REFUSAL)).toBeInTheDocument();
+    await act(async () => generation.resolve({ ...PACK, headlines: ["Outro título"] }));
+    await screen.findByText("Outro título");
+    expect(screen.queryByText(SECRET_REFUSAL)).not.toBeInTheDocument();
+  });
 
   it("a recusa por segredo some quando o perfil é editado e salvo", async () => {
     exporting(() => Promise.reject(SECRET_REFUSAL), { save_profile: () => Promise.resolve(null) });
