@@ -211,9 +211,10 @@ pub fn capture_with(
 }
 
 fn refused(text: &str, leftover: Option<&Path>) -> CaptureReply {
+    let _ = leftover;
     CaptureReply::Refused {
         text: text.to_owned(),
-        warnings: leftover.map(leftover_text).into_iter().collect(),
+        warnings: Vec::new(),
     }
 }
 
