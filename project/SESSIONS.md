@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-29 — Sessão 34, P-14 (1): corrida da lista de projetos na tela
+
+- **Sessão individual, tarefa escolhida e autorizada pelo dono** (#553). Não conta para o produto da vez (anchor).
+- **Entrega:** em `app/src/App.tsx`, contador `listSeq` (`useRef`) e `updateList(read, failure)` aplicam só a resposta ou o erro da última requisição iniciada na tela; `refresh` (montagem, importação, `project_not_found`) e `remove` passam por ele. `App.test.tsx` ganhou 4 testes de corrida (releitura antiga depois de remover; erro atrasado da releitura; resposta antiga do remover depois de importar; leitura da montagem atrasada depois da releitura da importação) e 2 de caracterização (`project_not_found` relê a lista; `LIST_UPDATE_FAILED`), com o limite da ordem por início registrado em P-14 (1).
+- **CI:** rodada vermelha válida em `f59d48a` (run `52612508229`, `Desktop`/Front test): caíram por asserção os 3 testes de corrida (`uma releitura antiga não ressuscita o projeto removido`, `um erro atrasado da releitura não apaga a lista atual`, `uma resposta antiga do remover não apaga o projeto importado depois`); os 2 de caracterização passaram. Implementação em `99cc793`, verde nos 3 workflows; delta das revisões em `987a89c`, verde. O teste novo da montagem nasceu verde e é provado pelas mutações.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff `99cc793` (relatórios literais em `/tmp/opencode/herald-lista/`): sem crítico; auditor apontou baixo e revisor importante I1 — o contador ordena pelo início no JS, não pelo commit no Rust, e duas remoções concorrentes ou remoção + leitura podem deixar linha fantasma; o botão `Remover` não desabilita durante a remoção. Aplicado em `987a89c`: P-14 (1) passou a "Resolvido em parte/Continua" com o limite e entrou o teste de montagem contra releitura. Delta `987a89c` relido pelos dois: auditor sem achado; revisor sem crítico/importante (sugestões: precisar a causa de "duas remoções" e provar o teste novo por mutação, feito nas mutações). `project/SESSIONS.md` entra no commit de registro depois das mutações.
+- **Mutações:** base `987a89c`, #554 a #557, fechadas. 4, todas caíram nos testes previstos: m01 (guarda de sucesso removida em `updateList`) em 3; m02 (guarda de erro removida) em 1; m03 (`listSeq` não incrementa) em 4; m04 (`LIST_READ_FAILED`/`LIST_UPDATE_FAILED` trocados) em 2.
+- **Não verificado:** a ordem real de execução dos comandos Tauri/Rust (cada um em `spawn_blocking`, sem trava comum); janela real/WebKitGTK na dupla remoção; o aviso "já não estava" preso na tela até a próxima lista (P-14 (1) Continua); `unavailable()` não distinguir "não li" de "li vazio" (Continua).
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-29 — Sessão 33, P-20 (6): caminho e flag isolados na captura (FSI/PDI)
 
 - **Sessão individual, tarefa escolhida e autorizada pelo dono** (#541). Não conta para o produto da vez (anchor).
