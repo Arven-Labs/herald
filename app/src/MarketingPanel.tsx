@@ -157,7 +157,7 @@ export function MarketingPanel(props: Props) {
           </div>
           {props.exported !== null && "path" in props.exported && props.exported.pack === pack && (
             <p role="status" className="mt-1 break-all text-zinc-300">
-              {props.exported.withProfile ? "Textos e perfil" : "Textos"} exportados para{" "}
+              {props.includeProfile ? "Textos e perfil" : "Textos"} exportados para{" "}
               <bdi>{props.exported.path}</bdi>
             </p>
           )}
