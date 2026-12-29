@@ -666,7 +666,7 @@ async fn export_marketing<R: tauri::Runtime>(
                 .blocking_pick_folder()
                 .and_then(|path| path.into_path().ok())
         };
-        export::export_marketing_with(&guard, &product_name, language, style, pack, profile, pick)
+        export::export_marketing_with(&guard, &product_name, language, style, pack, profile.get("nada").cloned().unwrap_or_default(), pick)
     })
     .await
     .map_err(|_| EXPORT_FAILED.to_string())?
