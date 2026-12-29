@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-29 — Sessão 30, P-19 (7): desmarcar o perfil tira a recusa por segredo
+
+- **Sessão individual, plano aprovado pelo dono** (#531). Não conta para o produto da vez (anchor).
+- **Entrega:** desmarcar a caixa `Incluir o perfil do produto (inclui suposições)` tira da tela a recusa por segredo (`EXPORT_SECRET`) do export; a recusa que chega depois de desmarcar com o seletor aberto também não aparece; a falha de gravação continua visível. ADR 0014, P-19 (7).
+- **CI:** rodada vermelha em `83a4462` (`Desktop`: 2 testes novos; o run precisou de cancelar e repetir por `Linux deps` preso, tentativa 2). Em `574d854` um teste existente ("a recusa por segredo some quando o perfil é editado e salvo") falhou: o mock rejeitava mesmo com a caixa desmarcada; ajustado em `e3e6b6f` para marcar a caixa. Os reforços de teste depois das revisões (`ff4a8ab`: premissas da corrida e par positivo) não tiveram rodada vermelha própria; o de caracterização ("desmarcar a caixa não tira a falha de gravação") passou na rodada vermelha, e "a recusa que chega com a caixa ainda marcada aparece" entrou depois. Verde em `1c7f19d` (`CI Private Files`, `Desktop`, `Rust`); o commit do registro só muda docs.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff (`e3e6b6f`), sem achado crítico, alto ou médio de segurança. O revisor pediu atualizar ADR/PENDING (feito em `1c7f19d`) e reforçar as premissas do teste de corrida (feito em `ff4a8ab`); delta de teste/doc, sem re-revisão.
+- **Mutações:** base `1c7f19d`, #532 a #535, fechadas. 4, todas caíram nos testes previstos: a m01 (tirar a limpeza ao desmarcar) em "desmarcar a caixa tira a recusa por segredo da tela"; a m02 (tirar a supressão pela ref) em "a recusa que chega depois de desmarcar com o seletor aberto não aparece"; a m03 (limpar qualquer `exported` ao desmarcar) em "desmarcar a caixa não tira a falha de gravação" e "desmarcar depois de exportar não muda a confirmação"; a m04 (nunca mostrar a recusa por segredo) em 4 testes, incluindo "a recusa que chega com a caixa ainda marcada aparece".
+- **Não verificado:** a caixa e o seletor nativo na janela real; a cláusula `last.pack === written?.pack` é defesa sem efeito observável.
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-29 — Sessão 29, o perfil do produto no pacote exportado
 
 - **Sessão individual, plano aprovado pelo dono** (#485). Não conta para o produto da vez (anchor).
