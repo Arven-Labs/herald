@@ -124,6 +124,13 @@ export function ProjectProfile(props: Props) {
   const [exported, setExported] = useState<Exported | null>(null);
   // Os textos para os quais a caixa do perfil foi marcada: textos novos voltam desmarcados.
   const [profileFor, setProfileFor] = useState<MarketingPack | null>(null);
+  // O que a caixa mostra é o que o export envia; a cópia em ref vale para a resposta que chega
+  // depois de desmarcar com o seletor aberto.
+  const includeProfile = written !== null && profileFor === written.pack;
+  const includeProfileRef = useRef(includeProfile);
+  useEffect(() => {
+    includeProfileRef.current = includeProfile;
+  }, [includeProfile]);
   useEffect(() => {
     if (profile != null && written !== null && !sameContent(written.profile, profile)) setWritten(null);
   }, [profile, written]);
@@ -286,15 +293,34 @@ export function ProjectProfile(props: Props) {
       if (path !== null) setExported({ pack, path, withProfile });
     } catch (failure) {
       const error = errorText(failure);
-      // A recusa por segredo manda desmarcar a caixa destes textos: sai junto com eles.
-      setExported(error === EXPORT_SECRET ? { error, pack } : { error });
+      // A recusa por segredo manda desmarcar a caixa destes textos: sai junto com eles, e não
+      // aparece se a caixa já foi desmarcada enquanto o seletor estava aberto.
+      setExported(
+        error === EXPORT_SECRET
+          ? includeProfileRef.current
+            ? { error, pack }
+            : null
+          : { error },
+      );
     } finally {
       setExporting(false);
     }
   }
 
-  // O que a caixa mostra é o que o export envia.
-  const includeProfile = written !== null && profileFor === written.pack;
+  function toggleIncludeProfile(include: boolean) {
+    setProfileFor(include && written !== null ? written.pack : null);
+    includeProfileRef.current = include && written !== null;
+    if (!include) {
+      setExported((last) =>
+        last !== null &&
+        "error" in last &&
+        last.error === EXPORT_SECRET &&
+        last.pack === written?.pack
+          ? null
+          : last,
+      );
+    }
+  }
 
   const question =
     asked !== null &&
@@ -439,7 +465,7 @@ export function ProjectProfile(props: Props) {
               exporting={exporting}
               exported={exported}
               includeProfile={includeProfile}
-              onIncludeProfile={(include) => setProfileFor(include && written !== null ? written.pack : null)}
+              onIncludeProfile={toggleIncludeProfile}
               onExport={() => {
                 if (written !== null) void exportTexts(written, includeProfile);
               }}
