@@ -310,16 +310,6 @@ export function ProjectProfile(props: Props) {
   function toggleIncludeProfile(include: boolean) {
     setProfileFor(include && written !== null ? written.pack : null);
     includeProfileRef.current = include && written !== null;
-    if (!include) {
-      setExported((last) =>
-        last !== null &&
-        "error" in last &&
-        last.error === EXPORT_SECRET &&
-        last.pack === written?.pack
-          ? null
-          : last,
-      );
-    }
   }
 
   const question =
