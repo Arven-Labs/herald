@@ -138,7 +138,7 @@ pub fn refusal_text(error: &CaptureError) -> String {
         }
         CaptureError::Policy(path) => format!(
             "captura recusada: não consegui garantir que as políticas do sistema deixam o proxy \
-             valer: \u{2068}{}\u{2069}",
+             valer: \u{2068}{}",
             escape(path.as_os_str().as_bytes())
         ),
         CaptureError::Flag(flag) => format!(
