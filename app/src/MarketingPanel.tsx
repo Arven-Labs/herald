@@ -12,8 +12,13 @@ interface Copied {
   ok: boolean;
 }
 
-/** O desfecho da última exportação. Só o sucesso fica preso ao pacote exportado. */
-export type Exported = { pack: MarketingPack; path: string } | { error: string };
+/**
+ * O desfecho da última exportação. O sucesso fica preso ao pacote exportado; a falha só tem pacote
+ * quando manda mexer na caixa dele.
+ */
+export type Exported =
+  | { pack: MarketingPack; path: string; withProfile: boolean }
+  | { error: string; pack?: MarketingPack };
 
 /** Sem permissão nova na webview: a API do navegador e, se ela recusar, o comando antigo. */
 async function copyText(text: string): Promise<boolean> {
@@ -56,6 +61,8 @@ interface Props {
   pack: MarketingPack | null;
   exporting: boolean;
   exported: Exported | null;
+  includeProfile: boolean;
+  onIncludeProfile: (include: boolean) => void;
   onExport: () => void;
 }
 
@@ -122,7 +129,9 @@ export function MarketingPanel(props: Props) {
         </div>
       )}
       {/* Fora do bloco dos textos: a falha pode citar uma pasta incompleta, e eles já podem ser outros. */}
-      {props.exported !== null && "error" in props.exported && (
+      {props.exported !== null &&
+        "error" in props.exported &&
+        (props.exported.pack === undefined || props.exported.pack === pack) && (
         <p role="status" className="mt-2 break-all text-amber-400">
           {props.exported.error}
         </p>
@@ -133,12 +142,23 @@ export function MarketingPanel(props: Props) {
             Textos gerados por IA: confira cada afirmação antes de publicar. O app não os guarda: somem ao
             fechar, trocar de projeto ou mudar o perfil. Exporte para manter uma cópia.
           </p>
-          <button type="button" disabled={props.exporting} onClick={props.onExport} className={`${BUTTON} mt-2`}>
-            Exportar textos
-          </button>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <button type="button" disabled={props.exporting} onClick={props.onExport} className={BUTTON}>
+              Exportar textos
+            </button>
+            <label className="flex items-center gap-1 text-xs text-zinc-300">
+              <input
+                type="checkbox"
+                checked={props.includeProfile}
+                onChange={(event) => props.onIncludeProfile(event.target.checked)}
+              />
+              Incluir o perfil do produto (inclui suposições)
+            </label>
+          </div>
           {props.exported !== null && "path" in props.exported && props.exported.pack === pack && (
             <p role="status" className="mt-1 break-all text-zinc-300">
-              Textos exportados para <bdi>{props.exported.path}</bdi>
+              {props.exported.withProfile ? "Textos e perfil" : "Textos"} exportados para{" "}
+              <bdi>{props.exported.path}</bdi>
             </p>
           )}
           {(Object.keys(PACK_LABELS) as (keyof MarketingPack)[])

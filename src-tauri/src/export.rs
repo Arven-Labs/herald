@@ -6,7 +6,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
 use herald_analysis::{
-    export_campaign, parse_marketing, CampaignInfo, ExportError, Language, Style,
+    export_campaign, parse_marketing, profile_from_value, CampaignInfo, ExportError, Language,
+    ShareableProfile, Style,
 };
 use herald_core::escape::escape;
 use serde_json::Value;
@@ -52,10 +53,10 @@ pub fn failed_text(error: &ExportError) -> String {
     }
 }
 
-/// Exporta os textos. `Ok(None)`: cancelado.
+/// Exporta os textos e, se `profile` não for `null`, o perfil. `Ok(None)`: cancelado.
 ///
 /// # Errors
-/// Outro seletor aberto, pacote fora do formato ou falha na gravação.
+/// Outro seletor aberto, perfil ou pacote fora do formato, segredo no perfil ou falha na gravação.
 pub fn export_marketing_with(
     guard: &ExportGuard,
     product_name: &str,
@@ -65,12 +66,19 @@ pub fn export_marketing_with(
     profile: Value,
     pick: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<Option<String>, String> {
-    let _ = profile; // esqueleto
     let Some(_held) = guard.try_acquire() else {
         return Err(EXPORT_BUSY.to_string());
     };
-    // O pacote veio da webview: é relido com os mesmos limites da resposta da IA, antes do seletor.
+    // O perfil e o pacote vieram da webview: são relidos com os limites deles, antes do seletor.
+    let profile = match profile {
+        Value::Null => None,
+        value => Some(profile_from_value(value).map_err(|error| error.to_string())?),
+    };
     let pack = parse_marketing(&pack.to_string()).map_err(|_| EXPORT_INVALID.to_string())?;
+    let profile = profile
+        .as_ref()
+        .map(|profile| ShareableProfile::new(profile).ok_or_else(|| EXPORT_SECRET.to_string()))
+        .transpose()?;
     let Some(destination) = pick() else {
         return Ok(None);
     };
@@ -78,7 +86,7 @@ pub fn export_marketing_with(
         product_name,
         language,
         style,
-        profile: None,
+        profile,
     };
     let folder =
         export_campaign(&destination, &info, &pack).map_err(|error| failed_text(&error))?;

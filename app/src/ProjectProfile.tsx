@@ -16,6 +16,7 @@ import {
   type ProviderConfig,
   type ProviderView,
   type SectionKey,
+  EXPORT_SECRET,
 } from "./api";
 import type { LimitsInput } from "./limits";
 import { MarketingPanel, type Exported } from "./MarketingPanel";
@@ -121,6 +122,8 @@ export function ProjectProfile(props: Props) {
   // Aqui, e não no painel: "Editar" o desmonta com o seletor ainda aberto.
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState<Exported | null>(null);
+  // Os textos para os quais a caixa do perfil foi marcada: textos novos voltam desmarcados.
+  const [profileFor, setProfileFor] = useState<MarketingPack | null>(null);
   useEffect(() => {
     if (profile != null && written !== null && !sameContent(written.profile, profile)) setWritten(null);
   }, [profile, written]);
@@ -269,14 +272,22 @@ export function ProjectProfile(props: Props) {
     }
   }
 
-  async function exportTexts({ profile: from, language, style, pack }: Written) {
+  async function exportTexts({ profile: from, language, style, pack }: Written, withProfile: boolean) {
     setExporting(true);
     setExported(null);
     try {
-      const path = await exportMarketing(from.identity.product_name.text, language, style, pack);
-      if (path !== null) setExported({ pack, path });
+      const path = await exportMarketing(
+        from.identity.product_name.text,
+        language,
+        style,
+        pack,
+        withProfile ? from : null,
+      );
+      if (path !== null) setExported({ pack, path, withProfile });
     } catch (failure) {
-      setExported({ error: errorText(failure) });
+      const error = errorText(failure);
+      // A recusa por segredo manda desmarcar a caixa destes textos: sai junto com eles.
+      setExported(error === EXPORT_SECRET ? { error, pack } : { error });
     } finally {
       setExporting(false);
     }
@@ -424,8 +435,10 @@ export function ProjectProfile(props: Props) {
               pack={written !== null && sameContent(written.profile, profile) ? written.pack : null}
               exporting={exporting}
               exported={exported}
+              includeProfile={written !== null && profileFor === written.pack}
+              onIncludeProfile={(include) => setProfileFor(include && written !== null ? written.pack : null)}
               onExport={() => {
-                if (written !== null) void exportTexts(written);
+                if (written !== null) void exportTexts(written, profileFor === written.pack);
               }}
             />
             <ProfileView

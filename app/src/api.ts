@@ -205,14 +205,20 @@ export function generateMarketing(
   return invoke<MarketingPack>("generate_marketing", { id, language, style, provider, profile });
 }
 
+/** A recusa do Rust (`src-tauri/src/export.rs`): a tela a tira quando os textos ou o perfil mudam. */
+export const EXPORT_SECRET =
+  "o perfil tem um trecho que parece segredo (chave, token ou senha); nada foi gravado. Desmarque a caixa do perfil para exportar só os textos";
+
 // A pasta é escolhida no seletor que o Rust abre: a tela não manda caminho. `null`: cancelado.
+// `profile: null` exporta só os textos.
 export function exportMarketing(
   productName: string,
   language: MarketingLanguage,
   style: MarketingStyle,
   pack: MarketingPack,
+  profile: ProductProfile | null,
 ): Promise<string | null> {
-  return invoke<string | null>("export_marketing", { productName, language, style, pack });
+  return invoke<string | null>("export_marketing", { productName, language, style, pack, profile });
 }
 
 export function loadProfile(id: number): Promise<ProductProfile | null> {
