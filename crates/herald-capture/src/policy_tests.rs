@@ -18,6 +18,28 @@ fn check(expected: Class, addresses: &[&str]) {
 }
 
 #[test]
+fn the_host_port_is_the_destination_without_path_or_query() {
+    for (url, expected) in [
+        ("http://exemplo.com/loja?token=x", "exemplo.com:80"),
+        ("https://exemplo.com/", "exemplo.com:443"),
+        ("http://127.0.0.1:3000/a", "127.0.0.1:3000"),
+        ("http://[::1]:8080/", "[::1]:8080"),
+        ("https://[2001:db8::1]/", "[2001:db8::1]:443"),
+    ] {
+        assert_eq!(
+            Target::public(url).expect("alvo").host_port(),
+            expected,
+            "{url}"
+        );
+        assert_eq!(
+            Target::local_app(url).expect("alvo local").host_port(),
+            expected,
+            "{url}"
+        );
+    }
+}
+
+#[test]
 fn ipv4_public_neighbours_of_each_special_block() {
     check(
         Class::Public,

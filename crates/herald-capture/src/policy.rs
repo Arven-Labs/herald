@@ -73,6 +73,17 @@ impl Target {
             local: Some(origin),
         })
     }
+
+    /// `host:porta` do destino (a porta padrão do esquema quando omitida), sem caminho, query nem
+    /// usuário: é o que a casca mostra no seletor de salvar.
+    #[must_use]
+    pub fn host_port(&self) -> String {
+        let host = self.url.host_str().unwrap_or_default();
+        match self.url.port_or_known_default() {
+            Some(port) => format!("{host}:{port}"),
+            None => host.to_owned(),
+        }
+    }
 }
 
 fn parse(text: &str) -> Result<(Url, Origin), TargetError> {

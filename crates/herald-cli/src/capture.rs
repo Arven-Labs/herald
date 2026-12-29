@@ -2,17 +2,15 @@
 //! `herald-capture`. Os textos e os códigos moram aqui, porque a saída que eles sugerem é a da CLI.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, OpenOptions};
-use std::hash::{BuildHasher, RandomState};
+use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::ExitCode;
 
 use herald_capture::{
-    capture, CaptureError, CaptureOptions, Target, MAX_HEIGHT, MAX_PAGE_HEIGHT, MAX_WIDTH,
-    MIN_HEIGHT, MIN_WIDTH,
+    capture, write_png_new, CaptureError, CaptureOptions, Target, MAX_HEIGHT, MAX_PAGE_HEIGHT,
+    MAX_WIDTH, MIN_HEIGHT, MIN_WIDTH,
 };
 use herald_core::escape::escape;
 
@@ -127,38 +125,6 @@ fn viewport(value: &OsStr) -> Option<CaptureOptions> {
     CaptureOptions::new(number(width)?, number(height)?)
 }
 
-/// Grava só para o dono, sem sobrescrever: num temporário ao lado, publicado com `hard_link`.
-fn write_new(out: &Path, bytes: &[u8]) -> io::Result<()> {
-    let create = |path: &Path| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?;
-        file.write_all(bytes)
-            .and_then(|()| file.sync_all())
-            .inspect_err(|_| {
-                let _ = fs::remove_file(path);
-            })
-    };
-    let folder = out
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let unique = RandomState::new().hash_one(std::process::id());
-    let temporary = folder.join(format!(".herald-{unique:016x}.tmp"));
-    // Um erro aqui não diz nada sobre a saída: nunca vira "o arquivo já existe".
-    create(&temporary).map_err(io::Error::other)?;
-    let published = match fs::hard_link(&temporary, out) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(error),
-        // Sistema de arquivos sem hard link (pendrive em FAT, por exemplo).
-        Err(_) => create(out),
-    };
-    let _ = fs::remove_file(&temporary);
-    published
-}
-
 fn exists(out: &Path) -> ExitCode {
     warn(&format!(
         "herald: o arquivo de saída já existe; escolha outro nome: {}",
@@ -199,7 +165,7 @@ pub(crate) fn run(args: &Args) -> ExitCode {
     };
     let report = capture(&target, &options);
     let code = match report.result {
-        Ok(shot) => match write_new(out, &shot.png) {
+        Ok(shot) => match write_png_new(out, &shot.png) {
             Ok(()) => {
                 let _ = writeln!(io::stdout(), "herald: captura gravada em {}", shown(out));
                 if shot.blocked > 0 {
