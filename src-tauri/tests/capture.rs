@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use herald_app_lib::capture::{
-    capture_with, refusal_text, title_for, CaptureGuard, CaptureInput, CaptureReply,
-    CAPTURE_FILE_NAME, CAPTURE_TITLE,
+    capture_with, exists_text, leftover_text, refusal_text, title_for, write_failed_text,
+    CaptureGuard, CaptureInput, CaptureReply, CAPTURE_FILE_NAME, CAPTURE_TITLE,
 };
 use herald_capture::{Capture, CaptureError, CaptureOptions, Report, Target};
 use herald_core::escape::escape;
@@ -351,7 +351,9 @@ fn a_destination_created_during_the_capture_is_refused_by_the_write() {
     assert_eq!(
         reply,
         CaptureReply::Refused {
-            text: format!("esse caminho já existe; escolha outro nome: {escaped}"),
+            text: format!(
+                "esse caminho já existe; escolha outro nome: \u{2068}{escaped}\u{2069}"
+            ),
             warnings: Vec::new(),
         }
     );
@@ -386,7 +388,9 @@ fn the_existing_refusal_escapes_the_path() {
     assert_eq!(
         reply,
         CaptureReply::Refused {
-            text: format!("esse caminho já existe; escolha outro nome: {escaped}"),
+            text: format!(
+                "esse caminho já existe; escolha outro nome: \u{2068}{escaped}\u{2069}"
+            ),
             warnings: Vec::new(),
         }
     );
@@ -447,7 +451,7 @@ fn a_write_failure_names_the_escaped_path() {
         reply,
         CaptureReply::Refused {
             text: format!(
-                "não consegui gravar o arquivo; confira espaço e permissão da pasta: {escaped}"
+                "não consegui gravar o arquivo; confira espaço e permissão da pasta: \u{2068}{escaped}\u{2069}"
             ),
             warnings: Vec::new(),
         }
@@ -464,7 +468,7 @@ fn every_refusal_has_the_approved_text() {
         (
             CaptureError::Policy("/etc/a\tb\u{202e}".into()),
             "captura recusada: não consegui garantir que as políticas do sistema deixam o proxy \
-             valer: /etc/a\\u{9}b\\u{202e}",
+             valer: \u{2068}/etc/a\\u{9}b\\u{202e}\u{2069}",
         ),
         (
             CaptureError::Flag("--x\u{1b}\u{202e}".to_owned()),
@@ -560,7 +564,7 @@ fn warnings_come_in_a_fixed_order_and_escape_paths() {
                 "2 pedidos da página foram barrados; o print pode estar incompleto".to_owned(),
                 "a página é mais alta que 16384 px; o print foi cortado".to_owned(),
                 format!(
-                    "não consegui apagar o perfil temporário; apague a pasta: {leftover_escaped}"
+                    "não consegui apagar o perfil temporário; apague a pasta: \u{2068}{leftover_escaped}\u{2069}"
                 ),
             ],
         }
@@ -598,11 +602,67 @@ fn warnings_come_in_a_fixed_order_and_escape_paths() {
             text: "destino não permitido: a página ou o endereço levam a um lugar barrado"
                 .to_owned(),
             warnings: vec![format!(
-                "não consegui apagar o perfil temporário; apague a pasta: {leftover_escaped}"
+                "não consegui apagar o perfil temporário; apague a pasta: \u{2068}{leftover_escaped}\u{2069}"
             )],
         }
     );
     assert!(!not_written.exists());
+}
+
+#[test]
+fn bidi_letters_in_capture_paths_stay_inside_the_isolate() {
+    let path = Path::new("/x/\u{2068}שלום\u{202e}\u{2066}\u{2069}/a");
+    let escaped = escape(path.as_os_str().as_bytes());
+    assert!(escaped.contains('שלום'), "{escaped}");
+    assert!(escaped.contains("\\u{2068}"), "{escaped}");
+    assert!(escaped.contains("\\u{202e}"), "{escaped}");
+    assert!(escaped.contains("\\u{2066}"), "{escaped}");
+    assert!(escaped.contains("\\u{2069}"), "{escaped}");
+    let isolated = format!("\u{2068}{escaped}\u{2069}");
+    let actual = [
+        ("caminho existente", exists_text(path)),
+        ("falha de gravação", write_failed_text(path)),
+        ("perfil temporário", leftover_text(path)),
+        (
+            "política",
+            refusal_text(&CaptureError::Policy(path.to_path_buf())),
+        ),
+    ];
+    let expected = [
+        (
+            "caminho existente",
+            format!("esse caminho já existe; escolha outro nome: {isolated}"),
+        ),
+        (
+            "falha de gravação",
+            format!(
+                "não consegui gravar o arquivo; confira espaço e permissão da pasta: {isolated}"
+            ),
+        ),
+        (
+            "perfil temporário",
+            format!("não consegui apagar o perfil temporário; apague a pasta: {isolated}"),
+        ),
+        (
+            "política",
+            format!(
+                "captura recusada: não consegui garantir que as políticas do sistema deixam o \
+                 proxy valer: {isolated}"
+            ),
+        ),
+    ];
+    let mut errors = Vec::new();
+    for ((label, text), (_, want)) in actual.iter().zip(&expected) {
+        if text != want {
+            errors.push(format!("{label}: texto {text:?} != {want:?}"));
+        }
+        let opens = text.matches('\u{2068}').count();
+        let closes = text.matches('\u{2069}').count();
+        if opens != 1 || closes != 1 {
+            errors.push(format!("{label}: FSI={opens} PDI={closes}"));
+        }
+    }
+    assert!(errors.is_empty(), "{errors:#?}");
 }
 
 #[test]
