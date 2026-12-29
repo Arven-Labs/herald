@@ -64,7 +64,7 @@ fn has_secret(value: &Value) -> bool {
                 .chars()
                 .filter(|&c| matches!(c, '\n' | '\r' | '\t') || !(is_hidden(c) || c.is_control()))
                 .collect();
-            contains_secret_content(text) || contains_secret_content(&seen)
+            contains_secret_content(text) || (seen.is_empty() && contains_secret_content(&seen))
         }
         Value::Array(items) => items.iter().any(has_secret),
         Value::Object(map) => map.values().any(has_secret),
