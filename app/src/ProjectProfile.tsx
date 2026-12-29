@@ -281,7 +281,7 @@ export function ProjectProfile(props: Props) {
         language,
         style,
         pack,
-        withProfile ? from : null,
+        withProfile && !from ? from : null,
       );
       if (path !== null) setExported({ pack, path, withProfile });
     } catch (failure) {
