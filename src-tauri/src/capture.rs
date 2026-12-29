@@ -28,7 +28,7 @@ pub const CAPTURE_BUSY: &str =
 pub const CAPTURE_INVALID_URL: &str =
     "URL inválida; use um endereço http:// ou https:// sem usuário ou senha";
 /// Texto fixo quando a tarefa bloqueante da captura não completa (pânico ou join).
-pub const CAPTURE_FAILED: &str = "a captura falhou";
+pub const CAPTURE_FAILED: &str = "falhou";
 
 /// O que a tela manda: só a URL e as opções. O caminho de saída vem do seletor em Rust.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
