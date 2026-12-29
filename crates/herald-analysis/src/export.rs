@@ -51,7 +51,7 @@ impl<'a> ShareableProfile<'a> {
 /// Não se vê na tela: a tabela do `herald-core` mais os separadores e as anotações que ela não
 /// cobre.
 fn is_hidden(c: char) -> bool {
-    is_invisible(c) || matches!(c, '\u{2028}' | '\u{2029}' | '\u{fff9}'..='\u{fffb}')
+    is_invisible(c)
 }
 
 /// Todas as strings, para um campo novo do perfil entrar sozinho. Olha também o texto sem o que
