@@ -11,6 +11,7 @@
 //! ela passa pelo `escape` do núcleo.
 
 pub mod ai;
+pub mod capture;
 pub mod export;
 pub mod projects;
 
@@ -672,6 +673,35 @@ async fn export_marketing<R: tauri::Runtime>(
     .map_err(|_| EXPORT_FAILED.to_string())?
 }
 
+/// Captura uma página (`herald capture` na casca, fatia 5c-3): valida o que a webview mandou,
+/// pede o destino no seletor nativo e grava o PNG. A webview não manda caminho.
+#[tauri::command]
+async fn capture_page<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    guard: tauri::State<'_, Arc<capture::CaptureGuard>>,
+    input: capture::CaptureInput,
+) -> Result<capture::CaptureReply, String> {
+    let guard = Arc::clone(guard.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        capture::capture_with(
+            &guard,
+            &input,
+            |target| {
+                app.dialog()
+                    .file()
+                    .set_title(capture::title_for(target))
+                    .set_file_name(capture::CAPTURE_FILE_NAME)
+                    .add_filter("PNG", &["png"])
+                    .blocking_save_file()
+                    .and_then(|path| path.into_path().ok())
+            },
+            herald_capture::capture,
+        )
+    })
+    .await
+    .map_err(|_| "a captura falhou".to_string())
+}
+
 /// Liga ao `builder` o plugin de diálogo (só o lado Rust o usa: nenhuma capability o expõe à webview),
 /// a trava e os comandos. Separada de `run` para o teste de ACL montar o mesmo app com o runtime de
 /// teste do Tauri. **O estado `Arc<DataDir>` não entra aqui:** quem monta o app o gerencia entre
@@ -682,6 +712,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         .manage(Arc::new(ImportGuard::new()))
         .manage(Arc::new(AiState::new()))
         .manage(Arc::new(ExportGuard::default()))
+        .manage(Arc::new(capture::CaptureGuard::default()))
         .invoke_handler(tauri::generate_handler![
             import_folder,
             list_projects,
@@ -697,7 +728,8 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             load_profile,
             save_profile,
             generate_marketing,
-            export_marketing
+            export_marketing,
+            capture_page
         ])
 }
 

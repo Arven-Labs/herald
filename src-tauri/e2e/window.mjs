@@ -89,6 +89,19 @@ function run() {
   } catch (e) {
     r.openCmd = "THROW " + String(e);
   }
+  // Fatia 5c-3: o comando da captura. URL inválida para na validação, antes do seletor de salvar.
+  try {
+    window.__TAURI_INTERNALS__
+      .invoke("capture_page", {
+        input: { url: "sem-esquema", local_app: false, width: 1280, height: 800, full_page: false },
+      })
+      .then(
+        (v) => { r.captureCmd = "OK " + JSON.stringify(v); },
+        (e) => { r.captureCmd = "ERR " + String(e); },
+      );
+  } catch (e) {
+    r.captureCmd = "THROW " + String(e);
+  }
   setTimeout(() => cb(r), 2000);
 }
 run();
@@ -197,6 +210,24 @@ try {
       !r.openCmd.includes("not allowed") &&
       r.openCmd.includes("unknown field"),
     r.openCmd,
+  );
+  let captureReply = null;
+  try {
+    captureReply = JSON.parse(String(r.captureCmd).slice(3));
+  } catch {
+    captureReply = null;
+  }
+  check(
+    "a ACL deixa passar capture_page e a URL inválida para na recusa, sem abrir o seletor",
+    typeof r.captureCmd === "string" &&
+      r.captureCmd.startsWith("OK ") &&
+      captureReply !== null &&
+      captureReply.kind === "refused" &&
+      typeof captureReply.text === "string" &&
+      captureReply.text.includes("URL inválida") &&
+      Array.isArray(captureReply.warnings) &&
+      captureReply.warnings.length === 0,
+    r.captureCmd,
   );
 } catch (e) {
   failures.push(`exceção: ${e.stack ?? e}`);

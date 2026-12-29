@@ -44,6 +44,8 @@ herald-store = { path = "../crates/herald-store" }
 herald-ai = { path = "../crates/herald-ai" }
 # Perfil do produto e pedido de análise (fatia 4c, ADR 0010): lógica de negócio fora do Tauri.
 herald-analysis = { path = "../crates/herald-analysis" }
+# Captura de tela (fatia 5c-3, ADR 0012): o Chromium do sistema atrás do proxy já mora no crate.
+herald-capture = { path = "../crates/herald-capture" }
 # Dependências novas aprovadas pelo dono em 2026-12-12 (project/SESSIONS.md, Sessão 9): tauri 2.13.0,
 # tauri-build 2.8.0, tauri-plugin-dialog 2.9.0, serde 1.0.230 e serde_json 1.0.157, sem vulnerabilidade
 # conhecida no osv.dev; o lock fixa as versões. Sem features extras: nada de `updater`, `shell`, `fs`.

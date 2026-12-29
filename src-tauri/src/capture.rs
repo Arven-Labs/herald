@@ -1,0 +1,243 @@
+//! A captura na casca (fatia 5c-3, ADR 0012): valida o que a webview manda, pede o destino no
+//! seletor nativo (injetado, para os testes) e grava o PNG que o `herald-capture` faz pelo proxy.
+//! A webview nunca manda caminho; só a URL e as opções, e o `local_app` é um booleano que ela
+//! escolhe — o título do seletor mostra o `host:porta` do destino antes de a pessoa aceitar.
+
+use std::fs;
+use std::io;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+
+use herald_capture::{
+    write_png_new, Capture, CaptureError, CaptureOptions, Report, Target, MAX_HEIGHT,
+    MAX_PAGE_HEIGHT, MAX_WIDTH, MIN_HEIGHT, MIN_WIDTH,
+};
+use herald_core::escape::escape;
+use serde::{Deserialize, Serialize};
+
+use crate::{Held, ImportGuard};
+
+/// Título do seletor de salvar.
+pub const CAPTURE_TITLE: &str = "Escolha onde salvar a captura";
+/// Nome sugerido no seletor de salvar.
+pub const CAPTURE_FILE_NAME: &str = "captura.png";
+/// Texto fixo quando já há uma captura em andamento.
+pub const CAPTURE_BUSY: &str =
+    "já há uma captura em andamento; conclua-a ou cancele o seletor e tente de novo";
+/// Texto fixo de URL inválida (sintaxe, esquema ou usuário/senha).
+pub const CAPTURE_INVALID_URL: &str =
+    "URL inválida; use um endereço http:// ou https:// sem usuário ou senha";
+
+/// O que a tela manda: só a URL e as opções. O caminho de saída vem do seletor em Rust.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CaptureInput {
+    pub url: String,
+    pub local_app: bool,
+    pub width: u64,
+    pub height: u64,
+    pub full_page: bool,
+}
+
+/// O desfecho de uma captura, como a tela o recebe.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CaptureReply {
+    /// A pessoa cancelou o seletor: nada foi capturado nem gravado.
+    Cancelled,
+    /// O PNG foi gravado em `path` (escapado).
+    Captured { path: String, warnings: Vec<String> },
+    /// A captura ou a gravação foi recusada; `text` é o texto fixo (com caminhos escapados).
+    Refused { text: String, warnings: Vec<String> },
+}
+
+/// Trava contra uma segunda captura no app.
+#[derive(Debug, Default)]
+pub struct CaptureGuard(ImportGuard);
+
+impl CaptureGuard {
+    /// `None` se já há uma captura em andamento.
+    #[must_use = "descartar o resultado solta a trava na hora: guarde-o numa variável nomeada"]
+    pub fn try_acquire(&self) -> Option<Held<'_>> {
+        self.0.try_acquire()
+    }
+}
+
+/// Título do seletor: mostra o `host:porta` do destino (sem caminho, query nem usuário), para a
+/// pessoa ver o que vai ser capturado antes de aceitar.
+#[must_use]
+pub fn title_for(target: &Target) -> String {
+    format!(
+        "{CAPTURE_TITLE} de {}",
+        escape(target.host_port().as_bytes())
+    )
+}
+
+/// Texto fixo do caminho escolhido que já existe (arquivo, link, link quebrado ou pasta).
+#[must_use]
+pub fn exists_text(out: &Path) -> String {
+    format!(
+        "esse caminho já existe; escolha outro nome: {}",
+        escape(out.as_os_str().as_bytes())
+    )
+}
+
+/// Texto fixo de largura/altura fora da faixa do `herald-capture`.
+#[must_use]
+pub fn invalid_viewport_text() -> String {
+    format!(
+        "largura ou altura inválida; use largura de {MIN_WIDTH} a {MAX_WIDTH} px e altura de \
+         {MIN_HEIGHT} a {MAX_HEIGHT} px"
+    )
+}
+
+/// Texto fixo da gravação que falhou, citando o caminho escolhido.
+#[must_use]
+pub fn write_failed_text(out: &Path) -> String {
+    format!(
+        "não consegui gravar o arquivo; confira espaço e permissão da pasta: {}",
+        escape(out.as_os_str().as_bytes())
+    )
+}
+
+/// Aviso de pedidos da página que o proxy barrou.
+#[must_use]
+pub fn blocked_text(blocked: u64) -> String {
+    format!("{blocked} pedidos da página foram barrados; o print pode estar incompleto")
+}
+
+/// Aviso de página cortada no teto de altura.
+#[must_use]
+pub fn capped_text() -> String {
+    format!("a página é mais alta que {MAX_PAGE_HEIGHT} px; o print foi cortado")
+}
+
+/// Aviso do perfil temporário que não pôde ser apagado.
+#[must_use]
+pub fn leftover_text(folder: &Path) -> String {
+    format!(
+        "não consegui apagar o perfil temporário; apague a pasta: {}",
+        escape(folder.as_os_str().as_bytes())
+    )
+}
+
+/// O texto de cada recusa do `herald-capture` (tabela aprovada no plano da fatia 5c-3).
+#[must_use]
+pub fn refusal_text(error: &CaptureError) -> String {
+    match error {
+        CaptureError::NoBrowser => {
+            "nenhum Chromium ou Chrome encontrado; instale o pacote `chromium`".to_owned()
+        }
+        CaptureError::Policy(path) => format!(
+            "captura recusada: não consegui garantir que as políticas do sistema deixam o proxy \
+             valer: {}",
+            escape(path.as_os_str().as_bytes())
+        ),
+        CaptureError::Flag(flag) => format!(
+            "captura recusada: o navegador não abriu com as flags esperadas: {}",
+            escape(flag.as_bytes())
+        ),
+        CaptureError::ProxyUnproven => {
+            "captura recusada: não deu para confirmar que o navegador usa o proxy".to_owned()
+        }
+        CaptureError::LocalAddress => {
+            "destino não permitido: é um endereço local; para capturar um app seu, marque \
+             “É um app local” e tente de novo"
+                .to_owned()
+        }
+        CaptureError::Blocked => {
+            "destino não permitido: a página ou o endereço levam a um lugar barrado".to_owned()
+        }
+        CaptureError::NotConnected => {
+            "não consegui conectar ao destino; o endereço pode estar fora do ar ou a captura não \
+             conseguiu usar a rede"
+                .to_owned()
+        }
+        CaptureError::Certificate => {
+            "certificado do site não é confiável; a captura não foi feita".to_owned()
+        }
+        CaptureError::NotLoaded => "a página não carregou; confira o endereço".to_owned(),
+        CaptureError::Browser => {
+            "o navegador não abriu ou a página não terminou de carregar".to_owned()
+        }
+        CaptureError::NewWindow => "captura recusada: a página abriu outra janela".to_owned(),
+    }
+}
+
+/// A captura inteira: trava, validação, seletor (injetado), captura (injetada) e gravação.
+///
+/// O seletor é chamado só depois de a URL e as opções valerem; um destino que já existe é recusado
+/// antes de abrir o navegador (a gravação continua com `O_EXCL` contra corrida).
+pub fn capture_with(
+    guard: &CaptureGuard,
+    input: &CaptureInput,
+    pick: impl FnOnce(&Target) -> Option<PathBuf>,
+    run: impl FnOnce(&Target, &CaptureOptions) -> Report,
+) -> CaptureReply {
+    let Some(_held) = guard.try_acquire() else {
+        return refused(CAPTURE_BUSY, None);
+    };
+    let target = if input.local_app {
+        Target::local_app(&input.url)
+    } else {
+        Target::public(&input.url)
+    };
+    let Ok(target) = target else {
+        return refused(CAPTURE_INVALID_URL, None);
+    };
+    let Some(options) = options_of(input) else {
+        return refused(&invalid_viewport_text(), None);
+    };
+    let Some(destination) = pick(&target) else {
+        return CaptureReply::Cancelled;
+    };
+    if fs::symlink_metadata(&destination).is_ok() {
+        return refused(&exists_text(&destination), None);
+    }
+    let report = run(&target, &options);
+    match report.result {
+        Ok(shot) => match write_png_new(&destination, &shot.png) {
+            Ok(()) => CaptureReply::Captured {
+                path: escape(destination.as_os_str().as_bytes()),
+                warnings: warnings(&shot, report.leftover.as_deref()),
+            },
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                refused(&exists_text(&destination), report.leftover.as_deref())
+            }
+            Err(_) => refused(&write_failed_text(&destination), report.leftover.as_deref()),
+        },
+        Err(error) => refused(&refusal_text(&error), report.leftover.as_deref()),
+    }
+}
+
+fn refused(text: &str, leftover: Option<&Path>) -> CaptureReply {
+    CaptureReply::Refused {
+        text: text.to_owned(),
+        warnings: leftover.map(leftover_text).into_iter().collect(),
+    }
+}
+
+fn options_of(input: &CaptureInput) -> Option<CaptureOptions> {
+    let width = u32::try_from(input.width).ok()?;
+    let height = u32::try_from(input.height).ok()?;
+    let options = CaptureOptions::new(width, height)?;
+    Some(if input.full_page {
+        options.full_page()
+    } else {
+        options
+    })
+}
+
+fn warnings(shot: &Capture, leftover: Option<&Path>) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if shot.blocked > 0 {
+        warnings.push(blocked_text(shot.blocked));
+    }
+    if shot.height_capped {
+        warnings.push(capped_text());
+    }
+    if let Some(folder) = leftover {
+        warnings.push(leftover_text(folder));
+    }
+    warnings
+}

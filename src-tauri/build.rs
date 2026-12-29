@@ -20,6 +20,7 @@ fn main() {
         "save_profile",
         "generate_marketing",
         "export_marketing",
+        "capture_page",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri-build falhou");

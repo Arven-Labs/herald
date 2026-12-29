@@ -221,6 +221,26 @@ export function exportMarketing(
   return invoke<string | null>("export_marketing", { productName, language, style, pack, profile });
 }
 
+// Espelham `src-tauri/src/capture.rs`. O caminho de saída é escolhido no seletor que o Rust abre:
+// a janela não manda caminho. `path`, `text` e `warnings` já vêm escapados do Rust: são textos
+// para mostrar, nunca caminhos para usar.
+export interface CaptureInput {
+  url: string;
+  local_app: boolean;
+  width: number;
+  height: number;
+  full_page: boolean;
+}
+
+export type CaptureReply =
+  | { kind: "cancelled" }
+  | { kind: "captured"; path: string; warnings: string[] }
+  | { kind: "refused"; text: string; warnings: string[] };
+
+export function capturePage(input: CaptureInput): Promise<CaptureReply> {
+  return invoke<CaptureReply>("capture_page", { input });
+}
+
 export function loadProfile(id: number): Promise<ProductProfile | null> {
   return invoke<ProductProfile | null>("load_profile", { id });
 }
