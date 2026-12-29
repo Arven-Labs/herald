@@ -58,6 +58,9 @@ enum Step<'a> {
     CampaignCreated(&'a Path),
     /// `copies/` acabou de ser criada e ainda não foi aberta.
     CopiesCreated(&'a Path),
+    /// `profile/` acabou de ser criada e ainda não foi aberta.
+    #[allow(dead_code)] // esqueleto: sai na implementação
+    ProfileCreated(&'a Path),
     /// Um arquivo vai ser criado.
     BeforeFile(&'a str),
 }
@@ -365,6 +368,123 @@ mod tests {
             2
         );
         assert!(!folder.join("campaign-info.json").exists());
+    }
+
+    fn profile() -> ProductProfile {
+        let claim = || serde_json::json!({ "text": "item", "basis": "assumption" });
+        let list = || serde_json::json!([claim()]);
+        crate::profile::profile_from_value(serde_json::json!({
+            "identity": {
+                "product_name": claim(),
+                "short_description": claim(),
+                "detailed_description": claim(),
+                "product_category": claim(),
+            },
+            "problem_and_solution": {
+                "main_problem": claim(),
+                "proposed_solution": claim(),
+                "main_use_cases": list(),
+            },
+            "features": {
+                "main_features": list(),
+                "secondary_features": list(),
+                "most_marketable_features": list(),
+            },
+            "audience": {
+                "target_audience": claim(),
+                "customer_profiles": list(),
+                "user_pain_points": list(),
+            },
+            "positioning": {
+                "differentiators": list(),
+                "evidenced_advantages": list(),
+                "suggested_positioning": claim(),
+                "marketing_angles": list(),
+            },
+            "marketing_recommendations": {
+                "advertising_approaches": list(),
+                "content_themes": list(),
+                "features_to_promote_first": list(),
+            },
+        }))
+        .expect("perfil")
+    }
+
+    fn with_profile(profile: &ProductProfile) -> CampaignInfo<'_> {
+        CampaignInfo {
+            profile: Some(ShareableProfile::new(profile).expect("sem segredo")),
+            ..INFO
+        }
+    }
+
+    #[test]
+    fn the_profile_is_written_before_campaign_info() {
+        let destination = TempDir::new();
+        let profile = profile();
+        let mut seen = Vec::new();
+        export_with(
+            &destination.0,
+            &with_profile(&profile),
+            &pack(),
+            &mut |step| {
+                if let Step::BeforeFile(name) = step {
+                    seen.push(name.to_string());
+                }
+                Ok(())
+            },
+        )
+        .expect("exportar");
+        assert_eq!(seen.len(), 11, "{seen:?}");
+        assert_eq!(&seen[9..], ["product-profile.json", "campaign-info.json"]);
+    }
+
+    #[test]
+    fn a_profile_that_fails_leaves_no_campaign_info() {
+        let destination = TempDir::new();
+        let profile = profile();
+        let got = export_with(
+            &destination.0,
+            &with_profile(&profile),
+            &pack(),
+            &mut |step| {
+                if step == Step::BeforeFile("product-profile.json") {
+                    return Err(io::Error::other("falha provocada"));
+                }
+                Ok(())
+            },
+        );
+        let folder = destination.0.join("marketing/campaign-001");
+        assert_eq!(
+            got,
+            Err(ExportError {
+                folder: Some(folder.clone())
+            })
+        );
+        assert!(!folder.join("campaign-info.json").exists());
+    }
+
+    #[test]
+    fn the_profile_folder_swapped_for_a_link_is_refused_and_the_target_stays_empty() {
+        let destination = TempDir::new();
+        let outside = TempDir::new();
+        let profile = profile();
+        let mut swapped = false;
+        let got = export_with(
+            &destination.0,
+            &with_profile(&profile),
+            &pack(),
+            &mut |step| {
+                if let Step::ProfileCreated(path) = step {
+                    fs::remove_dir(path)?;
+                    symlink(&outside.0, path)?;
+                    swapped = true;
+                }
+                Ok(())
+            },
+        );
+        assert!(swapped, "a troca precisa ter acontecido");
+        assert!(got.is_err(), "{got:?}");
+        assert_eq!(fs::read_dir(&outside.0).expect("alvo").count(), 0);
     }
 
     #[test]
