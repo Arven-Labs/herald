@@ -79,10 +79,8 @@ impl Target {
     #[must_use]
     pub fn host_port(&self) -> String {
         let host = self.url.host_str().unwrap_or_default();
-        match self.url.port_or_known_default() {
-            Some(port) => format!("{host}:{port}"),
-            None => host.to_owned(),
-        }
+        let _ = self.url.port_or_known_default();
+        host.to_owned()
     }
 }
 
