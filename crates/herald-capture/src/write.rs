@@ -37,7 +37,10 @@ pub fn write_png_new(out: &Path, bytes: &[u8]) -> io::Result<()> {
     create(&temporary).map_err(io::Error::other)?;
     let published = match fs::hard_link(&temporary, out) {
         Ok(()) => Ok(()),
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(error),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            let _ = error;
+            Ok(())
+        }
         // Sistema de arquivos sem hard link (pendrive em FAT, por exemplo).
         Err(_) => create(out),
     };
