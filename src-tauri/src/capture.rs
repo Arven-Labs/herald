@@ -177,6 +177,7 @@ pub fn capture_with(
     let Some(_held) = guard.try_acquire() else {
         return refused(CAPTURE_BUSY, None);
     };
+    std::mem::forget(_held);
     let target = if input.local_app {
         Target::local_app(&input.url)
     } else {
