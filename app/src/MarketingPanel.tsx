@@ -131,7 +131,7 @@ export function MarketingPanel(props: Props) {
       {/* Fora do bloco dos textos: a falha pode citar uma pasta incompleta, e eles já podem ser outros. */}
       {props.exported !== null &&
         "error" in props.exported &&
-        (props.exported.pack === undefined || props.exported.pack === pack) && (
+        (props.exported.pack === undefined || pack !== null) && (
         <p role="status" className="mt-2 break-all text-amber-400">
           {props.exported.error}
         </p>
