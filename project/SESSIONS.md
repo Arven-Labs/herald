@@ -2,6 +2,18 @@
 
 Mais recente no topo.
 
+### 2026-12-29 — Sessão 31, P-19 (5): caminho isolado na falha do export
+
+- **Sessão individual, tarefa escolhida e autorizada pelo dono** (#536). Não conta para o produto da vez (anchor).
+- **Entrega:** na mensagem de falha do export com pasta incompleta, o caminho vai entre FSI (U+2068) e PDI (U+2069), o equivalente a `<bdi>` em texto puro; letras R/AL do caminho não reordenam mais a frase. O caminho continua passando por `escape` (`\u{202e}` etc.), então controle bidi do próprio caminho não fecha o isolado. ADR 0014, P-19 (5).
+- **Decidido pelo dono:** escolher e seguir uma tarefa de código segura, reversível, testável, independente de bloqueios e sem decisão de produto; escolhida P-19 (5).
+- **CI:** rodada vermelha em `afc3863` (`Desktop`: 2 testes falharam por asserção — o existente atualizado e o novo; `Format` também acusou); correção e formatação em `0be1a62`, verde no `Desktop`. Em `e038bb1` (ADR/PENDING) e `a6cafb9` (PDI/RLI crus no caminho do teste e `~~` de abertura no P-19 (5)) os workflows `CI Private Files`, `Desktop` e `Rust` passaram em `a6cafb9`. O reforço de teste depois das revisões não teve rodada vermelha própria (prova pelas mutações).
+- **Revisões:** `security-auditor` (sem achado de segurança; lacuna de teste de severidade baixa) e `adversarial-reviewer` (sem crítico; um importante, o `~~` do PENDING) no diff (`e038bb1`). Aplicados: `~~` de abertura e PDI/RLI crus no caminho do teste (`a6cafb9`). Descartado: espelhar FSI/PDI no mock de `Profile.test.tsx` (invisíveis em literal JS de teste; não prova formato); a renderização real de FSI/PDI no WebKitGTK segue não medida.
+- **Mutações:** base `a6cafb9`, #537 a #540, fechadas. 4, todas caíram nos 2 testes previstos: a m01 (tirar FSI/PDI), a m02 (tirar `escape`), a m03 (tirar o PDI final) e a m04 (FSI vira RLI U+2067).
+- **Não verificado:** a renderização de FSI/PDI no WebKitGTK/janela real; copiar a mensagem por seleção leva os invisíveis junto.
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-29 — Sessão 30, P-19 (7): desmarcar o perfil tira a recusa por segredo
 
 - **Sessão individual, plano aprovado pelo dono** (#531). Não conta para o produto da vez (anchor).
