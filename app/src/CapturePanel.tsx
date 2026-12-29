@@ -1,10 +1,23 @@
 import { useRef, useState } from "react";
-import { capturePage, type CaptureReply } from "./api";
+import { capturePage, errorText, type CaptureInput, type CaptureReply } from "./api";
 
 const BUTTON =
   "rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-50";
 const FIELD = "w-24 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-100";
 const LABEL = "flex items-center gap-2 text-sm";
+const INVALID_NUMBER = "largura ou altura inválida: digite só um número inteiro";
+
+/** Inteiro seguro ≥ 1; o intervalo 200..3840 / 200..2160 é validado no Rust. */
+function viewportValue(value: string): number {
+  if (!/^[0-9]+$/.test(value)) {
+    throw new Error(INVALID_NUMBER);
+  }
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < 1) {
+    throw new Error(INVALID_NUMBER);
+  }
+  return n;
+}
 
 /**
  * A tela da captura (fatia 5c-3): a URL e as opções vão para o Rust, que valida, abre o seletor de
@@ -20,14 +33,34 @@ export function CapturePanel() {
   const height = useRef<HTMLInputElement>(null);
   const fullPage = useRef<HTMLInputElement>(null);
 
+  function readInput(): CaptureInput {
+    return {
+      url: url.current?.value ?? "",
+      local_app: localApp.current?.checked ?? false,
+      width: viewportValue(width.current?.value ?? ""),
+      height: viewportValue(height.current?.value ?? ""),
+      full_page: fullPage.current?.checked ?? false,
+    };
+  }
+
   async function capture() {
     setReply(null);
     setError(null);
+    let input: CaptureInput;
+    try {
+      input = readInput();
+    } catch (failure) {
+      setError(errorText(failure));
+      return;
+    }
     setBusy(true);
-    setReply(
-      await capturePage({ url: "", local_app: false, width: 1280, height: 800, full_page: false }),
-    );
-    setBusy(false);
+    try {
+      setReply(await capturePage(input));
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

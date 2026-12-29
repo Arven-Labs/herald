@@ -3,12 +3,14 @@
 //! A webview nunca manda caminho; só a URL e as opções, e o `local_app` é um booleano que ela
 //! escolhe — o título do seletor mostra o `host:porta` do destino antes de a pessoa aceitar.
 
+use std::fs;
+use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use herald_capture::{
-    CaptureError, CaptureOptions, Report, Target, MAX_HEIGHT, MAX_PAGE_HEIGHT, MAX_WIDTH,
-    MIN_HEIGHT, MIN_WIDTH,
+    write_png_new, Capture, CaptureError, CaptureOptions, Report, Target, MAX_HEIGHT,
+    MAX_PAGE_HEIGHT, MAX_WIDTH, MIN_HEIGHT, MIN_WIDTH,
 };
 use herald_core::escape::escape;
 use serde::{Deserialize, Serialize};
@@ -172,6 +174,72 @@ pub fn capture_with(
     pick: impl FnOnce(&Target) -> Option<PathBuf>,
     run: impl FnOnce(&Target, &CaptureOptions) -> Report,
 ) -> CaptureReply {
-    let _ = (guard, input, pick, run);
-    CaptureReply::Cancelled
+    let Some(_held) = guard.try_acquire() else {
+        return refused(CAPTURE_BUSY, None);
+    };
+    let target = if input.local_app {
+        Target::local_app(&input.url)
+    } else {
+        Target::public(&input.url)
+    };
+    let Ok(target) = target else {
+        return refused(CAPTURE_INVALID_URL, None);
+    };
+    let Some(options) = options_of(input) else {
+        return refused(&invalid_viewport_text(), None);
+    };
+    let Some(destination) = pick(&target) else {
+        return CaptureReply::Cancelled;
+    };
+    if fs::symlink_metadata(&destination).is_ok() {
+        return refused(&exists_text(&destination), None);
+    }
+    let report = run(&target, &options);
+    match report.result {
+        Ok(shot) => match write_png_new(&destination, &shot.png) {
+            Ok(()) => CaptureReply::Captured {
+                path: escape(destination.as_os_str().as_bytes()),
+                warnings: warnings(Some(&shot), report.leftover.as_deref()),
+            },
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                refused(&exists_text(&destination), report.leftover.as_deref())
+            }
+            Err(_) => refused(&write_failed_text(&destination), report.leftover.as_deref()),
+        },
+        Err(error) => refused(&refusal_text(&error), report.leftover.as_deref()),
+    }
+}
+
+fn refused(text: &str, leftover: Option<&Path>) -> CaptureReply {
+    CaptureReply::Refused {
+        text: text.to_owned(),
+        warnings: leftover.map(leftover_text).into_iter().collect(),
+    }
+}
+
+fn options_of(input: &CaptureInput) -> Option<CaptureOptions> {
+    let width = u32::try_from(input.width).ok()?;
+    let height = u32::try_from(input.height).ok()?;
+    let options = CaptureOptions::new(width, height)?;
+    Some(if input.full_page {
+        options.full_page()
+    } else {
+        options
+    })
+}
+
+fn warnings(shot: Option<&Capture>, leftover: Option<&Path>) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if let Some(shot) = shot {
+        if shot.blocked > 0 {
+            warnings.push(blocked_text(shot.blocked));
+        }
+        if shot.height_capped {
+            warnings.push(capped_text());
+        }
+    }
+    if let Some(folder) = leftover {
+        warnings.push(leftover_text(folder));
+    }
+    warnings
 }
