@@ -61,7 +61,7 @@ export function App() {
   const listSeq = useRef(0);
   const updateList = useCallback(
     async (read: () => Promise<ProjectList>, failure: string) => {
-      const seq = ++listSeq.current;
+      const seq = listSeq.current;
       try {
         const list = await read();
         if (seq === listSeq.current) showList(list);
