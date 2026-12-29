@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-29 (Sessão 32: captura de tela no app, fatia 5c-3)
+> Última atualização: 2026-12-29 (Sessão 33: P-20 (6), FSI/PDI no caminho e na flag da captura)
 
 ## Como usar este arquivo
 
