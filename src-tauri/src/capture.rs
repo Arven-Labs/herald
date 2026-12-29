@@ -191,7 +191,7 @@ pub fn capture_with(
     let Some(destination) = pick(&target) else {
         return CaptureReply::Cancelled;
     };
-    if fs::symlink_metadata(&destination).is_ok() {
+    if matches!(fs::metadata(&destination), Ok(m) if m.is_dir()) {
         return refused(&exists_text(&destination), None);
     }
     let report = run(&target, &options);
