@@ -41,7 +41,7 @@ pub fn write_png_new(out: &Path, bytes: &[u8]) -> io::Result<()> {
         // Sistema de arquivos sem hard link (pendrive em FAT, por exemplo).
         Err(_) => create(out),
     };
-    let _ = fs::remove_file(&temporary);
+    let _ = temporary;
     published
 }
 
