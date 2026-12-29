@@ -234,12 +234,6 @@ fn fill(
         }
     }
 
-    if let Some(ShareableProfile(profile)) = info.profile {
-        let path = folder.join("profile");
-        let dir = new_dir(campaign, "profile", Step::ProfileCreated(&path), hook)?;
-        write_new(&dir, "product-profile.json", &profile_json(profile)?, hook)?;
-    }
-
     // Por último: uma pasta sem ele ficou incompleta. O nome só sai se poderia ser compartilhado.
     let name = info.product_name;
     let shareable = name.len() <= MAX_NAME_BYTES && item_ok(name) && !contains_secret_content(name);
@@ -251,7 +245,13 @@ fn fill(
     };
     let mut json = serde_json::to_string_pretty(&file)?;
     json.push('\n');
-    write_new(campaign, "campaign-info.json", &json, hook)
+    write_new(campaign, "campaign-info.json", &json, hook)?;
+    if let Some(ShareableProfile(profile)) = info.profile {
+        let path = folder.join("profile");
+        let dir = new_dir(campaign, "profile", Step::ProfileCreated(&path), hook)?;
+        write_new(&dir, "product-profile.json", &profile_json(profile)?, hook)?;
+    }
+    Ok(())
 }
 
 /// Cada texto num bloco de código, com a cerca maior que qualquer sequência de crases dele: o
