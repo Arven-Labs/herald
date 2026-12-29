@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-28 (Sessão 27: export dos textos, fatia 6b)
+> Última atualização: 2026-12-29 (Sessão 30: captura de tela no app, fatia 5c-3)
 
 ## Como usar este arquivo
 
