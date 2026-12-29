@@ -24,7 +24,7 @@ fn shown(path: &Path) -> String {
 /// R/AL reordenariam a frase sem o isolado, e um controle bidi do próprio valor sai escapado
 /// (`\u{202e}`) e não fecha o isolado.
 fn isolated(bytes: &[u8]) -> String {
-    format!("\u{2068}{}\u{2069}", escape(bytes))
+    format!("{}\u{2069}", escape(bytes))
 }
 
 /// A frase (sem o `herald: `) e o código de saída.
