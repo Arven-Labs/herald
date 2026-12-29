@@ -62,7 +62,7 @@ fn has_secret(value: &Value) -> bool {
         Value::String(text) => {
             let seen: String = text
                 .chars()
-                .filter(|&c| matches!(c, '\n' | '\r' | '\t') || !(is_hidden(c) || c.is_control()))
+                .filter(|&c| !(is_hidden(c) || c.is_control()))
                 .collect();
             contains_secret_content(text) || contains_secret_content(&seen)
         }
