@@ -47,14 +47,15 @@ Os textos gerados pela IA (ADR 0013) sumiam ao fechar o app. O SPEC §5.7 pede u
 ## Atualização (2026-12-28, PR #485): o perfil no pacote
 - **A pedido** (dono): caixa desmarcada, `Incluir o perfil do produto (inclui suposições)`. Vai o perfil inteiro **da geração dos textos**, com o `basis` de cada afirmação, em `profile/product-profile.json`, gravado antes do `campaign-info.json`. Textos novos voltam com a caixa desmarcada.
 - **Segredo no perfil: nada é gravado** (dono), com um texto fixo que manda desmarcar a caixa. `ShareableProfile` só existe depois da varredura de todas as strings, no texto cru e no texto sem invisíveis e controles (as quebras de linha e os tabs ficam). Essa recusa some quando os textos ou o perfil mudam.
-- Caracteres invisíveis e de controle são gravados como `\uXXXX`; o JSON relido é igual. Emojis compostos aparecem com `\u200d` e `\ufe0f` no arquivo.
+- Os controles, os caracteres da tabela `is_invisible`, U+2028, U+2029 e U+FFF9 a U+FFFB são gravados como escape JSON; o JSON relido é igual. Emojis compostos aparecem com `\u200d` e `\ufe0f` no arquivo.
 - A webview manda o perfil (`null` = sem perfil; a chave ausente é erro), relido no Rust antes do seletor. Ler o perfil salvo pelo `id` foi descartado: uma webview comprometida já grava perfil com `save_profile`.
 - O `.json` fica fora da lista de permissão do scan, então não volta à análise.
 - **Limites:**
   - A pasta é para compartilhar (`0644`) e pode ir a um commit público; o perfil leva estratégia e suposições.
   - A varredura é heurística e olha uma string por vez: passam `glpat-`, `npm_`, senha curta (P-15) e um segredo dividido entre duas strings ou entre duas linhas.
+  - Outros caracteres de formato (por exemplo U+070F) saem crus e escondem um token da varredura.
   - **Os `.md` não são varridos no export** (dono).
   - Com o seletor aberto, editar o perfil, desmarcar a caixa ou trocar de projeto ainda grava o que foi enviado no clique.
-  - Desmarcar a caixa não tira a recusa da tela; ela sai na próxima exportação.
+  - Desmarcar a caixa não tira a recusa da tela; ela sai na próxima exportação, em "Gerar textos" ou quando os textos ou o perfil mudam.
   - Webview comprometida pode mandar outro perfil; a pessoa ainda escolhe a pasta.
   - O repasse do perfil em `lib.rs` só é provado pela recusa: o seletor nativo e a caixa na janela real não são exercitados no CI.
