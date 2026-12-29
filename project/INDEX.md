@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-29 (Sessão 34: P-14 (1), corrida da lista de projetos na tela)
+> Última atualização: 2026-12-29 (Sessão 35: P-20 (8), teste do join do `capture_page`)
 
 ## Como usar este arquivo
 

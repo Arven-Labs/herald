@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-29 — Sessão 35, P-20 (8): teste do join de `capture_page`
+
+- **Sessão individual, tarefa recomendada na abertura e autorizada pelo dono** (#558). Não conta para o produto da vez (anchor).
+- **Entrega:** em `src-tauri/src/capture.rs`, `CAPTURE_FAILED` ("a captura falhou") e `run_blocking<T>` (roda a tarefa em `tauri::async_runtime::spawn_blocking` e traduz a falha do join no texto fixo); `src-tauri/src/lib.rs` faz `capture_page` chamar `capture::run_blocking` (antes `spawn_blocking` inline com `.map_err(|_| "a captura falhou".to_string())`); `src-tauri/tests/capture.rs` ganhou `a_panicking_capture_task_returns_the_fixed_failure_text` (closure que entra em pânico → `Err("a captura falhou")`) e `a_completed_capture_task_returns_its_reply` (closure normal → `Ok(CaptureReply::Cancelled)`). P-20 (8).
+- **CI:** rodada vermelha em `5d228ec` (run `52619498055`, `Desktop`/Test, binário `capture`, 21 testes): os dois novos caíram por asserção (`left: Err("")`, esperado `Err("a captura falhou")` e `Ok(Cancelled)`); os outros 19 passaram. O esqueleto compilou (`run_blocking` devolvendo `Err(String::new())`). Implementação em `e40b522`; o head final do PR (merge com a `main` + registro) passou no `Desktop`, `Rust` e `CI Private Files` e nos 6 checks do ruleset.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff `64fffaa` (relatórios literais em `/tmp/opencode/herald-p20/`): sem crítico/alto/médio de segurança. Sugestões: auditor — afirmar a soltura da trava `CaptureGuard` depois do pânico (não aplicada; `ImportGuard` é `AtomicBool` com `Drop` em `Held`, solto no unwind, conferido por leitura); revisor — declarar que a fiação não é provada por teste (aplicado aqui e no PR: o teste de ACL cobre o caminho `Ok` via `run_blocking`; reverter `capture_page` ao `spawn_blocking` inline, à chamada síncrona ou trocar o texto do `map_err` inline não derruba teste algum) e o docstring do helper dizer que o erro mapeado é `CAPTURE_FAILED` (aplicado em commit de comentário/doc depois das revisões, sem releitura). O importante I1 do revisor era o CI ainda em fila na revisão; lido verde antes do gate.
+- **Mutações:** base `64fffaa`, #559 a #561, fechadas. 3: m01 (`CAPTURE_FAILED` vira `"falhou"`) e m02 (`map_err` usa `CAPTURE_INVALID_URL`) caíram só em `a_panicking_capture_task_returns_the_fixed_failure_text`, como previsto; m03 (`run_blocking` devolve `Err` sem rodar a tarefa) caiu no previsto `a_completed_capture_task_returns_its_reply` e, pela mesma causa (devolve `Err` para qualquer entrada, inclusive URL inválida), também em `the_capture_command_passes_the_acl_and_stops_at_its_arguments` e na asserção do `desktop-window` (`FALHOU a ACL deixa passar capture_page...`); causa lida no log.
+- **Não verificado:** a fiação `capture_page` → `run_blocking` (só leitura e o teste de ACL existente de URL inválida); os outros `map_err` de join dos comandos; a execução do pânico dentro do app Tauri com janela (o teste usa o runtime global de teste).
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-29 — Sessão 34, P-14 (1): corrida da lista de projetos na tela
 
 - **Sessão individual, tarefa escolhida e autorizada pelo dono** (#553). Não conta para o produto da vez (anchor).

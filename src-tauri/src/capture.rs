@@ -66,7 +66,9 @@ impl CaptureGuard {
     }
 }
 
-/// Roda `task` no pool bloqueante do Tauri e traduz a falha do join no texto fixo da tela.
+/// Roda `task` no pool bloqueante do Tauri e traduz a falha do join no texto fixo da tela,
+/// `CAPTURE_FAILED` (específico da captura; outro comando com outro texto precisa de parâmetro ou
+/// helper próprio).
 pub async fn run_blocking<T: Send + 'static>(
     task: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
