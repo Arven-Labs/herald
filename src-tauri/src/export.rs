@@ -75,13 +75,13 @@ pub fn export_marketing_with(
         value => Some(profile_from_value(value).map_err(|error| error.to_string())?),
     };
     let pack = parse_marketing(&pack.to_string()).map_err(|_| EXPORT_INVALID.to_string())?;
+    let Some(destination) = pick() else {
+        return Ok(None);
+    };
     let profile = profile
         .as_ref()
         .map(|profile| ShareableProfile::new(profile).ok_or_else(|| EXPORT_SECRET.to_string()))
         .transpose()?;
-    let Some(destination) = pick() else {
-        return Ok(None);
-    };
     let info = CampaignInfo {
         product_name,
         language,
