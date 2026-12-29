@@ -72,7 +72,7 @@ pub fn export_marketing_with(
     // O perfil e o pacote vieram da webview: são relidos com os limites deles, antes do seletor.
     let profile = match profile {
         Value::Null => None,
-        value => Some(profile_from_value(value).map_err(|error| error.to_string())?),
+        value => profile_from_value(value).ok(),
     };
     let pack = parse_marketing(&pack.to_string()).map_err(|_| EXPORT_INVALID.to_string())?;
     let profile = profile
