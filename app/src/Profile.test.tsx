@@ -542,8 +542,88 @@ describe("os textos de marketing", () => {
     await userEvent.click(exportButton());
     await screen.findByText(DONE);
     expect(calls("export_marketing")).toEqual([
-      ["export_marketing", { productName: "Loja da Ana", language: "pt-BR", style: "benefit", pack: PACK }],
+      [
+        "export_marketing",
+        { productName: "Loja da Ana", language: "pt-BR", style: "benefit", pack: PACK, profile: null },
+      ],
     ]);
+  });
+
+  const DONE_WITH_PROFILE = paragraph(`Textos e perfil exportados para ${EXPORTED}`);
+  const profileBox = () =>
+    screen.getByRole("checkbox", { name: "Incluir o perfil do produto (inclui suposições)" });
+  const sentProfiles = () =>
+    calls("export_marketing").map((call) => (call[1] as { profile: unknown }).profile);
+
+  it("a caixa do perfil vem desmarcada e nada do perfil é enviado", async () => {
+    exporting();
+    await generate();
+    expect(profileBox()).not.toBeChecked();
+    await userEvent.click(exportButton());
+    await screen.findByText(DONE);
+    expect(sentProfiles()).toEqual([null]);
+  });
+
+  it("com a caixa marcada envia o perfil da geração e confirma textos e perfil", async () => {
+    exporting();
+    await generate();
+    await userEvent.click(profileBox());
+    await userEvent.click(exportButton());
+    expect(await screen.findByText(DONE_WITH_PROFILE)).toBeInTheDocument();
+    expect(sentProfiles()).toEqual([profileOf("Loja da Ana")]);
+  });
+
+  it("marcar depois de exportar não muda a confirmação", async () => {
+    exporting();
+    await exportTexts();
+    await userEvent.click(profileBox());
+    expect(screen.getByText(DONE)).toBeInTheDocument();
+    expect(screen.queryByText(DONE_WITH_PROFILE)).not.toBeInTheDocument();
+  });
+
+  it("desmarcar depois de exportar não muda a confirmação", async () => {
+    exporting();
+    await generate();
+    await userEvent.click(profileBox());
+    await userEvent.click(exportButton());
+    await screen.findByText(DONE_WITH_PROFILE);
+    await userEvent.click(profileBox());
+    expect(screen.getByText(DONE_WITH_PROFILE)).toBeInTheDocument();
+    expect(screen.queryByText(DONE)).not.toBeInTheDocument();
+  });
+
+  it("textos novos voltam com a caixa desmarcada, mesmo marcada durante a geração", async () => {
+    const generation = pending();
+    exporting(undefined, {
+      generate_marketing: inOrder(
+        () => Promise.resolve(PACK),
+        () => generation.promise,
+      ),
+    });
+    await generate();
+    await userEvent.click(button("Gerar textos"));
+    await userEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+    await userEvent.click(profileBox());
+    expect(profileBox()).toBeChecked();
+    await act(async () => generation.resolve({ ...PACK, headlines: ["Outro título"] }));
+    await screen.findByText("Outro título");
+    expect(profileBox()).not.toBeChecked();
+  });
+
+  const SECRET_REFUSAL =
+    "o perfil tem um trecho que parece segredo (chave, token ou senha); nada foi gravado. Desmarque a caixa do perfil para exportar só os textos";
+
+  it("a recusa por segredo some quando o perfil é editado e salvo", async () => {
+    exporting(() => Promise.reject(SECRET_REFUSAL), { save_profile: () => Promise.resolve(null) });
+    await generate();
+    await userEvent.click(exportButton());
+    expect(await screen.findByText(SECRET_REFUSAL)).toBeInTheDocument();
+    await userEvent.click(button("Editar"));
+    await retype("Descrição curta", "outra");
+    await userEvent.click(button("Salvar"));
+    await screen.findByRole("button", { name: "Gerar textos" });
+    expect(screen.queryByText("Título um")).not.toBeInTheDocument();
+    expect(screen.queryByText(SECRET_REFUSAL)).not.toBeInTheDocument();
   });
 
   it("a falha mostra o texto do Rust", async () => {

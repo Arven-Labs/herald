@@ -14,7 +14,7 @@ pub mod profile;
 pub mod prompt;
 pub mod provider;
 
-pub use export::{export_campaign, CampaignInfo, ExportError};
+pub use export::{export_campaign, CampaignInfo, ExportError, ShareableProfile};
 pub use marketing::{
     build_marketing_request_with, complete_marketing, parse_marketing, Language, MarketingPack,
     Style,

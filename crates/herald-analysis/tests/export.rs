@@ -5,7 +5,10 @@ use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use herald_analysis::{export_campaign, CampaignInfo, ExportError, Language, MarketingPack, Style};
+use herald_analysis::{
+    export_campaign, profile_from_bytes, profile_from_value, CampaignInfo, ExportError, Language,
+    MarketingPack, ProductProfile, ShareableProfile, Style,
+};
 use herald_core::limits::Limits;
 use herald_core::scan::{collect, Decision, Reason};
 use serde_json::{json, Value};
@@ -62,8 +65,165 @@ fn export(destination: &Path, name: &str, pack: &MarketingPack) -> Result<PathBu
         product_name: name,
         language: Language::PtBr,
         style: Style::Technical,
+        profile: None,
     };
     export_campaign(destination, &info, pack)
+}
+
+/// Os 20 campos do perfil, com dois itens em cada lista.
+fn profile_value() -> Value {
+    let claim = |text: &str| json!({ "text": text, "basis": "confirmed" });
+    let list = || json!([claim("item um"), claim("item dois")]);
+    let mut value = json!({
+        "identity": {
+            "product_name": claim("Loja"),
+            "short_description": claim("curta"),
+            "detailed_description": claim("detalhada"),
+            "product_category": claim("categoria"),
+        },
+        "problem_and_solution": {
+            "main_problem": claim("problema"),
+            "proposed_solution": claim("solução"),
+            "main_use_cases": list(),
+        },
+        "features": {
+            "main_features": list(),
+            "secondary_features": list(),
+            "most_marketable_features": list(),
+        },
+        "audience": {
+            "target_audience": claim("alvo"),
+            "customer_profiles": list(),
+            "user_pain_points": list(),
+        },
+        "positioning": {
+            "differentiators": list(),
+            "evidenced_advantages": list(),
+            "suggested_positioning": claim("sugerido"),
+            "marketing_angles": list(),
+        },
+        "marketing_recommendations": {
+            "advertising_approaches": list(),
+            "content_themes": list(),
+            "features_to_promote_first": list(),
+        },
+    });
+    value["audience"]["user_pain_points"][0]["basis"] = json!("assumption");
+    value
+}
+
+fn profile_of(value: Value) -> ProductProfile {
+    profile_from_value(value).expect("perfil válido")
+}
+
+fn export_with_profile(destination: &Path, profile: &ProductProfile) -> PathBuf {
+    let info = CampaignInfo {
+        product_name: "Loja",
+        language: Language::PtBr,
+        style: Style::Technical,
+        profile: Some(ShareableProfile::new(profile).expect("sem segredo")),
+    };
+    export_campaign(destination, &info, &pack()).expect("exportar")
+}
+
+/// O ponteiro JSON de cada `text` do perfil.
+fn text_pointers(value: &Value, at: &str, found: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map {
+                let here = format!("{at}/{key}");
+                if key == "text" {
+                    found.push(here);
+                } else {
+                    text_pointers(child, &here, found);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for (index, child) in items.iter().enumerate() {
+                text_pointers(child, &format!("{at}/{index}"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn the_profile_goes_in_its_own_folder_exactly_as_it_is() {
+    let destination = TempDir::new();
+    let profile = profile_of(profile_value());
+    let folder = export_with_profile(destination.path(), &profile);
+
+    assert_eq!(names(&folder), ["campaign-info.json", "copies", "profile"]);
+    assert_eq!(names(&folder.join("profile")), ["product-profile.json"]);
+    let written = fs::read(folder.join("profile/product-profile.json")).expect("ler");
+    assert_eq!(profile_from_bytes(&written), Ok(profile));
+}
+
+#[test]
+fn a_secret_in_any_text_of_the_profile_is_not_shareable() {
+    assert!(ShareableProfile::new(&profile_of(profile_value())).is_some());
+    let token = format!("ghp_{}", "a1".repeat(18));
+    let mut pointers = Vec::new();
+    text_pointers(&profile_value(), "", &mut pointers);
+    assert_eq!(pointers.len(), 32, "{pointers:#?}");
+
+    let mut cases: Vec<(String, String)> = pointers
+        .into_iter()
+        .map(|pointer| (pointer, token.clone()))
+        .collect();
+    let (head, tail) = token.split_at(20);
+    for cut in ['\u{200b}', '\u{1}'] {
+        cases.push((
+            "/audience/target_audience/text".into(),
+            format!("{head}{cut}{tail}"),
+        ));
+    }
+
+    let wrong: Vec<String> = cases
+        .into_iter()
+        .filter(|(pointer, text)| {
+            let mut value = profile_value();
+            *value.pointer_mut(pointer).expect("campo") = json!(text);
+            ShareableProfile::new(&profile_of(value)).is_some()
+        })
+        .map(|(pointer, text)| format!("{pointer}: {text:?}"))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn invisible_characters_of_the_profile_are_written_as_escapes() {
+    let hidden = ['\u{202e}', '\u{e0041}', '\u{85}', '\u{7f}'];
+    let mut value = profile_value();
+    value["identity"]["short_description"]["text"] =
+        json!(format!("a{}b\nc", String::from_iter(hidden)));
+    let profile = profile_of(value);
+    let destination = TempDir::new();
+    let folder = export_with_profile(destination.path(), &profile);
+
+    let written = read(&folder.join("profile/product-profile.json"));
+    let raw: Vec<char> = hidden
+        .into_iter()
+        .filter(|c| written.contains(*c))
+        .collect();
+    assert!(raw.is_empty(), "crus no arquivo: {raw:?}");
+    assert_eq!(profile_from_bytes(written.as_bytes()), Ok(profile));
+}
+
+/// O perfil exportado para dentro do repositório não volta à análise.
+#[test]
+fn a_profile_exported_into_the_repository_is_not_collected() {
+    let repo = TempDir::new();
+    fs::write(repo.path().join("README.md"), "# Loja").expect("readme");
+    let docs = repo.path().join("docs");
+    fs::create_dir(&docs).expect("docs");
+    let folder = export_with_profile(&docs, &profile_of(profile_value()));
+    assert!(folder.join("profile/product-profile.json").exists());
+
+    let got = collect(repo.path(), &Limits::default()).expect("a raiz é válida");
+    let collected: Vec<&[u8]> = got.contents().iter().map(|c| c.path()).collect();
+    assert_eq!(collected, vec![b"README.md".as_slice()]);
 }
 
 fn names(folder: &Path) -> Vec<String> {

@@ -225,8 +225,31 @@ fn the_analysis_commands_pass_the_acl_and_reach_their_argument_or_data_checks() 
                 "language": "en",
                 "style": "benefit",
                 "pack": {},
+                "profile": null,
             }),
             Some("os textos a exportar não estão no formato esperado"),
+        ),
+        // O perfil é lido antes do pacote: os dois casos param antes do seletor em qualquer código.
+        (
+            "export_marketing",
+            serde_json::json!({
+                "productName": "Loja",
+                "language": "en",
+                "style": "benefit",
+                "pack": {},
+                "profile": {},
+            }),
+            Some("o perfil do produto não está no formato esperado"),
+        ),
+        (
+            "export_marketing",
+            serde_json::json!({
+                "productName": "Loja",
+                "language": "en",
+                "style": "benefit",
+                "pack": {},
+            }),
+            Some("invalid args `profile`"),
         ),
         (
             "save_profile",

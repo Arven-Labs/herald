@@ -25,6 +25,9 @@ pub const EXPORT_FAILED: &str =
 /// Texto fixo quando já há um seletor de export aberto (a tela pode ter sido recriada).
 pub const EXPORT_BUSY: &str = "já há uma exportação aberta; termine-a ou cancele-a e tente de novo";
 
+/// Texto fixo do perfil com algo que parece segredo. A tela compara com ele (`app/src/api.ts`).
+pub const EXPORT_SECRET: &str = "o perfil tem um trecho que parece segredo (chave, token ou senha); nada foi gravado. Desmarque a caixa do perfil para exportar só os textos";
+
 /// Trava contra um segundo seletor de export.
 #[derive(Debug, Default)]
 pub struct ExportGuard(ImportGuard);
@@ -59,8 +62,10 @@ pub fn export_marketing_with(
     language: Language,
     style: Style,
     pack: Value,
+    profile: Value,
     pick: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<Option<String>, String> {
+    let _ = profile; // esqueleto
     let Some(_held) = guard.try_acquire() else {
         return Err(EXPORT_BUSY.to_string());
     };
@@ -73,6 +78,7 @@ pub fn export_marketing_with(
         product_name,
         language,
         style,
+        profile: None,
     };
     let folder =
         export_campaign(&destination, &info, &pack).map_err(|error| failed_text(&error))?;

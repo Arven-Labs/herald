@@ -13,6 +13,7 @@ use rustix::io::Errno;
 use serde::Serialize;
 
 use crate::marketing::{item_ok, Language, MarketingPack, Style};
+use crate::profile::ProductProfile;
 
 /// Teto do nome do produto no `campaign-info.json`, em bytes.
 const MAX_NAME_BYTES: usize = 200;
@@ -26,6 +27,21 @@ pub struct CampaignInfo<'a> {
     pub product_name: &'a str,
     pub language: Language,
     pub style: Style,
+    /// O perfil que vai junto, se a pessoa pediu.
+    #[allow(dead_code)] // esqueleto: sai na implementação
+    pub profile: Option<ShareableProfile<'a>>,
+}
+
+/// O perfil que pode ir para uma pasta compartilhada.
+#[derive(Debug, Clone, Copy)]
+pub struct ShareableProfile<'a>(#[allow(dead_code)] &'a ProductProfile);
+
+impl<'a> ShareableProfile<'a> {
+    /// `None` se alguma string do perfil parece segredo.
+    #[must_use]
+    pub fn new(profile: &'a ProductProfile) -> Option<Self> {
+        Some(Self(profile))
+    }
 }
 
 /// A exportação falhou; `folder` é a pasta nova que ficou incompleta, se chegou a ser criada.
@@ -234,6 +250,7 @@ mod tests {
         product_name: "Loja",
         language: Language::En,
         style: Style::Benefit,
+        profile: None,
     };
 
     fn pack() -> MarketingPack {
