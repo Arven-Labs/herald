@@ -140,11 +140,7 @@ pub fn refusal_text(error: &CaptureError) -> String {
         CaptureError::ProxyUnproven => {
             "captura recusada: não deu para confirmar que o navegador usa o proxy".to_owned()
         }
-        CaptureError::LocalAddress => {
-            "destino não permitido: é um endereço local; para capturar um app seu, marque \
-             “É um app local” e tente de novo"
-                .to_owned()
-        }
+        CaptureError::LocalAddress => "destino não permitido: é um endereço local".to_owned(),
         CaptureError::Blocked => {
             "destino não permitido: a página ou o endereço levam a um lugar barrado".to_owned()
         }
