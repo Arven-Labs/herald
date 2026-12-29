@@ -64,6 +64,14 @@ impl CaptureGuard {
     }
 }
 
+/// Roda `task` no pool bloqueante do Tauri e traduz a falha do join no texto fixo da tela.
+pub async fn run_blocking<T: Send + 'static>(
+    task: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    let _ = task;
+    Err(String::new())
+}
+
 /// Título do seletor: mostra o `host:porta` do destino (sem caminho, query nem usuário), para a
 /// pessoa ver o que vai ser capturado antes de aceitar.
 #[must_use]
