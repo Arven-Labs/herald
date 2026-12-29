@@ -652,6 +652,41 @@ describe("os textos de marketing", () => {
     expect(screen.queryByText(SECRET_REFUSAL)).not.toBeInTheDocument();
   });
 
+  it("desmarcar a caixa tira a recusa por segredo da tela", async () => {
+    exporting(() => Promise.reject(SECRET_REFUSAL));
+    await generate();
+    await userEvent.click(profileBox());
+    await userEvent.click(exportButton());
+    expect(await screen.findByText(SECRET_REFUSAL)).toBeInTheDocument();
+    await userEvent.click(profileBox());
+    expect(screen.queryByText(SECRET_REFUSAL)).not.toBeInTheDocument();
+    await userEvent.click(profileBox());
+    expect(screen.queryByText(SECRET_REFUSAL)).not.toBeInTheDocument();
+  });
+
+  it("a recusa que chega depois de desmarcar com o seletor aberto não aparece", async () => {
+    const reply = pending();
+    exporting(() => reply.promise);
+    await generate();
+    await userEvent.click(profileBox());
+    await userEvent.click(exportButton());
+    await userEvent.click(profileBox());
+    await act(async () => reply.reject(SECRET_REFUSAL));
+    await waitFor(() => expect(exportButton()).toBeEnabled());
+    expect(screen.queryByText(SECRET_REFUSAL)).not.toBeInTheDocument();
+  });
+
+  it("desmarcar a caixa não tira a falha de gravação", async () => {
+    const failure = "não foi possível gravar os textos nessa pasta; escolha outra e tente de novo";
+    exporting(() => Promise.reject(failure));
+    await generate();
+    await userEvent.click(profileBox());
+    await userEvent.click(exportButton());
+    expect(await screen.findByText(failure)).toBeInTheDocument();
+    await userEvent.click(profileBox());
+    expect(screen.getByText(failure)).toBeInTheDocument();
+  });
+
   it("a falha mostra o texto do Rust", async () => {
     const failure = "não foi possível gravar os textos nessa pasta; escolha outra e tente de novo";
     exporting(() => Promise.reject(failure));
