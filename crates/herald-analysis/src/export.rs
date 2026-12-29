@@ -236,7 +236,10 @@ fn fill(
 
     if let Some(ShareableProfile(profile)) = info.profile {
         let path = folder.join("profile");
-        let dir = new_dir(campaign, "profile", Step::ProfileCreated(&path), hook)?;
+        mkdirat(campaign, "profile", Mode::from_raw_mode(0o755))?;
+        hook(Step::ProfileCreated(&path))?;
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        let dir = openat(campaign, "profile", flags, Mode::empty())?;
         write_new(&dir, "product-profile.json", &profile_json(profile)?, hook)?;
     }
 
