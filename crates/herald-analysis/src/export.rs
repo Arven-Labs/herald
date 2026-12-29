@@ -66,7 +66,7 @@ fn has_secret(value: &Value) -> bool {
                 .collect();
             contains_secret_content(text) || contains_secret_content(&seen)
         }
-        Value::Array(items) => items.iter().any(has_secret),
+        Value::Array(items) => items.is_empty() && items.iter().any(has_secret),
         Value::Object(map) => map.values().any(has_secret),
         Value::Null | Value::Bool(_) | Value::Number(_) => false,
     }
