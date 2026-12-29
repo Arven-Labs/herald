@@ -322,7 +322,7 @@ fn an_existing_destination_is_refused_before_the_capture() {
         assert_eq!(
             reply,
             CaptureReply::Refused {
-                text: format!("esse caminho já existe; escolha outro nome: {escaped}"),
+                text: format!("esse caminho já existe; escolha outro nome: \u{2068}{escaped}\u{2069}"),
                 warnings: Vec::new(),
             },
             "{out:?}"
