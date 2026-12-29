@@ -293,6 +293,9 @@ export function ProjectProfile(props: Props) {
     }
   }
 
+  // O que a caixa mostra é o que o export envia.
+  const includeProfile = written !== null && profileFor === written.pack;
+
   const question =
     asked !== null &&
     asked.version === version &&
@@ -435,10 +438,10 @@ export function ProjectProfile(props: Props) {
               pack={written !== null && sameContent(written.profile, profile) ? written.pack : null}
               exporting={exporting}
               exported={exported}
-              includeProfile={written !== null && profileFor === written.pack}
+              includeProfile={includeProfile}
               onIncludeProfile={(include) => setProfileFor(include && written !== null ? written.pack : null)}
               onExport={() => {
-                if (written !== null) void exportTexts(written, profileFor === written.pack);
+                if (written !== null) void exportTexts(written, includeProfile);
               }}
             />
             <ProfileView

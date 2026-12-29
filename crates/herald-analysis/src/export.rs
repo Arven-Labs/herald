@@ -48,14 +48,21 @@ impl<'a> ShareableProfile<'a> {
     }
 }
 
-/// Todas as strings, para um campo novo do perfil entrar sozinho. Olha também o texto como a
-/// pessoa o vê: um caractere invisível no meio de um token o esconderia do padrão.
+/// Não se vê na tela: a tabela do `herald-core` mais os separadores e as anotações que ela não
+/// cobre.
+fn is_hidden(c: char) -> bool {
+    is_invisible(c) || matches!(c, '\u{2028}' | '\u{2029}' | '\u{fff9}'..='\u{fffb}')
+}
+
+/// Todas as strings, para um campo novo do perfil entrar sozinho. Olha também o texto sem o que
+/// não se vê, que no meio de um token o esconderia do padrão. A quebra de linha e o tab ficam: sem
+/// eles, a palavra vizinha colaria no token.
 fn has_secret(value: &Value) -> bool {
     match value {
         Value::String(text) => {
             let seen: String = text
                 .chars()
-                .filter(|c| !is_invisible(*c) && !c.is_control())
+                .filter(|&c| matches!(c, '\n' | '\r' | '\t') || !(is_hidden(c) || c.is_control()))
                 .collect();
             contains_secret_content(text) || contains_secret_content(&seen)
         }
@@ -71,7 +78,7 @@ fn profile_json(profile: &ProductProfile) -> io::Result<String> {
     let pretty = serde_json::to_string_pretty(profile)?;
     let mut json = String::with_capacity(pretty.len() + 1);
     for c in pretty.chars() {
-        if c != '\n' && (c.is_control() || is_invisible(c)) {
+        if c != '\n' && (c.is_control() || is_hidden(c)) {
             for unit in c.encode_utf16(&mut [0; 2]) {
                 // Escrever numa `String` não falha.
                 let _ = write!(json, "\\u{unit:04x}");
