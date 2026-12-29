@@ -295,13 +295,7 @@ export function ProjectProfile(props: Props) {
       const error = errorText(failure);
       // A recusa por segredo manda desmarcar a caixa destes textos: sai junto com eles, e não
       // aparece se a caixa já foi desmarcada enquanto o seletor estava aberto.
-      setExported(
-        error === EXPORT_SECRET
-          ? includeProfileRef.current
-            ? { error, pack }
-            : null
-          : { error },
-      );
+      setExported(error === EXPORT_SECRET ? { error, pack } : { error });
     } finally {
       setExporting(false);
     }
