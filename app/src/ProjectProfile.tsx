@@ -441,7 +441,7 @@ export function ProjectProfile(props: Props) {
               includeProfile={includeProfile}
               onIncludeProfile={(include) => setProfileFor(include && written !== null ? written.pack : null)}
               onExport={() => {
-                if (written !== null) void exportTexts(written, includeProfile);
+                if (written !== null) void exportTexts(written, profileFor !== null);
               }}
             />
             <ProfileView
