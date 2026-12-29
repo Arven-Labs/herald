@@ -98,7 +98,7 @@ export function CapturePanel() {
           <span>Página inteira</span>
         </label>
       </div>
-      <button type="button" disabled={busy} onClick={() => void capture()} className={`${BUTTON} mt-3`}>
+      <button type="button" disabled={false} onClick={() => void capture()} className={`${BUTTON} mt-3`}>
         Capturar
       </button>
       {busy && (
