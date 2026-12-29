@@ -185,8 +185,26 @@ fn a_failure_names_the_incomplete_folder_only_when_there_is_one() {
     let folder = Some(PathBuf::from("/x/a\u{202e}b/marketing/campaign-001"));
     assert_eq!(
         failed_text(&ExportError { folder }),
-        "não foi possível gravar os textos nessa pasta; escolha outra e tente de novo. A pasta /x/a\\u{202e}b/marketing/campaign-001 ficou incompleta e pode ser apagada"
+        "não foi possível gravar os textos nessa pasta; escolha outra e tente de novo. A pasta \u{2068}/x/a\\u{202e}b/marketing/campaign-001\u{2069} ficou incompleta e pode ser apagada"
     );
+}
+
+#[test]
+fn bidi_letters_in_the_incomplete_folder_stay_inside_the_isolate() {
+    let folder = Some(PathBuf::from(
+        "/x/\u{2068}שלום\u{202e}\u{2066}\u{2069}/marketing/campaign-001",
+    ));
+    let text = failed_text(&ExportError { folder });
+    assert_eq!(
+        text,
+        "não foi possível gravar os textos nessa pasta; escolha outra e tente de novo. A pasta \u{2068}/x/\\u{2068}שלום\\u{202e}\\u{2066}\\u{2069}/marketing/campaign-001\u{2069} ficou incompleta e pode ser apagada"
+    );
+    assert_eq!(
+        text.matches('\u{2068}').count(),
+        1,
+        "só o isolado da mensagem"
+    );
+    assert_eq!(text.matches('\u{2069}').count(), 1);
 }
 
 #[test]

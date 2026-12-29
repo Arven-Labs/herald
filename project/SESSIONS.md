@@ -2,7 +2,7 @@
 
 Mais recente no topo.
 
-### 2026-12-29 — Sessão 30, fatia 5c-3: a captura de tela no app
+### 2026-12-29 — Sessão 32, fatia 5c-3: a captura de tela no app
 
 - **Sessão individual, plano aprovado pelo dono** (#507). Não conta para o produto da vez (anchor).
 - **Entrega:** comando Tauri `capture_page` e tela `Captura de tela` (`CapturePanel.tsx`): URL, app local, largura/altura, página inteira; valida URL e viewport antes do seletor, recusa caminho existente antes de capturar, grava o PNG por `write_png_new` (novo em `herald-capture`, também usado pela CLI) e devolve `CaptureReply` (`cancelled`/`captured`/`refused` + avisos escapados); `Target::host_port` alimenta o título do seletor. ADRs 0005 (T7), 0006 e 0012; `OVERVIEW.md`; P-20.
@@ -14,6 +14,29 @@ Mais recente no topo.
 - **Não verificado:** o seletor nativo e o título com `host:porta` no portal/GTK; a permissão do diálogo na janela real; a captura de verdade no app (Chromium no processo da GUI, memória do PNG/CDP); a leitura visual de `<bdi>`/`\u{202e}`.
 - **Falta o dono:** abrir o app, digitar a URL de um app local, marcar `É um app local`, capturar para um arquivo novo e abrir o PNG; repetir com um nome que já existe (o seletor pergunta substituir e o herald recusa) e cancelar o seletor.
 - **Próximo:** não escolhido; da fatia 6 faltam as imagens (provedor do P-03) e `screenshots/` no pacote (P-20 (5)).
+
+### 2026-12-29 — Sessão 31, P-19 (5): caminho isolado na falha do export
+
+- **Sessão individual, tarefa escolhida e autorizada pelo dono** (#536). Não conta para o produto da vez (anchor).
+- **Entrega:** na mensagem de falha do export com pasta incompleta, o caminho vai entre FSI (U+2068) e PDI (U+2069), o equivalente a `<bdi>` em texto puro; letras R/AL do caminho não reordenam mais a frase. O caminho continua passando por `escape` (`\u{202e}` etc.), então controle bidi do próprio caminho não fecha o isolado. ADR 0014, P-19 (5).
+- **Decidido pelo dono:** escolher e seguir uma tarefa de código segura, reversível, testável, independente de bloqueios e sem decisão de produto; escolhida P-19 (5).
+- **CI:** rodada vermelha em `afc3863` (`Desktop`: 2 testes falharam por asserção — o existente atualizado e o novo; `Format` também acusou); correção e formatação em `0be1a62`, verde no `Desktop`. Em `e038bb1` (ADR/PENDING) e `a6cafb9` (PDI/RLI crus no caminho do teste e `~~` de abertura no P-19 (5)) os workflows `CI Private Files`, `Desktop` e `Rust` passaram em `a6cafb9`. O reforço de teste depois das revisões não teve rodada vermelha própria (prova pelas mutações).
+- **Revisões:** `security-auditor` (sem achado de segurança; lacuna de teste de severidade baixa) e `adversarial-reviewer` (sem crítico; um importante, o `~~` do PENDING) no diff (`e038bb1`). Aplicados: `~~` de abertura e PDI/RLI crus no caminho do teste (`a6cafb9`). Descartado: espelhar FSI/PDI no mock de `Profile.test.tsx` (invisíveis em literal JS de teste; não prova formato); a renderização real de FSI/PDI no WebKitGTK segue não medida.
+- **Mutações:** base `a6cafb9`, #537 a #540, fechadas. 4, todas caíram nos 2 testes previstos: a m01 (tirar FSI/PDI), a m02 (tirar `escape`), a m03 (tirar o PDI final) e a m04 (FSI vira RLI U+2067).
+- **Não verificado:** a renderização de FSI/PDI no WebKitGTK/janela real; copiar a mensagem por seleção leva os invisíveis junto.
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
+### 2026-12-29 — Sessão 30, P-19 (7): desmarcar o perfil tira a recusa por segredo
+
+- **Sessão individual, plano aprovado pelo dono** (#531). Não conta para o produto da vez (anchor).
+- **Entrega:** desmarcar a caixa `Incluir o perfil do produto (inclui suposições)` tira da tela a recusa por segredo (`EXPORT_SECRET`) do export; a recusa que chega depois de desmarcar com o seletor aberto também não aparece; a falha de gravação continua visível. ADR 0014, P-19 (7).
+- **CI:** rodada vermelha em `83a4462` (`Desktop`: 2 testes novos; o run precisou de cancelar e repetir por `Linux deps` preso, tentativa 2). Em `574d854` um teste existente ("a recusa por segredo some quando o perfil é editado e salvo") falhou: o mock rejeitava mesmo com a caixa desmarcada; ajustado em `e3e6b6f` para marcar a caixa. Os reforços de teste depois das revisões (`ff4a8ab`: premissas da corrida e par positivo) não tiveram rodada vermelha própria; o de caracterização ("desmarcar a caixa não tira a falha de gravação") passou na rodada vermelha, e "a recusa que chega com a caixa ainda marcada aparece" entrou depois. Verde em `1c7f19d` (`CI Private Files`, `Desktop`, `Rust`); o commit do registro só muda docs.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff (`e3e6b6f`), sem achado crítico, alto ou médio de segurança. O revisor pediu atualizar ADR/PENDING (feito em `1c7f19d`) e reforçar as premissas do teste de corrida (feito em `ff4a8ab`); delta de teste/doc, sem re-revisão.
+- **Mutações:** base `1c7f19d`, #532 a #535, fechadas. 4, todas caíram nos testes previstos: a m01 (tirar a limpeza ao desmarcar) em "desmarcar a caixa tira a recusa por segredo da tela"; a m02 (tirar a supressão pela ref) em "a recusa que chega depois de desmarcar com o seletor aberto não aparece"; a m03 (limpar qualquer `exported` ao desmarcar) em "desmarcar a caixa não tira a falha de gravação" e "desmarcar depois de exportar não muda a confirmação"; a m04 (nunca mostrar a recusa por segredo) em 4 testes, incluindo "a recusa que chega com a caixa ainda marcada aparece".
+- **Não verificado:** a caixa e o seletor nativo na janela real; a cláusula `last.pack === written?.pack` é defesa sem efeito observável.
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
 
 ### 2026-12-29 — Sessão 29, o perfil do produto no pacote exportado
 

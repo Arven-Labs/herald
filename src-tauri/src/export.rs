@@ -41,13 +41,16 @@ impl ExportGuard {
     }
 }
 
-/// O texto da falha: cita a pasta que ficou incompleta, se chegou a ser criada.
+/// O texto da falha: cita a pasta que ficou incompleta, se chegou a ser criada. O caminho vai
+/// entre FSI (U+2068) e PDI (U+2069), como um `<bdi>`: letras R/AL do caminho passam pelo
+/// `escape` (são letras) e, sem o isolado, reordenariam números e pontuação da frase. Um controle
+/// bidi do próprio caminho sai escapado (`\u{202e}`) e não fecha o isolado.
 #[must_use]
 pub fn failed_text(error: &ExportError) -> String {
     match &error.folder {
         None => EXPORT_FAILED.to_string(),
         Some(folder) => format!(
-            "{EXPORT_FAILED}. A pasta {} ficou incompleta e pode ser apagada",
+            "{EXPORT_FAILED}. A pasta \u{2068}{}\u{2069} ficou incompleta e pode ser apagada",
             escape(folder.as_os_str().as_bytes())
         ),
     }

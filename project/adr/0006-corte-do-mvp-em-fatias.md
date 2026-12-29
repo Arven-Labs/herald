@@ -147,5 +147,5 @@ A 6a gera os textos de marketing (ADR 0013) e a 6b os exporta para uma pasta (PR
 
 **P-19 (1):** a varredura ganhou o motivo `caminho de export do herald`, avaliado depois da lista de permissão. A ordem passa a ser: segredo, `.gitignore`, lista, export do herald, e só então a leitura (ADR 0014).
 
-## Atualização da fatia 5 (2026-12-29, Sessão 30): a captura na casca (5c-3)
+## Atualização da fatia 5 (2026-12-29, Sessão 32): a captura na casca (5c-3)
 O comando Tauri `capture_page` e a tela de captura levam `herald capture` para o app: URL/app local, tela, página inteira, seletor de salvar em Rust (mostra `host:porta`) e gravação por `write_png_new` (compartilhado com a CLI). A política, o proxy e as flags do `herald-capture` não mudaram (ADR 0012). Prints no pacote (`screenshots/`) e gestão de capturas no app continuam fora (P-20).
