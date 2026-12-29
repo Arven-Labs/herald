@@ -223,12 +223,13 @@ mod tests {
             (
                 CaptureError::Policy("/etc/a\tb".into()),
                 "captura recusada: não consegui garantir que as políticas do sistema deixam o \
-                 proxy valer: /etc/a\\u{9}b",
+                 proxy valer: \u{2068}/etc/a\\u{9}b\u{2069}",
                 5,
             ),
             (
                 CaptureError::Flag(flag),
-                "captura recusada: o navegador não abriu com as flags esperadas: --x\\u{1b}",
+                "captura recusada: o navegador não abriu com as flags esperadas: \
+                 \u{2068}--x\\u{1b}\u{2069}",
                 5,
             ),
             (
@@ -276,6 +277,45 @@ mod tests {
         for (error, text, code) in cases {
             assert_eq!(message(&error), (text.to_owned(), code), "{error:?}");
         }
+    }
+
+    #[test]
+    fn bidi_letters_in_cli_paths_stay_inside_the_isolate() {
+        let path = Path::new("/x/\u{2068}שלום\u{202e}\u{2066}\u{2069}/a");
+        let escaped = "/x/\\u{2068}שלום\\u{202e}\\u{2066}\\u{2069}/a";
+        assert_eq!(escape(path.as_os_str().as_bytes()), escaped);
+        let flag = format!("--user-data-dir={}", path.display());
+        let cases = [
+            ("caminho", shown(path), format!("\u{2068}{escaped}\u{2069}")),
+            (
+                "política",
+                message(&CaptureError::Policy(path.to_path_buf())).0,
+                format!(
+                    "captura recusada: não consegui garantir que as políticas do sistema deixam \
+                     o proxy valer: \u{2068}{escaped}\u{2069}"
+                ),
+            ),
+            (
+                "flag",
+                message(&CaptureError::Flag(flag)).0,
+                format!(
+                    "captura recusada: o navegador não abriu com as flags esperadas: \
+                     \u{2068}--user-data-dir={escaped}\u{2069}"
+                ),
+            ),
+        ];
+        let mut errors = Vec::new();
+        for (label, text, want) in &cases {
+            if text != want {
+                errors.push(format!("{label}: texto {text:?} != {want:?}"));
+            }
+            let opens = text.matches('\u{2068}').count();
+            let closes = text.matches('\u{2069}').count();
+            if opens != 1 || closes != 1 {
+                errors.push(format!("{label}: FSI={opens} PDI={closes}"));
+            }
+        }
+        assert!(errors.is_empty(), "{errors:#?}");
     }
 
     fn words(line: &str) -> Vec<OsString> {

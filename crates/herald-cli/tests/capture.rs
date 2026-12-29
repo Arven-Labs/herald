@@ -191,7 +191,9 @@ fn an_existing_output_is_not_touched() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         text(&output.stderr),
-        format!("herald: o arquivo de saída já existe; escolha outro nome: {out}\n")
+        format!(
+            "herald: o arquivo de saída já existe; escolha outro nome: \u{2068}{out}\u{2069}\n"
+        )
     );
     assert_eq!(fs::read_to_string(&out).expect("read"), "mine");
 }
@@ -205,7 +207,7 @@ fn a_local_app_is_saved_for_the_owner_only() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        format!("herald: captura gravada em {out}\n")
+        format!("herald: captura gravada em \u{2068}{out}\u{2069}\n")
     );
     assert_eq!(text(&output.stderr), "");
     assert!(fs::read(&out).expect("png").starts_with(b"\x89PNG"));
@@ -249,6 +251,6 @@ fn a_folder_that_cannot_be_written_exits_74() {
     assert_eq!(output.status.code(), Some(74));
     assert_eq!(
         text(&output.stderr),
-        format!("herald: não consegui gravar o arquivo; confira a pasta: {out}\n")
+        format!("herald: não consegui gravar o arquivo; confira a pasta: \u{2068}{out}\u{2069}\n")
     );
 }
