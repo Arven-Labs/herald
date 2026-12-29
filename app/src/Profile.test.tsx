@@ -670,11 +670,25 @@ describe("os textos de marketing", () => {
     exporting(() => reply.promise);
     await generate();
     await userEvent.click(profileBox());
+    expect(profileBox()).toBeChecked();
     await userEvent.click(exportButton());
+    expect(sentProfiles()).toEqual([profileOf("Loja da Ana")]);
     await userEvent.click(profileBox());
+    expect(profileBox()).not.toBeChecked();
     await act(async () => reply.reject(SECRET_REFUSAL));
     await waitFor(() => expect(exportButton()).toBeEnabled());
     expect(screen.queryByText(SECRET_REFUSAL)).not.toBeInTheDocument();
+  });
+
+  it("a recusa que chega com a caixa ainda marcada aparece", async () => {
+    const reply = pending();
+    exporting(() => reply.promise);
+    await generate();
+    await userEvent.click(profileBox());
+    expect(profileBox()).toBeChecked();
+    await userEvent.click(exportButton());
+    await act(async () => reply.reject(SECRET_REFUSAL));
+    expect(await screen.findByText(SECRET_REFUSAL)).toBeInTheDocument();
   });
 
   it("desmarcar a caixa não tira a falha de gravação", async () => {
