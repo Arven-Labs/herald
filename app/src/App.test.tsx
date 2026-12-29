@@ -346,6 +346,27 @@ describe("a lista de projetos registrados", () => {
     expect(open("site")).toBeInTheDocument();
   });
 
+  it("uma leitura da montagem atrasada não sobrescreve a releitura da importação", async () => {
+    const mount = pending();
+    let lists = 0;
+    route({
+      list_projects: () => {
+        lists += 1;
+        return lists === 1 ? mount.promise : Promise.resolve(listOf(LOJA));
+      },
+      import_folder: () => Promise.resolve(reply("ok")),
+    });
+    render(<App />);
+    await waitFor(() => expect(calls("list_projects")).toHaveLength(1));
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    expect(await screen.findByRole("button", { name: "Abrir loja" })).toBeInTheDocument();
+    await act(async () => {
+      mount.resolve(listOf(SITE));
+    });
+    expect(screen.queryByRole("button", { name: "Abrir site" })).toBeNull();
+    expect(open("loja")).toBeInTheDocument();
+  });
+
   it("depois de importar, a lista é relida e mostra o projeto novo", async () => {
     let registered = false;
     route({
