@@ -30,7 +30,7 @@ export function App() {
   const [projects, setProjects] = useState<ProjectView[]>([]);
   // Aviso fixo que vem da lista (registro recusado), o da última remoção (transitório, limpo no
   // início da ação seguinte) e o que vem da importação ou da abertura (teto cheio, registro
-  // indisponível): são independentes, e os dois que estiverem aparecem.
+  // indisponível): são independentes, e todos os que estiverem aparecem.
   const [listNotice, setListNotice] = useState<string | null>(null);
   const [removeNotice, setRemoveNotice] = useState<string | null>(null);
   const [replyNotice, setReplyNotice] = useState<string | null>(null);
