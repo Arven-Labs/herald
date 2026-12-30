@@ -448,11 +448,12 @@ describe("a lista de projetos registrados", () => {
   it("uma lista relida depois da resposta da remoção limpa o aviso de remoção", async () => {
     const removal = pending();
     const importing = pending();
+    const relist = pending();
     let lists = 0;
     route({
       list_projects: () => {
         lists += 1;
-        return Promise.resolve(lists === 1 ? listOf(LOJA, SITE) : listOf(SITE));
+        return lists === 1 ? Promise.resolve(listOf(LOJA, SITE)) : relist.promise;
       },
       remove_project: () => removal.promise,
       import_folder: () => importing.promise,
@@ -468,10 +469,12 @@ describe("a lista de projetos registrados", () => {
     await act(async () => {
       importing.resolve(reply("ok"));
     });
-    await waitFor(() => {
-      expect(calls("list_projects")).toHaveLength(2);
-      expect(screen.queryByText(NOTICE_NOT_FOUND)).toBeNull();
+    await waitFor(() => expect(calls("list_projects")).toHaveLength(2));
+    expect(screen.getByText(NOTICE_NOT_FOUND)).toBeInTheDocument();
+    await act(async () => {
+      relist.resolve(listOf(SITE));
     });
+    await waitFor(() => expect(screen.queryByText(NOTICE_NOT_FOUND)).toBeNull());
     expect(result(container)).toBe("ok");
   });
 

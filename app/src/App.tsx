@@ -54,7 +54,8 @@ export function App() {
     provider.refresh();
   }
 
-  // Uma lista relida depois de uma remoção substitui o aviso transitório dela.
+  // A lista normal (não-remoção) substitui o aviso transitório da remoção e preserva o aviso de
+  // estado da lista.
   const showList = useCallback((list: ProjectList, removal = false) => {
     setProjects(list.projects);
     if (removal) {
