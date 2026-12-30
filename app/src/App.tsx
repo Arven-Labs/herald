@@ -62,7 +62,7 @@ export function App() {
     if (list.projects !== null) {
       setProjects(list.projects);
     } else if (list.removed && removedId !== undefined) {
-      setProjects((current) => current.filter((project) => project.id !== removedId));
+      setProjects((current) => current.filter((project) => project.id === removedId));
     }
     if (removal) {
       setRemoveNotice(list.notice);
