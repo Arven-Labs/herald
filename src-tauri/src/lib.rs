@@ -25,7 +25,7 @@ use herald_analysis::{
     complete_marketing, complete_profile, complete_section, Language, MarketingPack, Preview,
     ProductProfile, ProviderConfig, Section, Style,
 };
-use herald_core::escape::isolated;
+use herald_core::escape::escape;
 use herald_core::limits::{Limits, LimitsError, LimitsSpec};
 use herald_core::render::render;
 use herald_core::scan::scan;
@@ -218,7 +218,7 @@ pub(crate) fn invalid_limits_text(error: LimitsError) -> String {
 pub(crate) fn unreadable_root(chosen: &Path) -> String {
     format!(
         "a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem acesso): {}",
-        isolated(chosen.as_os_str().as_bytes())
+        escape(chosen.as_os_str().as_bytes())
     )
 }
 
