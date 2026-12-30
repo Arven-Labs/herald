@@ -46,6 +46,26 @@ export function App() {
   // Rascunho do perfil aberto: trocar de projeto ou remover este o jogaria fora.
   const [editing, setEditing] = useState(false);
   const provider = useProvider();
+  // Salvamentos de perfil em voo por projeto: a releitura ao entrar ou voltar ao painel espera
+  // a gravação mesmo que o painel tenha desmontado (Remover que falha e reabrir; P-17 (29)).
+  const pendingSaves = useRef(new Map<number, Promise<unknown>>());
+  const waitForSave = useCallback(async (id: number) => {
+    const pendingSave = pendingSaves.current.get(id);
+    if (pendingSave) {
+      try {
+        await pendingSave;
+      } catch {
+        // A falha é tratada pela tela que salvou; a leitura segue para o que está gravado.
+      }
+    }
+  }, []);
+  const onSaveStarted = useCallback((id: number, request: Promise<unknown>) => {
+    pendingSaves.current.set(id, request);
+    const clear = () => {
+      if (pendingSaves.current.get(id) === request) pendingSaves.current.delete(id);
+    };
+    void request.then(clear, clear);
+  }, []);
 
   // O provedor e o perfil só são lidos aqui: abrir o app não toca no chaveiro. Clicar de novo no
   // projeto aberto relê os dois, que é a saída depois de um erro de leitura.
@@ -232,6 +252,8 @@ export function App() {
           readLimits={() => parseLimits(readFields())}
           onSending={setSending}
           onEditing={setEditing}
+          waitForSave={waitForSave}
+          onSaveStarted={onSaveStarted}
         />
       )}
       <form ref={form} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
