@@ -1212,7 +1212,11 @@ describe("a confirmação fica presa ao provedor da prévia", () => {
     await openProfile();
     await loaded();
     await userEvent.click(button("Ver o que será enviado"));
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeDisabled());
+    expect(calls("preview_profile")).toHaveLength(1);
     await userEvent.click(button("Salvar provedor"));
+    await waitFor(() => expect(button("Salvar provedor")).toBeDisabled());
+    expect(calls("save_provider")).toHaveLength(1);
     await act(async () => preview.reject("o registro de projetos está indisponível"));
     expect(await screen.findByText("o registro de projetos está indisponível")).toBeInTheDocument();
     await act(async () => save.resolve(null));
