@@ -62,7 +62,6 @@ export function App() {
       setRemoveNotice(list.notice);
     } else {
       setListNotice(list.notice);
-      setRemoveNotice(null);
     }
     setListProblem(null);
   }, []);
