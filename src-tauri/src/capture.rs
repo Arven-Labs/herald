@@ -152,7 +152,7 @@ pub fn refusal_text(error: &CaptureError) -> String {
         CaptureError::Policy(path) => format!(
             "captura recusada: não consegui garantir que as políticas do sistema deixam o proxy \
              valer: {}",
-            isolated(path.as_os_str().as_bytes())
+            escape(path.as_os_str().as_bytes())
         ),
         CaptureError::Flag(flag) => format!(
             "captura recusada: o navegador não abriu com as flags esperadas: {}",
