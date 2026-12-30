@@ -105,7 +105,6 @@ export function App() {
   ) {
     setBusy(true);
     setResult(waiting);
-    setRemoveNotice(null);
     setReplyNotice(null);
     try {
       const reply = await action(parseLimits(readFields()));
