@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-29 — Sessão 37, dependência: zbus 6.10.0 (RUSTSEC-2026-0740)
+
+- **Sessão individual, tarefa pedida e autorizada pelo dono** (#570). Não conta para o produto da vez (anchor).
+- **Entrega:** `Cargo.lock` e `src-tauri/Cargo.lock` sobem `zbus` e `zbus_macros` 6.9.0 → 6.10.0, `zbus_utils` 6.2.0 → 6.2.1 e acrescentam `zruntime` 0.3.0 (novo requisito do `zbus`; o `secret-service` 6.0.0 continua em `zruntime` 0.2.5, de onde vem a duplicata). Nenhum `Cargo.toml` muda. Corrige `RUSTSEC-2026-0740` (advisory de 2026-12-29, que derrubava `audit` e `desktop-audit`).
+- **Decisão do dono:** versão 6.10.0 (menor corrigida, `>= 6.10.0`), não 6.11.0 (publicada no mesmo dia, traz `zocket` 0.3.0 e outros bumps); `zbus_macros`/`zruntime` travados em 6.10.0/0.3.0. O `cargo update` reescreveu arestas alheias (`getrandom` do `tempfile`, `syn` do `cssparser-macros`, `windows-sys` do `dirs-sys`); revertidas à mão, e `cargo metadata --locked` passou nos dois workspaces.
+- **CI:** executado só no CI (`Rust`, `Desktop`, `CI Private Files`; os 6 checks verdes em `1ae0d02`, incluindo `audit` e `desktop-audit`). Sem teste novo (mudança só de lockfile) e sem mutações (não há linha de código mudada).
+- **Revisões:** `security-auditor` sem achados; `adversarial-reviewer` no diff `1ae0d02` (relatórios literais em `/tmp/opencode/herald-zbus/`): sem crítico/alto/médio; I1/S1 — P-16 (1) atualizado (cita 6.10.0 e explica a duplicata de `zruntime`), SESSIONS/INDEX atualizados neste commit de registro. Delta só docs.
+- **Não verificado:** build/test locais (ADR 0017); o chaveiro Secret Service real não é exercitado no CI e a medição positiva da Sessão 18 é anterior ao 6.9.0 e ao 6.10.0 — cabe ao dono repetir no PC; Windows/macOS sem compilar (P-08 f).
+- **Falta o dono:** autorizar o merge deste PR (mudança de dependência, §4); depois trazer a `main` para o #562.
+- **Próximo:** após o merge, `git merge origin/main` no #562 e rodar `pr-ready`/`merge-gate`.
+
 ### 2026-12-29 — Sessão 35, P-20 (8): teste do join de `capture_page`
 
 - **Sessão individual, tarefa recomendada na abertura e autorizada pelo dono** (#558). Não conta para o produto da vez (anchor).
