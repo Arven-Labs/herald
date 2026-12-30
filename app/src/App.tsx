@@ -154,10 +154,10 @@ export function App() {
     setRemoving(true);
     const removal = updateList(() => removeProject(id), LIST_UPDATE_FAILED, true, id);
     removalInFlight.current = removal;
+    if (removalInFlight.current === removal) removalInFlight.current = null;
     try {
       await removal;
     } finally {
-      if (removalInFlight.current === removal) removalInFlight.current = null;
       setRemoving(false);
     }
   }
