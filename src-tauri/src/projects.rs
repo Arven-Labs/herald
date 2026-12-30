@@ -123,7 +123,7 @@ fn views(projects: &[Project]) -> Vec<ProjectView> {
 
 fn unavailable(error: Error) -> ProjectList {
     ProjectList {
-        projects: None,
+        projects: Some(Vec::new()),
         notice: Some(notice_for(error)),
         removed: false,
     }
