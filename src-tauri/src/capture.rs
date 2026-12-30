@@ -136,7 +136,7 @@ pub fn capped_text() -> String {
 pub fn leftover_text(folder: &Path) -> String {
     format!(
         "não consegui apagar o perfil temporário; apague a pasta: {}",
-        isolated(folder.as_os_str().as_bytes())
+        escape(folder.as_os_str().as_bytes())
     )
 }
 
