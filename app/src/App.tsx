@@ -105,10 +105,10 @@ export function App() {
   ) {
     setBusy(true);
     setResult(waiting);
-    setRemoveNotice(null);
     setReplyNotice(null);
     try {
       const reply = await action(parseLimits(readFields()));
+      setRemoveNotice(null);
       setResult(reply.text);
       setReplyNotice(reply.notice);
       if (reread(reply)) await refresh();
