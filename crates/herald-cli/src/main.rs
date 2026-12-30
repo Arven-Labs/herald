@@ -27,6 +27,13 @@ const USAGE: &str =
     "uso: herald scan <pasta>\nuso: herald capture <url> <saida.png> [--app-local] \
                      [--viewport LxA] [--full-page]";
 
+/// Envolve `bytes` entre FSI (U+2068) e PDI (U+2069), como um `<bdi>`, e escapa o valor: letras
+/// R/AL reordenariam a frase sem o isolado, e um controle bidi do próprio valor sai escapado
+/// (`\u{202e}`) e não fecha o isolado.
+fn isolated(bytes: &[u8]) -> String {
+    format!("\u{2068}{}\u{2069}", escape(bytes))
+}
+
 /// Uma linha no stderr; o erro de escrita não muda nada (não há onde avisar).
 fn warn(message: &str) {
     let _ = writeln!(std::io::stderr(), "{message}");
@@ -47,12 +54,18 @@ fn main() -> ExitCode {
     }
 }
 
+/// O stderr quando a raiz não pôde ser aberta como pasta: o caminho vai isolado entre FSI e PDI,
+/// para letras R/AL não reordenarem a frase.
+fn unreadable_root_text(dir: &Path) -> String {
+    format!(
+        "herald: a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem acesso): {}",
+        isolated(dir.as_os_str().as_bytes())
+    )
+}
+
 fn run_scan(dir: &Path) -> ExitCode {
     let invalid = || {
-        warn(&format!(
-            "herald: a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem acesso): {}",
-            escape(dir.as_os_str().as_bytes())
-        ));
+        warn(&unreadable_root_text(dir));
         ExitCode::from(2)
     };
     // A raiz (e seus ancestrais) pode ser symlink, escolha do usuário (ADR 0006); o cabeçalho mostra

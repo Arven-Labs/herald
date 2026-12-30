@@ -12,19 +12,10 @@ use herald_capture::{
     capture, write_png_new, CaptureError, CaptureOptions, Target, MAX_HEIGHT, MAX_PAGE_HEIGHT,
     MAX_WIDTH, MIN_HEIGHT, MIN_WIDTH,
 };
-use herald_core::escape::escape;
-
-use crate::warn;
+use crate::{isolated, warn};
 
 fn shown(path: &Path) -> String {
     isolated(path.as_os_str().as_bytes())
-}
-
-/// Envolve `bytes` entre FSI (U+2068) e PDI (U+2069), como um `<bdi>`, e escapa o valor: letras
-/// R/AL reordenariam a frase sem o isolado, e um controle bidi do próprio valor sai escapado
-/// (`\u{202e}`) e não fecha o isolado.
-fn isolated(bytes: &[u8]) -> String {
-    format!("\u{2068}{}\u{2069}", escape(bytes))
 }
 
 /// A frase (sem o `herald: `) e o código de saída.
@@ -217,6 +208,7 @@ pub(crate) fn run(args: &Args) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use herald_core::escape::escape;
 
     #[test]
     fn every_refusal_has_its_approved_text_and_code() {
