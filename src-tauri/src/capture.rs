@@ -95,7 +95,7 @@ pub fn title_for(target: &Target) -> String {
 pub fn exists_text(out: &Path) -> String {
     format!(
         "esse caminho já existe; escolha outro nome: {}",
-        isolated(out.as_os_str().as_bytes())
+        escape(out.as_os_str().as_bytes())
     )
 }
 
