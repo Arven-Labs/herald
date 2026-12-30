@@ -25,7 +25,7 @@ use herald_analysis::{
     complete_marketing, complete_profile, complete_section, Language, MarketingPack, Preview,
     ProductProfile, ProviderConfig, Section, Style,
 };
-use herald_core::escape::escape;
+use herald_core::escape::isolated;
 use herald_core::limits::{Limits, LimitsError, LimitsSpec};
 use herald_core::render::render;
 use herald_core::scan::scan;
@@ -214,11 +214,11 @@ pub(crate) fn invalid_limits_text(error: LimitsError) -> String {
     format!("teto inválido ({field}): {why}")
 }
 
-/// Texto fixo da raiz que não abriu como pasta (a raiz e o caminho escolhido escapados).
+/// Texto fixo da raiz que não abriu como pasta (caminho escolhido escapado e entre FSI/PDI).
 pub(crate) fn unreadable_root(chosen: &Path) -> String {
     format!(
         "a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem acesso): {}",
-        escape(chosen.as_os_str().as_bytes())
+        isolated(chosen.as_os_str().as_bytes())
     )
 }
 

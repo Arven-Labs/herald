@@ -8,11 +8,12 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::{isolated, warn};
+use crate::warn;
 use herald_capture::{
     capture, write_png_new, CaptureError, CaptureOptions, Target, MAX_HEIGHT, MAX_PAGE_HEIGHT,
     MAX_WIDTH, MIN_HEIGHT, MIN_WIDTH,
 };
+use herald_core::escape::isolated;
 
 fn shown(path: &Path) -> String {
     isolated(path.as_os_str().as_bytes())

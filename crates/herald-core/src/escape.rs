@@ -101,9 +101,17 @@ pub fn escape(bytes: &[u8]) -> String {
     out
 }
 
+/// Envolve `bytes` entre FSI (U+2068) e PDI (U+2069), como um `<bdi>`, e escapa o valor: letras
+/// R/AL reordenariam a frase sem o isolado, e um controle bidi do próprio valor sai escapado
+/// (`\u{202e}`) e não fecha o isolado.
+#[must_use]
+pub fn isolated(bytes: &[u8]) -> String {
+    format!("\u{2068}{}\u{2069}", escape(bytes))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::escape;
+    use super::{escape, isolated};
 
     fn esc(s: &str) -> String {
         escape(s.as_bytes())
@@ -147,6 +155,20 @@ mod tests {
             .filter(|(input, want)| esc(input) != *want)
             .map(|(input, want)| format!("{input:?} -> {:?}, esperado {want:?}", esc(input)))
             .collect()
+    }
+
+    #[test]
+    fn isolated_wraps_the_escaped_value_between_fsi_and_pdi() {
+        let hostile = "/x/\u{2068}שלום\u{202e}\u{2066}\u{2069}/a";
+        let got = isolated(hostile.as_bytes());
+        assert_eq!(
+            got,
+            "\u{2068}/x/\\u{2068}שלום\\u{202e}\\u{2066}\\u{2069}/a\u{2069}"
+        );
+        assert_eq!(isolated(b"README.md"), "\u{2068}README.md\u{2069}");
+        assert_eq!(got.matches('\u{2068}').count(), 1);
+        assert_eq!(got.matches('\u{2069}').count(), 1);
+        assert!(!got.contains('\u{202e}'), "controle bidi cru: {got:?}");
     }
 
     #[test]

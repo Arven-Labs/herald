@@ -18,7 +18,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
 
-use herald_core::escape::escape;
+use herald_core::escape::isolated;
 use herald_core::limits::Limits;
 use herald_core::render::{exit_code, render};
 use herald_core::scan::scan;
@@ -26,13 +26,6 @@ use herald_core::scan::scan;
 const USAGE: &str =
     "uso: herald scan <pasta>\nuso: herald capture <url> <saida.png> [--app-local] \
                      [--viewport LxA] [--full-page]";
-
-/// Envolve `bytes` entre FSI (U+2068) e PDI (U+2069), como um `<bdi>`, e escapa o valor: letras
-/// R/AL reordenariam a frase sem o isolado, e um controle bidi do próprio valor sai escapado
-/// (`\u{202e}`) e não fecha o isolado.
-fn isolated(bytes: &[u8]) -> String {
-    format!("\u{2068}{}\u{2069}", escape(bytes))
-}
 
 /// Uma linha no stderr; o erro de escrita não muda nada (não há onde avisar).
 fn warn(message: &str) {
