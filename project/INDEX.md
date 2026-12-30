@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-30 (Sessão 45: P-14 (1), registro não lido preserva a lista e remoção grava `removed`)
+> Última atualização: 2026-12-30 (Sessão 46: P-14 (1), leitura espera a remoção em voo antes de listar)
 
 ## Como usar este arquivo
 

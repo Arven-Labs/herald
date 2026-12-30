@@ -309,12 +309,95 @@ describe("a lista de projetos registrados", () => {
     await screen.findByRole("list", { name: "Projetos registrados" });
     await userEvent.click(remove("loja"));
     await userEvent.click(screen.getByRole("button", { name: BUTTON }));
-    await waitFor(() => expect(open("novo")).toBeInTheDocument());
+    await waitFor(() => expect(calls("import_folder")).toHaveLength(1));
+    await act(async () => {});
+    expect(calls("list_projects")).toHaveLength(1);
     await act(async () => {
       removal.resolve(removedOf(SITE));
     });
-    expect(open("novo")).toBeInTheDocument();
+    await waitFor(() => expect(open("novo")).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull();
+  });
+
+  it("uma leitura iniciada durante a remoção espera o DELETE antes de ler", async () => {
+    const removal = pending();
+    let deleted = false;
+    let lists = 0;
+    route({
+      list_projects: () => {
+        lists += 1;
+        if (lists === 1) return Promise.resolve(listOf(LOJA, SITE));
+        // Retrato do registro quando a leitura chega ao Rust: antes de o DELETE commitar ainda
+        // tem a loja; é esse retrato velho que virava a linha fantasma.
+        return Promise.resolve(deleted ? listOf(SITE) : listOf(LOJA, SITE));
+      },
+      import_folder: () => Promise.resolve(reply("ok")),
+      remove_project: () => removal.promise,
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    await waitFor(() => expect(calls("import_folder")).toHaveLength(1));
+    await act(async () => {});
+    expect(calls("list_projects")).toHaveLength(1);
+    deleted = true;
+    await act(async () => {
+      removal.resolve(removedOf(SITE));
+    });
+    await waitFor(() => expect(calls("list_projects")).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull();
+    expect(open("site")).toBeInTheDocument();
+  });
+
+  it("remoção que falha também libera a leitura que esperava por ela", async () => {
+    const removal = pending();
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA, SITE)),
+      import_folder: () => Promise.resolve(reply("ok")),
+      remove_project: () => removal.promise,
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    await waitFor(() => expect(calls("import_folder")).toHaveLength(1));
+    await act(async () => {});
+    expect(calls("list_projects")).toHaveLength(1);
+    await act(async () => {
+      removal.reject(new Error("falhou"));
+    });
+    await waitFor(() => expect(calls("list_projects")).toHaveLength(2));
+    expect(open("loja")).toBeInTheDocument();
+    expect(remove("loja")).toBeEnabled();
+  });
+
+  it("a releitura do projeto que sumiu durante a remoção também espera o DELETE", async () => {
+    const removal = pending();
+    let deleted = false;
+    let lists = 0;
+    route({
+      list_projects: () => {
+        lists += 1;
+        if (lists === 1) return Promise.resolve(listOf(LOJA, SITE));
+        return Promise.resolve(deleted ? listOf(SITE) : listOf(LOJA, SITE));
+      },
+      open_project: () => Promise.resolve(reply("o projeto não está mais na lista", "project_not_found")),
+      remove_project: () => removal.promise,
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    await userEvent.click(open("site"));
+    await act(async () => {});
+    expect(calls("list_projects")).toHaveLength(1);
+    deleted = true;
+    await act(async () => {
+      removal.resolve(removedOf(SITE));
+    });
+    await waitFor(() => expect(calls("list_projects")).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull();
+    expect(open("site")).toBeInTheDocument();
   });
 
   it("abrir um projeto que já não está na lista relê a lista", async () => {
