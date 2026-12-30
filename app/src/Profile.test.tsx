@@ -1925,13 +1925,14 @@ describe("editar o perfil", () => {
     await openProfile();
     expect(panel()).toBeInTheDocument();
     await act(async () => {});
-    // O painel remontado ainda não pode reler: o salvamento em voo precisa terminar antes.
-    expect(calls("load_profile")).toHaveLength(1);
+    // Cancelar releu na hora (2); o painel remontado ainda não pode reler: o salvamento em voo
+    // precisa terminar antes.
+    expect(calls("load_profile")).toHaveLength(2);
     saved = true;
     await act(async () => {
       save.resolve(null);
     });
-    await waitFor(() => expect(calls("load_profile")).toHaveLength(2));
+    await waitFor(() => expect(calls("load_profile")).toHaveLength(3));
     expect(await screen.findByText("Loja nova")).toBeInTheDocument();
   });
 
