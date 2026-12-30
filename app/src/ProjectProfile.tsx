@@ -209,9 +209,6 @@ export function ProjectProfile(props: Props) {
   // O erro de uma prévia ou de um envio não sobrevive a um clique em "Perfil" nem ao início de uma
   // operação do provedor, que é como se resolve a causa dele. O fim da operação não o apaga: uma
   // prévia que falhou enquanto ela rodava continua na tela.
-  useEffect(() => {
-    setError(null);
-  }, [opening]);
   const providerPendingBefore = useRef(providerPending);
   useEffect(() => {
     if (providerPending && !providerPendingBefore.current) setError(null);
