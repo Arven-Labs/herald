@@ -169,7 +169,7 @@ export function ProjectProfile(props: Props) {
   useEffect(() => {
     // Entrar ou voltar ao painel espera o salvamento em voo: um save de antes de trocar de
     // projeto pode commitar depois de a releitura nova já ter lido o perfil antigo (P-17 (29)).
-    void read(true);
+    void read();
   }, [read, opening]);
 
   useEffect(() => {
