@@ -156,7 +156,7 @@ pub fn refusal_text(error: &CaptureError) -> String {
         ),
         CaptureError::Flag(flag) => format!(
             "captura recusada: o navegador não abriu com as flags esperadas: {}",
-            isolated(flag.as_bytes())
+            escape(flag.as_bytes())
         ),
         CaptureError::ProxyUnproven => {
             "captura recusada: não deu para confirmar que o navegador usa o proxy".to_owned()
