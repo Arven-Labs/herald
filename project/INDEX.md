@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-29 (Sessão 37: zbus 6.10.0 para RUSTSEC-2026-0740)
+> Última atualização: 2026-12-29 (Sessão 38: `main` com zbus 6.10.0 no #562 e fechamento do P-08)
 
 ## Como usar este arquivo
 

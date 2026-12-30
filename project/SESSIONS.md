@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-29 — Sessão 38, fechamento do #562 (P-08): `main` com zbus 6.10.0
+
+- **Sessão individual, pedido do dono** (#570, #562). Não conta para o produto da vez (anchor).
+- **Merge do #570 autorizado pelo dono:** `gh pr merge 570 --squash --match-head-commit 7708243` → `4a5bb1d` na `main` (`zbus` 6.10.0, RUSTSEC-2026-0740); `pos-merge.sh` apagou `deps-zbus-6.10.0`. Resolve o `audit`/`desktop-audit` vermelhos do #562 pelo advisory pré-existente na `main`.
+- **`main` no #562:** merge commit `0dda749` na `p08-bidi-cli`; conflitos só de docs em `project/INDEX.md` e `project/SESSIONS.md` (Sessão 37 acima da 36; INDEX com a Sessão 37 na resolução do merge, atualizada aqui), `Cargo.lock`/`src-tauri/Cargo.lock` com o zbus 6.10.0, `PENDING` (P-16 (1) do #570) mergeou sozinho. Nenhuma linha de código do P-08 mudou desde `ed248f3`/`d7dfde0`: as revisões (`security-auditor` e `adversarial-reviewer`, relatórios em `/tmp/opencode/herald-p08/`) continuam valendo, e o lock veio do diff revisado do #570 (`/tmp/opencode/herald-zbus/`).
+- **CI:** verde em `0dda749` (`Rust`, `Desktop`, `CI Private Files`; os 6 checks do ruleset, inclusive `audit` e `desktop-audit`). Sem teste novo nesta sessão.
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-29 — Sessão 37, dependência: zbus 6.10.0 (RUSTSEC-2026-0740)
 
 - **Sessão individual, tarefa pedida e autorizada pelo dono** (#570). Não conta para o produto da vez (anchor).
