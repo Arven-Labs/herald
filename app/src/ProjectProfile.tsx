@@ -188,9 +188,9 @@ export function ProjectProfile(props: Props) {
   async function save({ base, draft }: Draft) {
     setSaving(true);
     setSaveError(null);
-    const request = saveProfile(id, draft, base);
-    onSaveStarted(id, request);
     try {
+      const request = saveProfile(id, draft, base);
+      onSaveStarted(id, request);
       await request;
       show(draft);
       setEdit(null);
@@ -206,6 +206,8 @@ export function ProjectProfile(props: Props) {
   function cancel() {
     setEdit(null);
     setProfile(undefined);
+    // Sem esperar save em voo: nesta mesma instância o `show(draft)` incrementa `latest` e já
+    // passa à frente desta leitura; a espera é para a montagem nova depois de trocar de painel.
     void read();
   }
 
