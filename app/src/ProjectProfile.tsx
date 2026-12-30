@@ -73,6 +73,10 @@ interface Props {
   onSendFailed: () => void;
   /** Há um rascunho aberto: o `App` trava o que o jogaria fora. */
   onEditing: (editing: boolean) => void;
+  /** Espera o salvamento em voo deste projeto terminar antes de reler o perfil. */
+  waitForSave: (id: number) => Promise<void>;
+  /** Registra o pedido de salvamento para uma releitura futura esperar por ele. */
+  onSaveStarted: (id: number, request: Promise<unknown>) => void;
 }
 
 // Endereço, modelo e host vêm de quem configurou: `bdi` impede que um controle de direção neles
@@ -96,6 +100,7 @@ function Destination({ files, view }: { files: number; view: ProviderView }) {
 export function ProjectProfile(props: Props) {
   const { id, opening, providerPending, saved, version } = props;
   const { ready, busy, sending, readLimits, onSending, onSendFailed, onEditing } = props;
+  const { waitForSave, onSaveStarted } = props;
   // `undefined`: ainda não lido (ou a leitura falhou). `null`: o projeto não tem perfil.
   const [profile, setProfile] = useState<ProductProfile | null | undefined>(undefined);
   const [preview, setPreview] = useState<Shown | null>(null);
@@ -135,9 +140,10 @@ export function ProjectProfile(props: Props) {
     if (profile != null && written !== null && !sameContent(written.profile, profile)) setWritten(null);
   }, [profile, written]);
 
-  const read = useCallback(async () => {
+  const read = useCallback(async (waitForPendingSave = false) => {
     const turn = ++latest.current;
     setReading(true);
+    if (waitForPendingSave) await waitForSave(id);
     try {
       const stored = await loadProfile(id);
       if (turn !== latest.current) return;
@@ -150,7 +156,7 @@ export function ProjectProfile(props: Props) {
       setAsked(null);
     }
     setReading(false);
-  }, [id]);
+  }, [id, waitForSave]);
 
   // O perfil que acaba de ser gravado passa à frente de qualquer leitura em voo.
   function show(stored: ProductProfile) {
@@ -161,7 +167,9 @@ export function ProjectProfile(props: Props) {
   }
 
   useEffect(() => {
-    void read();
+    // Entrar ou voltar ao painel espera o salvamento em voo: um save de antes de trocar de
+    // projeto pode commitar depois de a releitura nova já ter lido o perfil antigo (P-17 (29)).
+    void read(true);
   }, [read, opening]);
 
   useEffect(() => {
@@ -181,7 +189,9 @@ export function ProjectProfile(props: Props) {
     setSaving(true);
     setSaveError(null);
     try {
-      await saveProfile(id, draft, base);
+      const request = saveProfile(id, draft, base);
+      onSaveStarted(id, request);
+      await request;
       show(draft);
       setEdit(null);
     } catch (failure) {
@@ -196,6 +206,8 @@ export function ProjectProfile(props: Props) {
   function cancel() {
     setEdit(null);
     setProfile(undefined);
+    // Sem esperar save em voo: nesta mesma instância o `show(draft)` incrementa `latest` e já
+    // passa à frente desta leitura; a espera é para a montagem nova depois de trocar de painel.
     void read();
   }
 
