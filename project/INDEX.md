@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-29 (Sessão 36: P-08, FSI/PDI no caminho e na flag da CLI da captura)
+> Última atualização: 2026-12-29 (Sessão 37: zbus 6.10.0 para RUSTSEC-2026-0740)
 
 ## Como usar este arquivo
 
