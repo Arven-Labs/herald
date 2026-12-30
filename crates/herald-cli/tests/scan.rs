@@ -117,7 +117,11 @@ fn a_hostile_root_name_is_escaped_on_stderr_and_on_stdout() {
     let bad = scan(Path::new(OsStr::from_bytes(b"/nao/existe/\x1b[31m\xff")));
     assert_eq!(code(&bad), Some(2));
     let err = stderr(&bad);
-    assert!(err.contains("/nao/existe/\\u{1b}[31m\\xff"), "{err:?}");
+    assert_eq!(
+        err,
+        "herald: a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem \
+acesso): \u{2068}/nao/existe/\\u{1b}[31m\\xff\u{2069}\n"
+    );
     assert!(!err.contains('\u{1b}'), "ESC cru no stderr: {err:?}");
 
     let d = Dir::new();
@@ -127,6 +131,26 @@ fn a_hostile_root_name_is_escaped_on_stderr_and_on_stdout() {
     let first = stdout(&o).lines().next().expect("cabeçalho").to_string();
     assert!(first.ends_with("/x\\u{1b}[2J"), "{first:?}");
     assert!(!stdout(&o).contains('\u{1b}'), "ESC cru no stdout");
+}
+
+#[test]
+fn bidi_letters_in_a_missing_root_stay_inside_the_isolate() {
+    let path = Path::new("/nao/existe/\u{2068}שלום\u{202e}\u{2066}\u{2069}/a");
+    let bad = scan(path);
+    assert_eq!(code(&bad), Some(2));
+    assert_eq!(stdout(&bad), "");
+    let err = stderr(&bad);
+    assert_eq!(
+        err,
+        "herald: a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem \
+acesso): \u{2068}/nao/existe/\\u{2068}שלום\\u{202e}\\u{2066}\\u{2069}/a\u{2069}\n"
+    );
+    assert_eq!(err.matches('\u{2068}').count(), 1);
+    assert_eq!(err.matches('\u{2069}').count(), 1);
+    assert!(
+        !err.contains('\u{202e}'),
+        "controle bidi cru no stderr: {err:?}"
+    );
 }
 
 #[test]
