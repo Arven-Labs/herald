@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-30 (Sessão 46: P-14 (1), leitura espera a remoção em voo antes de listar)
+> Última atualização: 2026-12-30 (Sessão 47: P-17 (29), volta ao projeto espera o salvamento do perfil em voo)
 
 ## Como usar este arquivo
 
