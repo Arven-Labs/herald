@@ -372,6 +372,34 @@ describe("a lista de projetos registrados", () => {
     expect(remove("loja")).toBeEnabled();
   });
 
+  it("a releitura do projeto que sumiu durante a remoção também espera o DELETE", async () => {
+    const removal = pending();
+    let deleted = false;
+    let lists = 0;
+    route({
+      list_projects: () => {
+        lists += 1;
+        if (lists === 1) return Promise.resolve(listOf(LOJA, SITE));
+        return Promise.resolve(deleted ? listOf(SITE) : listOf(LOJA, SITE));
+      },
+      open_project: () => Promise.resolve(reply("o projeto não está mais na lista", "project_not_found")),
+      remove_project: () => removal.promise,
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    await userEvent.click(open("site"));
+    await act(async () => {});
+    expect(calls("list_projects")).toHaveLength(1);
+    deleted = true;
+    await act(async () => {
+      removal.resolve(removedOf(SITE));
+    });
+    await waitFor(() => expect(calls("list_projects")).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull();
+    expect(open("site")).toBeInTheDocument();
+  });
+
   it("abrir um projeto que já não está na lista relê a lista", async () => {
     let lists = 0;
     route({
