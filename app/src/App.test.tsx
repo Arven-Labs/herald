@@ -373,18 +373,37 @@ describe("a lista de projetos registrados", () => {
   });
 
   it("o aviso de que o projeto já não estava some quando começa outra ação", async () => {
+    const call = pending();
     route({
       list_projects: () => Promise.resolve(listOf(LOJA, SITE)),
       remove_project: () => Promise.resolve({ projects: [SITE], notice: NOTICE_NOT_FOUND }),
-      open_project: () => Promise.resolve(reply("pronto")),
+      open_project: () => call.promise,
     });
     const { container } = render(<App />);
     await screen.findByRole("list", { name: "Projetos registrados" });
     await userEvent.click(remove("loja"));
     expect(await screen.findByText(NOTICE_NOT_FOUND)).toBeInTheDocument();
     await userEvent.click(open("site"));
-    await waitFor(() => expect(result(container)).toBe("pronto"));
     expect(screen.queryByText(NOTICE_NOT_FOUND)).toBeNull();
+    await act(async () => {
+      call.resolve(reply("pronto"));
+    });
+    expect(result(container)).toBe("pronto");
+  });
+
+  it("um aviso de estado da lista não some quando uma ação começa sem reler", async () => {
+    const listNotice =
+      "o arquivo projects.db, na pasta de dados do app, não é um registro do herald: mova ou apague o arquivo";
+    route({
+      list_projects: () => Promise.resolve({ projects: [], notice: listNotice }),
+    });
+    const { container } = render(<App />);
+    expect(await screen.findByText(listNotice)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("max_depth"), "0");
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    expect(result(container)).toBe(invalid("max_depth"));
+    expect(screen.getByText(listNotice)).toBeInTheDocument();
+    expect(screen.queryByText("Nenhum projeto registrado ainda.")).toBeNull();
   });
 
   it("o aviso de remoção anterior some quando outra remoção começa", async () => {
