@@ -59,7 +59,7 @@ export function App() {
   // estado da lista. `projects: null` = registro não lido: preserva a lista atual (e, se a remoção
   // foi gravada, tira só a linha removida); lista lida e vazia continua esvaziando a tela.
   const showList = useCallback((list: ProjectList, removal = false, removedId?: number) => {
-    if (list.projects !== null) {
+    if (list.projects !== null && !list.removed) {
       setProjects(list.projects);
     } else if (list.removed && removedId !== undefined) {
       setProjects((current) => current.filter((project) => project.id !== removedId));
