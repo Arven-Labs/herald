@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-30 — Sessão 41, P-14 (10): FSI/PDI no caminho da raiz ilegível da casca
+
+- **Sessão individual, continuação do PENDING (recomendação aceita pelo dono)** (#581). Não conta para o produto da vez (anchor).
+- **Entrega:** `isolated` movido de `crates/herald-cli/src/main.rs` para `crates/herald-core/src/escape.rs` (`herald_core::escape::isolated`), usado pela CLI (`main.rs`, `capture.rs`) e por `unreadable_root` em `src-tauri/src/lib.rs:218-224` (caminho escapado entre FSI/PDI). Teste novo `src-tauri/tests/import.rs::bidi_letters_in_an_unreadable_root_stay_inside_the_isolate` (texto exato, `FSI=1`/`PDI=1`, sem RLO cru) e teste do helper em `escape.rs::isolated_wraps_the_escaped_value_between_fsi_and_pdi`. ADR 0006 atualizada; P-14 (10) resolvido; P-14 (11) novo (padrão inline em `src-tauri/src/capture.rs`/`export.rs`, sugestão do revisor).
+- **CI:** rodada vermelha em `4433951` (Desktop/Test, run `52677849377`): 1 teste falhou por asserção (o novo; Rust e CI Private Files verdes). Implementação em `7f72585` verde nos 3 workflows (`Rust`, `Desktop`, `CI Private Files`).
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff `83d901a...7f72585` (relatórios literais em `/tmp/opencode/herald-p14-10/`): auditor sem achados; revisor sem crítico/importante; S1 (registro, feito neste commit) e S2 (padrão inline na casca, registrado em P-14 (11)); delta posterior só docs.
+- **Mutações:** base `7f72585`, #582 a #585, fechadas. 4, todas caíram nos testes previstos: m01 (`isolated` sem FSI), m02 (sem PDI) e m03 (`isolated` sem `escape`) em `capture::tests::bidi_letters_in_cli_paths_stay_inside_the_isolate` e `capture::tests::every_refusal_has_its_approved_text_and_code` (Rust) e em `bidi_letters_in_an_unreadable_root_stay_inside_the_isolate` (Desktop; m03 também em `an_unreadable_root_is_reported_with_its_escaped_path`); m04 (`unreadable_root` com `escape` direto) em `bidi_letters_in_an_unreadable_root_stay_inside_the_isolate` (Desktop; Rust verde). O teste do helper em `herald-core` não apareceu nas listas do Rust (o binário da CLI já falhava antes).
+- **Não verificado:** renderização real de FSI/PDI no WebKitGTK/terminal do dono; `<pre>` da tela continua sem `<bdi>` (o isolado vai no texto); os outros limites do P-14 e do P-17.
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-30 — Sessão 40, P-17 (21): erro de prévia não some no fim da operação do provedor
 
 - **Sessão individual, pedido do dono (frente nova fora do P-11)** (#576). Não conta para o produto da vez (anchor).

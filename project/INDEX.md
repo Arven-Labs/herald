@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-30 (Sessão 40: P-17 (21), erro de prévia não some no fim da operação do provedor)
+> Última atualização: 2026-12-30 (Sessão 41: P-14 (10), FSI/PDI no caminho da raiz ilegível da casca)
 
 ## Como usar este arquivo
 
