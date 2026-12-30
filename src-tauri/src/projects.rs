@@ -129,7 +129,7 @@ fn unavailable(error: Error) -> ProjectList {
     }
 }
 
-/// Os projetos registrados, ou a lista vazia com o aviso do motivo.
+/// Os projetos registrados (`Some`, possivelmente vazio) ou `None` com o aviso do motivo.
 #[must_use]
 pub fn list(dir: &DataDir) -> ProjectList {
     match open_store(dir).and_then(|store| store.list()) {

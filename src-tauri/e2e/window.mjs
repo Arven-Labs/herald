@@ -187,7 +187,8 @@ try {
     r.importCmd,
   );
   // `notice === null` é o que prova que o store real abriu no runner: sem ele, `{ projects: [], notice:
-  // "..." }` também passaria. A forma é conferida pelo JSON, não por um trecho de texto.
+  // "..." }` também passaria. `removed === false` prende o contrato do `list_projects` na ponte real.
+  // A forma é conferida pelo JSON, não por um trecho de texto.
   let listed = null;
   try {
     listed = JSON.parse(String(r.listCmd).slice(3));
@@ -195,12 +196,13 @@ try {
     listed = null;
   }
   check(
-    "list_projects passa da ACL e o registro real abriu (projects é lista, notice é null)",
+    "list_projects passa da ACL e o registro real abriu (projects é lista, notice é null, removed é false)",
     typeof r.listCmd === "string" &&
       r.listCmd.startsWith("OK ") &&
       listed !== null &&
       Array.isArray(listed.projects) &&
-      listed.notice === null,
+      listed.notice === null &&
+      listed.removed === false,
     r.listCmd,
   );
   check(

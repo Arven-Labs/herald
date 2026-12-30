@@ -35,8 +35,9 @@ export function App() {
   const [removeNotice, setRemoveNotice] = useState<string | null>(null);
   const [replyNotice, setReplyNotice] = useState<string | null>(null);
   const [listProblem, setListProblem] = useState<string | null>(null);
-  // O projeto do painel do perfil é guardado inteiro: o painel não depende da lista, que pode voltar
-  // vazia com o registro indisponível enquanto um envio está em voo.
+  // O projeto do painel do perfil é guardado inteiro: o painel não depende da lista, que pode ser
+  // trocada por uma releitura que não traga o projeto (registro indisponível na montagem ou outro
+  // processo removeu) enquanto um envio está em voo.
   const [panelProject, setPanelProject] = useState<ProjectView | null>(null);
   const [opening, setOpening] = useState(0);
   const [sending, setSending] = useState(false);

@@ -172,6 +172,7 @@ const SITE = { id: 2, name: "site", root: "/home/ana/site" };
 const NOVO = { id: 3, name: "novo", root: "/home/ana/novo" };
 const NOTICE_NOT_FOUND = "esse projeto já não estava no registro";
 const listOf = (...projects: (typeof LOJA)[]) => ({ projects, notice: null, removed: false });
+const removedOf = (...projects: (typeof LOJA)[]) => ({ ...listOf(...projects), removed: true });
 const open = (name: string) => screen.getByRole("button", { name: `Abrir ${name}` });
 const remove = (name: string) => screen.getByRole("button", { name: `Remover ${name}` });
 
@@ -234,7 +235,7 @@ describe("a lista de projetos registrados", () => {
   it("Remover envia só o id e troca a lista pela que o Rust devolveu", async () => {
     route({
       list_projects: () => Promise.resolve(listOf(LOJA, SITE)),
-      remove_project: () => Promise.resolve(listOf(SITE)),
+      remove_project: () => Promise.resolve(removedOf(SITE)),
     });
     render(<App />);
     await screen.findByRole("list", { name: "Projetos registrados" });
@@ -254,7 +255,7 @@ describe("a lista de projetos registrados", () => {
         return lists === 1 ? Promise.resolve(listOf(LOJA, SITE)) : stale.promise;
       },
       import_folder: () => Promise.resolve(reply("ok")),
-      remove_project: () => Promise.resolve(listOf(SITE)),
+      remove_project: () => Promise.resolve(removedOf(SITE)),
     });
     render(<App />);
     await screen.findByRole("list", { name: "Projetos registrados" });
@@ -278,7 +279,7 @@ describe("a lista de projetos registrados", () => {
         return lists === 1 ? Promise.resolve(listOf(LOJA, SITE)) : stale.promise;
       },
       import_folder: () => Promise.resolve(reply("ok")),
-      remove_project: () => Promise.resolve(listOf(SITE)),
+      remove_project: () => Promise.resolve(removedOf(SITE)),
     });
     render(<App />);
     await screen.findByRole("list", { name: "Projetos registrados" });
@@ -310,7 +311,7 @@ describe("a lista de projetos registrados", () => {
     await userEvent.click(screen.getByRole("button", { name: BUTTON }));
     await waitFor(() => expect(open("novo")).toBeInTheDocument());
     await act(async () => {
-      removal.resolve(listOf(SITE));
+      removal.resolve(removedOf(SITE));
     });
     expect(open("novo")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull();
@@ -347,7 +348,7 @@ describe("a lista de projetos registrados", () => {
     expect(remove("loja")).toBeDisabled();
     expect(remove("site")).toBeDisabled();
     await act(async () => {
-      call.resolve(listOf(SITE));
+      call.resolve(removedOf(SITE));
     });
     expect(screen.queryByRole("button", { name: "Remover loja" })).toBeNull();
     expect(remove("site")).toBeEnabled();
@@ -400,6 +401,33 @@ describe("a lista de projetos registrados", () => {
     expect(await screen.findByText(unrelisted)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull();
     expect(open("site")).toBeInTheDocument();
+  });
+
+  it("a lista relida depois da remoção substitui o filtro local", async () => {
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA, SITE)),
+      remove_project: () => Promise.resolve({ projects: [NOVO], notice: null, removed: true }),
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    expect(await screen.findByRole("button", { name: "Abrir novo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abrir site" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull();
+  });
+
+  it("remover o único projeto sem reler não mostra a lista vazia", async () => {
+    const unrelisted = "o projeto foi removido do registro, mas a lista não pôde ser relida";
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA)),
+      remove_project: () => Promise.resolve({ projects: null, notice: unrelisted, removed: true }),
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    expect(await screen.findByText(unrelisted)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull();
+    expect(screen.queryByText("Nenhum projeto registrado ainda.")).toBeNull();
   });
 
   it("a releitura que não consegue ler o registro mantém a lista anterior", async () => {
@@ -460,7 +488,7 @@ describe("a lista de projetos registrados", () => {
     const listNotice =
       "o arquivo projects.db, na pasta de dados do app, não é um registro do herald: mova ou apague o arquivo";
     route({
-      list_projects: () => Promise.resolve({ projects: [], notice: listNotice, removed: false }),
+      list_projects: () => Promise.resolve({ projects: null, notice: listNotice, removed: false }),
     });
     const { container } = render(<App />);
     expect(await screen.findByText(listNotice)).toBeInTheDocument();
@@ -572,7 +600,7 @@ describe("a lista de projetos registrados", () => {
     const listNotice = "o arquivo projects.db, na pasta de dados do app, não é um registro do herald: mova ou apague o arquivo";
     const importNotice = "limite de 1.000 projetos: este não foi registrado; remova algum da lista e importe de novo";
     route({
-      list_projects: () => Promise.resolve({ projects: [], notice: listNotice, removed: false }),
+      list_projects: () => Promise.resolve({ projects: null, notice: listNotice, removed: false }),
       import_folder: () => Promise.resolve(reply("listagem", "listing", importNotice)),
     });
     render(<App />);
