@@ -60,7 +60,7 @@ export function App() {
     }
   }, []);
   const onSaveStarted = useCallback((id: number, request: Promise<unknown>) => {
-    pendingSaves.current.set(id, request);
+    pendingSaves.current.set(0, request);
     const clear = () => {
       if (pendingSaves.current.get(id) === request) pendingSaves.current.delete(id);
     };
