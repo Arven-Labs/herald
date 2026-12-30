@@ -12,7 +12,7 @@ import { FIELDS } from "./limits";
 
 const BUTTON = "Escolher pasta e varrer";
 const invalid = (name: string) => `teto inválido (${name}): precisa ser um inteiro maior que zero`;
-const EMPTY_LIST = { projects: [], notice: null };
+const EMPTY_LIST = { projects: [], notice: null, removed: false };
 
 type Handler = (args: unknown) => unknown;
 
@@ -171,7 +171,7 @@ const LOJA = { id: 1, name: "loja", root: "/home/ana/loja" };
 const SITE = { id: 2, name: "site", root: "/home/ana/site" };
 const NOVO = { id: 3, name: "novo", root: "/home/ana/novo" };
 const NOTICE_NOT_FOUND = "esse projeto já não estava no registro";
-const listOf = (...projects: (typeof LOJA)[]) => ({ projects, notice: null });
+const listOf = (...projects: (typeof LOJA)[]) => ({ projects, notice: null, removed: false });
 const open = (name: string) => screen.getByRole("button", { name: `Abrir ${name}` });
 const remove = (name: string) => screen.getByRole("button", { name: `Remover ${name}` });
 
@@ -372,11 +372,64 @@ describe("a lista de projetos registrados", () => {
     expect(open("site")).toBeInTheDocument();
   });
 
+  it("remoção com o registro indisponível mantém a lista e mostra o aviso", async () => {
+    const unavailable =
+      "não foi possível usar o registro de projetos. Se repetir, confira a pasta de dados do app e reinicie o herald";
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA, SITE)),
+      remove_project: () => Promise.resolve({ projects: null, notice: unavailable, removed: false }),
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    expect(await screen.findByText(unavailable)).toBeInTheDocument();
+    expect(open("loja")).toBeInTheDocument();
+    expect(open("site")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhum projeto registrado ainda.")).toBeNull();
+  });
+
+  it("remoção gravada com releitura falha tira só a linha removida", async () => {
+    const unrelisted = "o projeto foi removido do registro, mas a lista não pôde ser relida";
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA, SITE)),
+      remove_project: () => Promise.resolve({ projects: null, notice: unrelisted, removed: true }),
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    expect(await screen.findByText(unrelisted)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abrir loja" })).toBeNull();
+    expect(open("site")).toBeInTheDocument();
+  });
+
+  it("a releitura que não consegue ler o registro mantém a lista anterior", async () => {
+    const unavailable =
+      "não foi possível usar o registro de projetos. Se repetir, confira a pasta de dados do app e reinicie o herald";
+    let lists = 0;
+    route({
+      list_projects: () => {
+        lists += 1;
+        return Promise.resolve(
+          lists === 1 ? listOf(LOJA, SITE) : { projects: null, notice: unavailable, removed: false },
+        );
+      },
+      import_folder: () => Promise.resolve(reply("ok")),
+    });
+    const { container } = render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    await waitFor(() => expect(calls("list_projects")).toHaveLength(2));
+    expect(await screen.findByText(unavailable)).toBeInTheDocument();
+    expect(open("loja")).toBeInTheDocument();
+    expect(open("site")).toBeInTheDocument();
+    expect(result(container)).toBe("ok");
+  });
+
   it("o aviso de que o projeto já não estava some quando começa outra ação", async () => {
     const call = pending();
     route({
       list_projects: () => Promise.resolve(listOf(LOJA, SITE)),
-      remove_project: () => Promise.resolve({ projects: [SITE], notice: NOTICE_NOT_FOUND }),
+      remove_project: () => Promise.resolve({ projects: [SITE], notice: NOTICE_NOT_FOUND, removed: false }),
       open_project: () => call.promise,
     });
     const { container } = render(<App />);
@@ -394,7 +447,7 @@ describe("a lista de projetos registrados", () => {
   it("remover o único projeto com aviso não mostra a lista vazia", async () => {
     route({
       list_projects: () => Promise.resolve(listOf(LOJA)),
-      remove_project: () => Promise.resolve({ projects: [], notice: NOTICE_NOT_FOUND }),
+      remove_project: () => Promise.resolve({ projects: [], notice: NOTICE_NOT_FOUND, removed: false }),
     });
     render(<App />);
     await screen.findByRole("list", { name: "Projetos registrados" });
@@ -407,7 +460,7 @@ describe("a lista de projetos registrados", () => {
     const listNotice =
       "o arquivo projects.db, na pasta de dados do app, não é um registro do herald: mova ou apague o arquivo";
     route({
-      list_projects: () => Promise.resolve({ projects: [], notice: listNotice }),
+      list_projects: () => Promise.resolve({ projects: [], notice: listNotice, removed: false }),
     });
     const { container } = render(<App />);
     expect(await screen.findByText(listNotice)).toBeInTheDocument();
@@ -426,7 +479,7 @@ describe("a lista de projetos registrados", () => {
       remove_project: () => {
         removals += 1;
         return removals === 1
-          ? Promise.resolve({ projects: [SITE], notice: NOTICE_NOT_FOUND })
+          ? Promise.resolve({ projects: [SITE], notice: NOTICE_NOT_FOUND, removed: false })
           : second.promise;
       },
     });
@@ -463,7 +516,7 @@ describe("a lista de projetos registrados", () => {
     await userEvent.click(remove("loja"));
     await userEvent.click(screen.getByRole("button", { name: BUTTON }));
     await act(async () => {
-      removal.resolve({ projects: [SITE], notice: NOTICE_NOT_FOUND });
+      removal.resolve({ projects: [SITE], notice: NOTICE_NOT_FOUND, removed: false });
     });
     expect(await screen.findByText(NOTICE_NOT_FOUND)).toBeInTheDocument();
     await act(async () => {
@@ -519,7 +572,7 @@ describe("a lista de projetos registrados", () => {
     const listNotice = "o arquivo projects.db, na pasta de dados do app, não é um registro do herald: mova ou apague o arquivo";
     const importNotice = "limite de 1.000 projetos: este não foi registrado; remova algum da lista e importe de novo";
     route({
-      list_projects: () => Promise.resolve({ projects: [], notice: listNotice }),
+      list_projects: () => Promise.resolve({ projects: [], notice: listNotice, removed: false }),
       import_folder: () => Promise.resolve(reply("listagem", "listing", importNotice)),
     });
     render(<App />);

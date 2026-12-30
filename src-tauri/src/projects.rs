@@ -49,8 +49,11 @@ pub struct ProjectView {
 /// A lista que a tela mostra, com o aviso fixo (se houver).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProjectList {
-    pub projects: Vec<ProjectView>,
+    /// `None`: o registro não pôde ser lido (não confundir com lista lida e vazia).
+    pub projects: Option<Vec<ProjectView>>,
     pub notice: Option<&'static str>,
+    /// `true` só quando `remove` apagou a linha, mesmo que a releitura da lista tenha falhado.
+    pub removed: bool,
 }
 
 /// Por que a raiz de um projeto não pôde ser lida do registro.
@@ -120,8 +123,9 @@ fn views(projects: &[Project]) -> Vec<ProjectView> {
 
 fn unavailable(error: Error) -> ProjectList {
     ProjectList {
-        projects: Vec::new(),
+        projects: Some(Vec::new()),
         notice: Some(notice_for(error)),
+        removed: false,
     }
 }
 
@@ -130,8 +134,9 @@ fn unavailable(error: Error) -> ProjectList {
 pub fn list(dir: &DataDir) -> ProjectList {
     match open_store(dir).and_then(|store| store.list()) {
         Ok(projects) => ProjectList {
-            projects: views(&projects),
+            projects: Some(views(&projects)),
             notice: None,
+            removed: false,
         },
         Err(error) => unavailable(error),
     }
@@ -171,16 +176,19 @@ pub fn remove(dir: &DataDir, id: i64) -> ProjectList {
         Err(error) => return unavailable(error),
     };
     let removed = store.remove(ProjectId::new(id));
+    let did_remove = removed.is_ok();
     match (store.list(), removed) {
         (Ok(projects), removed) => ProjectList {
-            projects: views(&projects),
+            projects: Some(views(&projects)),
             notice: removed.err().map(notice_for),
+            removed: did_remove,
         },
         // A linha já foi apagada (autocommit): só a releitura falhou, e o texto não pode dizer que
         // nada foi salvo.
         (Err(_), Ok(())) => ProjectList {
-            projects: Vec::new(),
+            projects: Some(Vec::new()),
             notice: Some(NOTICE_REMOVED_NOT_RELISTED),
+            removed: true,
         },
         (Err(error), Err(_)) => unavailable(error),
     }
