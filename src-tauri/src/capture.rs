@@ -12,7 +12,7 @@ use herald_capture::{
     write_png_new, Capture, CaptureError, CaptureOptions, Report, Target, MAX_HEIGHT,
     MAX_PAGE_HEIGHT, MAX_WIDTH, MIN_HEIGHT, MIN_WIDTH,
 };
-use herald_core::escape::escape;
+use herald_core::escape::{escape, isolated};
 use serde::{Deserialize, Serialize};
 
 use crate::{Held, ImportGuard};
@@ -94,8 +94,8 @@ pub fn title_for(target: &Target) -> String {
 #[must_use]
 pub fn exists_text(out: &Path) -> String {
     format!(
-        "esse caminho já existe; escolha outro nome: \u{2068}{}\u{2069}",
-        escape(out.as_os_str().as_bytes())
+        "esse caminho já existe; escolha outro nome: {}",
+        isolated(out.as_os_str().as_bytes())
     )
 }
 
@@ -113,8 +113,8 @@ pub fn invalid_viewport_text() -> String {
 #[must_use]
 pub fn write_failed_text(out: &Path) -> String {
     format!(
-        "não consegui gravar o arquivo; confira espaço e permissão da pasta: \u{2068}{}\u{2069}",
-        escape(out.as_os_str().as_bytes())
+        "não consegui gravar o arquivo; confira espaço e permissão da pasta: {}",
+        isolated(out.as_os_str().as_bytes())
     )
 }
 
@@ -135,8 +135,8 @@ pub fn capped_text() -> String {
 #[must_use]
 pub fn leftover_text(folder: &Path) -> String {
     format!(
-        "não consegui apagar o perfil temporário; apague a pasta: \u{2068}{}\u{2069}",
-        escape(folder.as_os_str().as_bytes())
+        "não consegui apagar o perfil temporário; apague a pasta: {}",
+        isolated(folder.as_os_str().as_bytes())
     )
 }
 
@@ -151,12 +151,12 @@ pub fn refusal_text(error: &CaptureError) -> String {
         }
         CaptureError::Policy(path) => format!(
             "captura recusada: não consegui garantir que as políticas do sistema deixam o proxy \
-             valer: \u{2068}{}\u{2069}",
-            escape(path.as_os_str().as_bytes())
+             valer: {}",
+            isolated(path.as_os_str().as_bytes())
         ),
         CaptureError::Flag(flag) => format!(
-            "captura recusada: o navegador não abriu com as flags esperadas: \u{2068}{}\u{2069}",
-            escape(flag.as_bytes())
+            "captura recusada: o navegador não abriu com as flags esperadas: {}",
+            isolated(flag.as_bytes())
         ),
         CaptureError::ProxyUnproven => {
             "captura recusada: não deu para confirmar que o navegador usa o proxy".to_owned()
