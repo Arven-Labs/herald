@@ -2,6 +2,15 @@
 
 Mais recente no topo.
 
+### 2026-12-29 — Sessão 38, fechamento do #562 (P-08): `main` com zbus 6.10.0
+
+- **Sessão individual, pedido do dono** (#570, #562). Não conta para o produto da vez (anchor).
+- **Merge do #570 autorizado pelo dono:** `gh pr merge 570 --squash --match-head-commit 7708243` → `4a5bb1d` na `main` (`zbus` 6.10.0, RUSTSEC-2026-0740); `pos-merge.sh` apagou `deps-zbus-6.10.0`. Resolve o `audit`/`desktop-audit` vermelhos do #562 pelo advisory pré-existente na `main`.
+- **`main` no #562:** merge commit `0dda749` na `p08-bidi-cli`; conflitos só de docs em `project/INDEX.md` e `project/SESSIONS.md` (Sessão 37 acima da 36; INDEX com a Sessão 37 na resolução do merge, atualizada aqui), `Cargo.lock`/`src-tauri/Cargo.lock` com o zbus 6.10.0, `PENDING` (P-16 (1) do #570) mergeou sozinho. Nenhuma linha de código do P-08 mudou desde `ed248f3`/`d7dfde0`: as revisões (`security-auditor` e `adversarial-reviewer`, relatórios em `/tmp/opencode/herald-p08/`) continuam valendo, e o lock veio do diff revisado do #570 (`/tmp/opencode/herald-zbus/`).
+- **CI:** verde em `0dda749` (`Rust`, `Desktop`, `CI Private Files`; os 6 checks do ruleset, inclusive `audit` e `desktop-audit`). Sem teste novo nesta sessão.
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-29 — Sessão 37, dependência: zbus 6.10.0 (RUSTSEC-2026-0740)
 
 - **Sessão individual, tarefa pedida e autorizada pelo dono** (#570). Não conta para o produto da vez (anchor).
@@ -12,6 +21,17 @@ Mais recente no topo.
 - **Não verificado:** build/test locais (ADR 0017); o chaveiro Secret Service real não é exercitado no CI e a medição positiva da Sessão 18 é anterior ao 6.9.0 e ao 6.10.0 — cabe ao dono repetir no PC; Windows/macOS sem compilar (P-08 f).
 - **Falta o dono:** autorizar o merge deste PR (mudança de dependência, §4); depois trazer a `main` para o #562.
 - **Próximo:** após o merge, `git merge origin/main` no #562 e rodar `pr-ready`/`merge-gate`.
+
+### 2026-12-29 — Sessão 36, P-08: FSI/PDI no caminho e na flag da CLI da captura
+
+- **Sessão individual, tarefa recomendada na abertura e autorizada pelo dono** (#562). Não conta para o produto da vez (anchor).
+- **Entrega:** em `crates/herald-cli/src/capture.rs`, `isolated(bytes)` envolve o valor escapado entre FSI (U+2068) e PDI (U+2069); `shown(path)` usa `isolated` em todos os caminhos da CLI de captura (`Policy`, caminho existente, captura gravada, falha de gravação e aviso de `leftover`) e `CaptureError::Flag` também usa `isolated`. `crates/herald-cli/tests/capture.rs` atualizou as expectativas de saída real (caminho existente, captura gravada, falha de gravação); `crates/herald-cli/src/capture.rs` ganhou `bidi_letters_in_cli_paths_stay_inside_the_isolate` (letras R/AL e controles bidi no próprio valor, contagem `FSI=1`/`PDI=1`). ADR 0012 atualizada (8 iguais, 3 redigidas; CLI também isola). P-08 (parte "Bidi na CLI"), P-20 (6) e P-11 (10) atualizados.
+- **CI:** rodada vermelha em `54ce532` (run `52632365233`, `Rust`/`Test`, binário `herald`): `capture::tests::bidi_letters_in_cli_paths_stay_inside_the_isolate` e `capture::tests::every_refusal_has_its_approved_text_and_code` falharam por asserção; os 3 testes de integração atualizados não rodaram no vermelho porque o target unitário falha antes (`cargo test` sem `--no-fail-fast`), e a medição própria `mut/medicao-p08-integracao` (#569, fechado) mostrou `a_folder_that_cannot_be_written_exits_74`, `a_local_app_is_saved_for_the_owner_only` e `an_existing_output_is_not_touched` falhando por asserção contra a `main` antiga. Implementação em `ed248f3`, com `rust` e `desktop` verdes nos testes; `audit` e `desktop-audit` vermelhos por `RUSTSEC-2026-0740` (`zbus` 6.9.0, advisory de 2026-12-29, fora do diff). `d7dfde0` ajusta a redação da ADR (S3 do revisor).
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff `ed248f3` (relatórios literais em `/tmp/opencode/herald-p08/`): sem crítico, alto ou médio. Auditor: baixa — o aviso de `leftover` usa `shown`, mas nenhum teste da CLI fixa essa mensagem (limite já em P-08 "Sem teste"). Revisor: I1 — PENDING/SESSIONS atualizados no commit de registro; S1 — `herald scan` sem isolado no caminho registrado em P-11 (10); S2 — rodada vermelha dos 3 de integração coberta pela medição `mut/medicao-p08-integracao`; S3 frase da ADR ajustada em `d7dfde0`; S4 (duplicação do isolado) fica fora, sem mudança. Delta só doc.
+- **Mutações:** base `d7dfde0`, #563 a #568, fechadas. 6, todas caíram nos 2 testes previstos (`capture::tests::bidi_letters_in_cli_paths_stay_inside_the_isolate` e `capture::tests::every_refusal_has_its_approved_text_and_code`): m01 (sem FSI), m02 (sem PDI), m03 (FSI vira RLI), m04 (`isolated` deixa de escapar o valor), m05 (`shown` volta a `escape` direto), m06 (`Flag` volta a `escape` direto). Os testes de integração não rodam nas mutações (o target unitário para o `cargo test` antes).
+- **Não verificado:** renderização real de FSI/PDI no terminal do dono; copiar/colar a saída ganha os dois invisíveis; aviso de `leftover` sem teste próprio; o `herald scan` segue sem isolado no caminho.
+- **Falta o dono:** decisão sobre o `audit` vermelho por RUSTSEC-2026-0740 (`zbus` 6.9.0, §4); nada do P-08.
+- **Próximo:** não escolhido.
 
 ### 2026-12-29 — Sessão 35, P-20 (8): teste do join de `capture_page`
 
