@@ -214,7 +214,7 @@ export function ProjectProfile(props: Props) {
   }, [opening]);
   const providerPendingBefore = useRef(providerPending);
   useEffect(() => {
-    if (providerPending && !providerPendingBefore.current) setError(null);
+    if (providerPending && providerPendingBefore.current) setError(null);
     providerPendingBefore.current = providerPending;
   }, [providerPending]);
 
