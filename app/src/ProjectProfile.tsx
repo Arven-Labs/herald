@@ -143,7 +143,7 @@ export function ProjectProfile(props: Props) {
   const read = useCallback(async (waitForPendingSave = false) => {
     const turn = ++latest.current;
     setReading(true);
-    if (waitForPendingSave) await waitForSave(id);
+    if (waitForPendingSave) void waitForSave(id);
     try {
       const stored = await loadProfile(id);
       if (turn !== latest.current) return;
