@@ -28,9 +28,11 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   const [projects, setProjects] = useState<ProjectView[]>([]);
-  // Aviso fixo que vem da lista (registro recusado) e o que vem da importação ou da abertura (teto
-  // cheio, registro indisponível): são independentes, e os dois aparecem.
+  // Aviso fixo que vem da lista (registro recusado), o da última remoção (transitório, limpo no
+  // início da ação seguinte) e o que vem da importação ou da abertura (teto cheio, registro
+  // indisponível): são independentes, e os dois que estiverem aparecem.
   const [listNotice, setListNotice] = useState<string | null>(null);
+  const [removeNotice, setRemoveNotice] = useState<string | null>(null);
   const [replyNotice, setReplyNotice] = useState<string | null>(null);
   const [listProblem, setListProblem] = useState<string | null>(null);
   // O projeto do painel do perfil é guardado inteiro: o painel não depende da lista, que pode voltar
@@ -52,9 +54,10 @@ export function App() {
     provider.refresh();
   }
 
-  const showList = useCallback((list: ProjectList) => {
+  const showList = useCallback((list: ProjectList, removal = false) => {
     setProjects(list.projects);
-    setListNotice(list.notice);
+    if (removal) setRemoveNotice(list.notice);
+    else setListNotice(list.notice);
     setListProblem(null);
   }, []);
 
@@ -62,11 +65,11 @@ export function App() {
   // ressuscitar um projeto removido, nem um remover antigo apagar um projeto importado depois.
   const listSeq = useRef(0);
   const updateList = useCallback(
-    async (read: () => Promise<ProjectList>, failure: string) => {
+    async (read: () => Promise<ProjectList>, failure: string, removal = false) => {
       const seq = ++listSeq.current;
       try {
         const list = await read();
-        if (seq === listSeq.current) showList(list);
+        if (seq === listSeq.current) showList(list, removal);
       } catch {
         if (seq === listSeq.current) setListProblem(failure);
       }
@@ -102,7 +105,7 @@ export function App() {
   ) {
     setBusy(true);
     setResult(waiting);
-    setListNotice(null);
+    setRemoveNotice(null);
     setReplyNotice(null);
     try {
       const reply = await action(parseLimits(readFields()));
@@ -123,16 +126,17 @@ export function App() {
   async function remove(id: number) {
     // O painel fecha antes de o Rust responder.
     setPanelProject((current) => (current?.id === id ? null : current));
-    setListNotice(null);
+    setRemoveNotice(null);
     setRemoving(true);
     try {
-      await updateList(() => removeProject(id), LIST_UPDATE_FAILED);
+      await updateList(() => removeProject(id), LIST_UPDATE_FAILED, true);
     } finally {
       setRemoving(false);
     }
   }
 
-  const showEmpty = projects.length === 0 && listNotice === null && listProblem === null;
+  const showEmpty =
+    projects.length === 0 && listNotice === null && removeNotice === null && listProblem === null;
 
   return (
     <main className="min-h-screen bg-zinc-950 p-6 text-zinc-100">
@@ -143,6 +147,7 @@ export function App() {
       <section className="mt-4">
         <h2 className="text-sm font-semibold text-zinc-300">Projetos registrados</h2>
         {listNotice !== null && <p role="status" className="mt-1 text-sm text-amber-400">{listNotice}</p>}
+        {removeNotice !== null && <p role="status" className="mt-1 text-sm text-amber-400">{removeNotice}</p>}
         {listProblem !== null && <p role="status" className="mt-1 text-sm text-amber-400">{listProblem}</p>}
         {showEmpty && <p className="mt-1 text-sm text-zinc-500">{EMPTY_LIST}</p>}
         {projects.length > 0 && (
