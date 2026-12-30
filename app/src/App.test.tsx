@@ -445,6 +445,39 @@ describe("a lista de projetos registrados", () => {
     expect(remove("site")).toBeEnabled();
   });
 
+  it("uma lista relida depois da resposta da remoção limpa o aviso de remoção", async () => {
+    const removal = pending();
+    const importing = pending();
+    const relist = pending();
+    let lists = 0;
+    route({
+      list_projects: () => {
+        lists += 1;
+        return lists === 1 ? Promise.resolve(listOf(LOJA, SITE)) : relist.promise;
+      },
+      remove_project: () => removal.promise,
+      import_folder: () => importing.promise,
+    });
+    const { container } = render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    await act(async () => {
+      removal.resolve({ projects: [SITE], notice: NOTICE_NOT_FOUND });
+    });
+    expect(await screen.findByText(NOTICE_NOT_FOUND)).toBeInTheDocument();
+    await act(async () => {
+      importing.resolve(reply("ok"));
+    });
+    await waitFor(() => expect(calls("list_projects")).toHaveLength(2));
+    expect(screen.getByText(NOTICE_NOT_FOUND)).toBeInTheDocument();
+    await act(async () => {
+      relist.resolve(listOf(SITE));
+    });
+    await waitFor(() => expect(screen.queryByText(NOTICE_NOT_FOUND)).toBeNull());
+    expect(result(container)).toBe("ok");
+  });
+
   it("uma leitura da montagem atrasada não sobrescreve a releitura da importação", async () => {
     const mount = pending();
     let lists = 0;

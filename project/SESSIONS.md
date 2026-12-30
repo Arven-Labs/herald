@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-30 — Sessão 44, P-14 (1) N1: lista relida limpa o aviso transitório da remoção
+
+- **Sessão individual, continuação do PENDING (próxima tarefa de código segura escolhida pela IA a pedido do dono)** (#604). Não conta para o produto da vez (anchor).
+- **Entrega:** em `app/src/App.tsx`, `showList(list, removal = false)` limpa `removeNotice` no braço `else` (lista normal/relida substitui o aviso transitório da remoção e preserva `listNotice`). `app/src/App.test.tsx` ganhou `uma lista relida depois da resposta da remoção limpa o aviso de remoção` (remoção em voo, importação em voo, resposta da remoção com `NOTICE_NOT_FOUND`, releitura pendente confere o aviso ainda na tela, e a aplicação da lista relida o limpa). Limite N1 do P-14 (1) resolvido.
+- **CI:** rodada vermelha em `205ee25` (Desktop/Front test, run `52765006949`): 1 teste falhou por asserção (o novo). Implementação em `cf4540f`, verde nos 3 workflows (`Rust`, `Desktop`, `CI Private Files`). Ajustes da revisão em `5319077` (teste com releitura pendente e comentário), verde nos 3 workflows.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff `f861682...cf4540f` (relatórios literais em `/tmp/opencode/herald-p14-1-n1/relatorio-security.md` e `relatorio-adversarial.md`): auditor sem achados; revisor sem crítico; I1 (registro ainda não atualizado antes do merge — feito neste commit de docs), S1 (teste não prendia a limpeza à aplicação da lista — aplicado em `5319077` com `relist` pendente) e S2 (comentário mais preciso — aplicado em `5319077`). Delta posterior só teste/comentário/docs (dispensa releitura).
+- **Mutações:** base `5319077`, #605 a #607, fechadas. 3, todas caíram nos testes previstos (Desktop/Front test; Rust verde): m01 (tira `setRemoveNotice(null)` do `else`) em `uma lista relida depois da resposta da remoção limpa o aviso de remoção`; m02 (`if (!removal)`) em `o aviso de que o projeto já não estava...`, `o aviso de remoção anterior...`, `uma lista relida...` e `um aviso de estado...`; m03 (`setListNotice(null)` no lugar de `setRemoveNotice(null)`) em `o aviso fixo da lista e o da importação aparecem na tela`, `uma lista relida...` e `um aviso de estado...`.
+- **Não verificado:** janela real/WebKitGTK; a corrida remoção + leitura (linha fantasma) e `unavailable()` seguem em P-14 (1).
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-30 — Sessão 43, P-14 (1) restante: `Remover` desabilitado na remoção e aviso limpo na ação seguinte
 
 - **Sessão individual, continuação do PENDING (recomendação aceita pelo dono)** (#593). Não conta para o produto da vez (anchor).

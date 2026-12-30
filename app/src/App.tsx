@@ -54,10 +54,16 @@ export function App() {
     provider.refresh();
   }
 
+  // A lista normal (não-remoção) substitui o aviso transitório da remoção e preserva o aviso de
+  // estado da lista.
   const showList = useCallback((list: ProjectList, removal = false) => {
     setProjects(list.projects);
-    if (removal) setRemoveNotice(list.notice);
-    else setListNotice(list.notice);
+    if (removal) {
+      setRemoveNotice(list.notice);
+    } else {
+      setListNotice(list.notice);
+      setRemoveNotice(null);
+    }
     setListProblem(null);
   }, []);
 
