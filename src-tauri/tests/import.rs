@@ -151,6 +151,27 @@ fn an_unreadable_root_is_reported_with_its_escaped_path() {
 }
 
 #[test]
+fn bidi_letters_in_an_unreadable_root_stay_inside_the_isolate() {
+    let gone = PathBuf::from("/nao/existe/\u{2068}שלום\u{202e}\u{2066}\u{2069}/a");
+
+    let (reply, _) = import(&ImportGuard::new(), &no_limits(), Some(gone.as_path()));
+
+    assert_eq!(reply.kind, Kind::RootUnreadable);
+    assert_eq!(
+        reply.text,
+        "a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem \
+acesso): \u{2068}/nao/existe/\\u{2068}שלום\\u{202e}\\u{2066}\\u{2069}/a\u{2069}"
+    );
+    assert_eq!(reply.text.matches('\u{2068}').count(), 1);
+    assert_eq!(reply.text.matches('\u{2069}').count(), 1);
+    assert!(
+        !reply.text.contains('\u{202e}'),
+        "controle bidi cru no texto: {:?}",
+        reply.text
+    );
+}
+
+#[test]
 fn a_ceiling_prints_only_the_header_and_the_ceiling_that_was_hit() {
     let dir = Dir::new();
     dir.write("README.md", b"a");
