@@ -35,8 +35,9 @@ export function App() {
   const [removeNotice, setRemoveNotice] = useState<string | null>(null);
   const [replyNotice, setReplyNotice] = useState<string | null>(null);
   const [listProblem, setListProblem] = useState<string | null>(null);
-  // O projeto do painel do perfil é guardado inteiro: o painel não depende da lista, que pode voltar
-  // vazia com o registro indisponível enquanto um envio está em voo.
+  // O projeto do painel do perfil é guardado inteiro: o painel não depende da lista, que pode ser
+  // trocada por uma releitura que não traga o projeto (registro indisponível na montagem ou outro
+  // processo removeu) enquanto um envio está em voo.
   const [panelProject, setPanelProject] = useState<ProjectView | null>(null);
   const [opening, setOpening] = useState(0);
   const [sending, setSending] = useState(false);
@@ -55,9 +56,14 @@ export function App() {
   }
 
   // A lista normal (não-remoção) substitui o aviso transitório da remoção e preserva o aviso de
-  // estado da lista.
-  const showList = useCallback((list: ProjectList, removal = false) => {
-    setProjects(list.projects);
+  // estado da lista. `projects: null` = registro não lido: preserva a lista atual (e, se a remoção
+  // foi gravada, tira só a linha removida); lista lida e vazia continua esvaziando a tela.
+  const showList = useCallback((list: ProjectList, removal = false, removedId?: number) => {
+    if (list.projects !== null) {
+      setProjects(list.projects);
+    } else if (list.removed && removedId !== undefined) {
+      setProjects((current) => current.filter((project) => project.id !== removedId));
+    }
     if (removal) {
       setRemoveNotice(list.notice);
     } else {
@@ -71,11 +77,16 @@ export function App() {
   // ressuscitar um projeto removido, nem um remover antigo apagar um projeto importado depois.
   const listSeq = useRef(0);
   const updateList = useCallback(
-    async (read: () => Promise<ProjectList>, failure: string, removal = false) => {
+    async (
+      read: () => Promise<ProjectList>,
+      failure: string,
+      removal = false,
+      removedId?: number,
+    ) => {
       const seq = ++listSeq.current;
       try {
         const list = await read();
-        if (seq === listSeq.current) showList(list, removal);
+        if (seq === listSeq.current) showList(list, removal, removedId);
       } catch {
         if (seq === listSeq.current) setListProblem(failure);
       }
@@ -135,7 +146,7 @@ export function App() {
     setRemoveNotice(null);
     setRemoving(true);
     try {
-      await updateList(() => removeProject(id), LIST_UPDATE_FAILED, true);
+      await updateList(() => removeProject(id), LIST_UPDATE_FAILED, true, id);
     } finally {
       setRemoving(false);
     }

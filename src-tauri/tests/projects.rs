@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use herald_app_lib::projects::{
-    self, data_dir, notice_for, view_of, DataDir, ProjectList, RootError, NOTICE_FULL,
+    self, data_dir, notice_for, view_of, DataDir, ProjectList, ProjectView, RootError, NOTICE_FULL,
     NOTICE_NEWER_VERSION, NOTICE_NOT_A_DATABASE, NOTICE_NOT_FOUND, NOTICE_REMOVED_NOT_RELISTED,
     NOTICE_UNAVAILABLE,
 };
@@ -66,6 +66,10 @@ fn data(base: &Dir) -> DataDir {
     Ok(base.path().join("data"))
 }
 
+fn read_projects(list: &ProjectList) -> &[ProjectView] {
+    list.projects.as_deref().expect("lista lida")
+}
+
 fn no_limits() -> LimitsInput {
     LimitsInput::default()
 }
@@ -102,9 +106,9 @@ fn a_scanned_folder_is_registered_with_its_canonical_root() {
     assert_eq!(reply.notice, None);
     let list = list_with(&dir);
     assert_eq!(list.notice, None);
-    assert_eq!(list.projects.len(), 1, "{list:?}");
-    assert_eq!(list.projects[0].name, "loja");
-    assert_eq!(list.projects[0].root, escaped(&canon(&loja)));
+    assert_eq!(read_projects(&list).len(), 1, "{list:?}");
+    assert_eq!(read_projects(&list)[0].name, "loja");
+    assert_eq!(read_projects(&list)[0].root, escaped(&canon(&loja)));
 }
 
 #[test]
@@ -127,9 +131,9 @@ fn the_same_folder_by_link_trailing_slash_and_real_path_is_one_project() {
     let list = list_with(&dir);
 
     assert!(wrong.is_empty(), "{wrong:#?}");
-    assert_eq!(list.projects.len(), 1, "{list:?}");
-    assert_eq!(list.projects[0].name, "real");
-    assert_eq!(list.projects[0].root, escaped(&canon(&real)));
+    assert_eq!(read_projects(&list).len(), 1, "{list:?}");
+    assert_eq!(read_projects(&list)[0].name, "real");
+    assert_eq!(read_projects(&list)[0].root, escaped(&canon(&real)));
 }
 
 #[test]
@@ -157,9 +161,9 @@ fn a_cancelled_picker_an_invalid_limit_and_an_unreadable_root_register_nothing()
     assert_eq!(unreadable.kind, Kind::RootUnreadable, "{unreadable:?}");
     assert_eq!(not_a_folder.kind, Kind::RootUnreadable, "{not_a_folder:?}");
     // Premissa: o registro está acessível (um import válido o usa) e estava vazio até aqui.
-    assert!(list_with(&dir).projects.is_empty());
+    assert!(read_projects(&list_with(&dir)).is_empty());
     assert_eq!(import(&guard, &dir, Some(&loja)).kind, Kind::Listing);
-    assert_eq!(list_with(&dir).projects.len(), 1);
+    assert_eq!(read_projects(&list_with(&dir)).len(), 1);
 }
 
 #[test]
@@ -174,8 +178,8 @@ fn a_listing_too_large_for_the_screen_is_still_registered() {
     assert_eq!(reply.kind, Kind::TooLarge, "{reply:?}");
     assert_eq!(reply.notice, None);
     let list = list_with(&dir);
-    assert_eq!(list.projects.len(), 1, "{list:?}");
-    assert_eq!(list.projects[0].name, "loja");
+    assert_eq!(read_projects(&list).len(), 1, "{list:?}");
+    assert_eq!(read_projects(&list)[0].name, "loja");
 }
 
 #[test]
@@ -193,7 +197,7 @@ fn a_full_registry_still_lists_but_warns_and_a_known_root_does_not_warn() {
             .expect("encher");
     }
     drop(store);
-    assert_eq!(list_with(&dir).projects.len(), MAX_PROJECTS);
+    assert_eq!(read_projects(&list_with(&dir)).len(), MAX_PROJECTS);
 
     let refused = import(&guard, &dir, Some(&new));
     let again = import(&guard, &dir, Some(&known));
@@ -206,7 +210,7 @@ fn a_full_registry_still_lists_but_warns_and_a_known_root_does_not_warn() {
         again.notice, None,
         "raiz já registrada cabe com o teto cheio"
     );
-    assert_eq!(list_with(&dir).projects.len(), MAX_PROJECTS);
+    assert_eq!(read_projects(&list_with(&dir)).len(), MAX_PROJECTS);
 }
 
 #[test]
@@ -231,8 +235,9 @@ fn a_registry_that_will_not_open_still_imports_with_a_fixed_notice() {
     assert_eq!(
         listed,
         ProjectList {
-            projects: Vec::new(),
-            notice: Some(NOTICE_NOT_A_DATABASE)
+            projects: None,
+            notice: Some(NOTICE_NOT_A_DATABASE),
+            removed: false
         }
     );
     assert_eq!(opened.kind, Kind::Unavailable, "{opened:?}");
@@ -264,7 +269,7 @@ fn fixing_the_registry_file_clears_the_notice_on_the_next_action() {
     let reply = import(&guard, &dir, Some(&loja));
 
     assert_eq!(reply.notice, None, "{reply:?}");
-    assert_eq!(list_with(&dir).projects.len(), 1);
+    assert_eq!(read_projects(&list_with(&dir)).len(), 1);
     assert_eq!(list_with(&dir).notice, None);
 }
 
@@ -372,7 +377,7 @@ fn opening_refuses_a_root_whose_last_component_became_a_link() {
     let loja = project(&base, "loja");
     let guard = ImportGuard::new();
     import(&guard, &dir, Some(&loja));
-    let id = list_with(&dir).projects[0].id;
+    let id = read_projects(&list_with(&dir))[0].id;
     // O `git pull` troca a pasta por um link para outra, com um arquivo que a tela nunca deveria ver.
     base.write("alvo/SEGREDO.txt", b"x");
     fs::rename(&loja, base.path().join("loja-movida")).expect("mover a pasta");
@@ -388,7 +393,11 @@ fn opening_refuses_a_root_whose_last_component_became_a_link() {
     assert_eq!(opened.kind, Kind::RootUnreadable, "{opened:?}");
     assert_eq!(opened.text, ROOT_CHANGED);
     assert!(!opened.text.contains("SEGREDO"), "{}", opened.text);
-    assert_eq!(list_with(&dir).projects.len(), 1, "o projeto continua");
+    assert_eq!(
+        read_projects(&list_with(&dir)).len(),
+        1,
+        "o projeto continua"
+    );
 }
 
 #[test]
@@ -399,7 +408,7 @@ fn opening_refuses_a_root_whose_parent_folder_became_a_link() {
     let web = base.path().join("pacotes").join("web");
     let guard = ImportGuard::new();
     import(&guard, &dir, Some(&web));
-    let id = list_with(&dir).projects[0].id;
+    let id = read_projects(&list_with(&dir))[0].id;
     base.write("outro/web/SEGREDO.txt", b"x");
     fs::rename(
         base.path().join("pacotes"),
@@ -432,7 +441,7 @@ fn opening_uses_the_default_cap_for_the_text_like_importing_does() {
     }
     let guard = ImportGuard::new();
     let imported = import(&guard, &dir, Some(&base.path().join("grande")));
-    let id = list_with(&dir).projects[0].id;
+    let id = read_projects(&list_with(&dir))[0].id;
 
     let opened = open_with(&guard, &dir, id, &no_limits());
 
@@ -483,7 +492,7 @@ fn opening_applies_the_valid_limits_the_screen_sent() {
     base.write("loja/src/lib.rs", b"");
     let guard = ImportGuard::new();
     import(&guard, &dir, Some(&loja));
-    let id = list_with(&dir).projects[0].id;
+    let id = read_projects(&list_with(&dir))[0].id;
     let tight = LimitsInput {
         max_entries: Some(1),
         ..LimitsInput::default()
@@ -510,7 +519,7 @@ fn opening_a_project_lists_the_same_text_as_importing_it_and_registers_nothing_n
     let guard = ImportGuard::new();
     let imported = import(&guard, &dir, Some(&loja));
     let plain = import_with(&guard, &no_limits(), || Some(loja.clone()));
-    let id = list_with(&dir).projects[0].id;
+    let id = read_projects(&list_with(&dir))[0].id;
 
     let opened = open_with(&guard, &dir, id, &no_limits());
 
@@ -522,7 +531,7 @@ fn opening_a_project_lists_the_same_text_as_importing_it_and_registers_nothing_n
     );
     assert!(opened.text.contains("src/main.rs"), "{}", opened.text);
     assert_eq!(opened.notice, None);
-    assert_eq!(list_with(&dir).projects.len(), 1);
+    assert_eq!(read_projects(&list_with(&dir)).len(), 1);
 }
 
 #[test]
@@ -532,7 +541,7 @@ fn opening_applies_the_limits_the_screen_sent() {
     let loja = project(&base, "loja");
     let guard = ImportGuard::new();
     import(&guard, &dir, Some(&loja));
-    let id = list_with(&dir).projects[0].id;
+    let id = read_projects(&list_with(&dir))[0].id;
     let bad = LimitsInput {
         max_entries: Some(0),
         ..LimitsInput::default()
@@ -550,7 +559,7 @@ fn opening_a_project_whose_folder_vanished_keeps_it_in_the_list() {
     let loja = project(&base, "loja");
     let guard = ImportGuard::new();
     import(&guard, &dir, Some(&loja));
-    let id = list_with(&dir).projects[0].id;
+    let id = read_projects(&list_with(&dir))[0].id;
     fs::remove_dir_all(&loja).expect("apagar a pasta do projeto");
 
     let opened = open_with(&guard, &dir, id, &no_limits());
@@ -565,7 +574,7 @@ fn opening_a_project_whose_folder_vanished_keeps_it_in_the_list() {
     );
     assert_ne!(opened.text, ROOT_CHANGED);
     assert_eq!(
-        list_with(&dir).projects.len(),
+        read_projects(&list_with(&dir)).len(),
         1,
         "o projeto continua na lista"
     );
@@ -578,7 +587,7 @@ fn opening_an_unknown_id_is_project_not_found() {
     let loja = project(&base, "loja");
     let guard = ImportGuard::new();
     import(&guard, &dir, Some(&loja));
-    let known = list_with(&dir).projects[0].id;
+    let known = read_projects(&list_with(&dir))[0].id;
     let mut wrong = Vec::new();
 
     for id in [0, -1, known + 1, 999, i64::MAX, i64::MIN] {
@@ -603,7 +612,7 @@ fn opening_while_another_scan_runs_is_busy() {
     let loja = project(&base, "loja");
     let guard = ImportGuard::new();
     import(&guard, &dir, Some(&loja));
-    let id = list_with(&dir).projects[0].id;
+    let id = read_projects(&list_with(&dir))[0].id;
 
     let held = guard.try_acquire();
     let busy = open_with(&guard, &dir, id, &no_limits());
@@ -643,6 +652,32 @@ fn a_relative_root_found_in_the_registry_is_refused_before_scanning() {
 }
 
 #[test]
+fn an_unreadable_registry_is_not_the_same_as_an_empty_one() {
+    let base = Dir::new();
+    let valid = data(&base);
+    let empty = list_with(&valid);
+    assert_eq!(empty.projects, Some(Vec::new()), "{empty:?}");
+    assert_eq!(empty.notice, None);
+    assert!(!empty.removed);
+
+    let broken = Dir::new();
+    let dir = data(&broken);
+    let data_path = dir.as_ref().expect("dir").clone();
+    fs::create_dir_all(&data_path).expect("pasta de dados");
+    fs::write(data_path.join(DB_FILE), b"isto nao e um banco sqlite").expect("arquivo lixo");
+
+    let unread = list_with(&dir);
+    assert_eq!(unread.projects, None, "{unread:?}");
+    assert_eq!(unread.notice, Some(NOTICE_NOT_A_DATABASE));
+    assert!(!unread.removed);
+
+    let removed = remove_with(&dir, 1);
+    assert_eq!(removed.projects, None, "{removed:?}");
+    assert_eq!(removed.notice, Some(NOTICE_NOT_A_DATABASE));
+    assert!(!removed.removed);
+}
+
+#[test]
 fn removing_a_project_drops_the_row_and_keeps_the_folder() {
     let base = Dir::new();
     let dir = data(&base);
@@ -652,9 +687,8 @@ fn removing_a_project_drops_the_row_and_keeps_the_folder() {
     import(&guard, &dir, Some(&loja));
     import(&guard, &dir, Some(&outra));
     let before = list_with(&dir);
-    assert_eq!(before.projects.len(), 2, "premissa: dois projetos");
-    let gone = before
-        .projects
+    assert_eq!(read_projects(&before).len(), 2, "premissa: dois projetos");
+    let gone = read_projects(&before)
         .iter()
         .find(|p| p.name == "loja")
         .expect("loja")
@@ -663,9 +697,12 @@ fn removing_a_project_drops_the_row_and_keeps_the_folder() {
     let after = remove_with(&dir, gone);
 
     assert_eq!(after.notice, None);
-    assert_eq!(after.projects.len(), 1, "{after:?}");
-    assert_eq!(after.projects[0].name, "outra");
-    assert_eq!(list_with(&dir), after);
+    assert_eq!(read_projects(&after).len(), 1, "{after:?}");
+    assert_eq!(read_projects(&after)[0].name, "outra");
+    assert!(after.removed);
+    assert!(!list_with(&dir).removed);
+    assert_eq!(list_with(&dir).projects, after.projects);
+    assert_eq!(list_with(&dir).notice, after.notice);
     assert!(
         loja.join("README.md").is_file(),
         "a pasta do usuário foi tocada"
@@ -682,21 +719,20 @@ fn a_removed_id_is_never_reused() {
     let guard = ImportGuard::new();
     import(&guard, &dir, Some(&a));
     import(&guard, &dir, Some(&b));
-    let id_b = list_with(&dir)
-        .projects
+    let id_b = read_projects(&list_with(&dir))
         .iter()
         .find(|p| p.name == "b")
         .expect("b")
         .id;
     let after = remove_with(&dir, id_b);
+    assert!(after.removed);
     assert!(
-        after.projects.iter().all(|p| p.id != id_b),
+        read_projects(&after).iter().all(|p| p.id != id_b),
         "premissa: b saiu da lista"
     );
 
     import(&guard, &dir, Some(&c));
-    let id_c = list_with(&dir)
-        .projects
+    let id_c = read_projects(&list_with(&dir))
         .iter()
         .find(|p| p.name == "c")
         .expect("c")
@@ -718,6 +754,7 @@ fn removing_an_unknown_id_leaves_the_list_and_says_so() {
 
     assert_eq!(after.projects, before.projects);
     assert_eq!(after.notice, Some(NOTICE_NOT_FOUND));
+    assert!(!after.removed);
 }
 
 #[test]
@@ -730,8 +767,8 @@ fn a_hostile_folder_name_is_escaped_in_name_and_root() {
 
     let list = list_with(&dir);
 
-    assert_eq!(list.projects.len(), 1, "{list:?}");
-    let shown = &list.projects[0];
+    assert_eq!(read_projects(&list).len(), 1, "{list:?}");
+    let shown = &read_projects(&list)[0];
     assert_eq!(shown.name, "a\\u{a}b<script>\\u{202e}x");
     assert_eq!(shown.root, escaped(&canon(&hostile)));
     for text in [&shown.name, &shown.root] {

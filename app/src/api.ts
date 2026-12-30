@@ -28,9 +28,12 @@ export interface ProjectView {
   root: string;
 }
 
+// `projects: null` = o registro não pôde ser lido (não confundir com lista lida e vazia).
+// `removed` só é `true` quando a remoção apagou a linha, mesmo que a releitura tenha falhado.
 export interface ProjectList {
-  projects: ProjectView[];
+  projects: ProjectView[] | null;
   notice: string | null;
+  removed: boolean;
 }
 
 // A janela não manda caminho: o seletor abre no Rust e os projetos se abrem pelo id.

@@ -10,7 +10,7 @@ import { App } from "./App";
 
 const LOJA = { id: 1, name: "loja", root: "/home/ana/loja" };
 const SITE = { id: 2, name: "site", root: "/home/ana/site" };
-const BOTH = { projects: [LOJA, SITE], notice: null };
+const BOTH = { projects: [LOJA, SITE], notice: null, removed: false };
 
 /** O que a tela manda de volta ao Rust como o provedor que mostrou. */
 const CONFIG = { provider: "openai", base_url: "https://api.exemplo/v1", model: "gpt-x" };
@@ -1021,7 +1021,7 @@ describe("o provedor", () => {
     route({
       get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER)),
       save_provider: () => save.promise,
-      remove_project: () => Promise.resolve({ projects: [SITE], notice: null }),
+      remove_project: () => Promise.resolve({ projects: [SITE], notice: null, removed: true }),
     });
     render(<App />);
     await openProfile("loja");
@@ -1440,11 +1440,11 @@ describe("a prévia e o envio", () => {
     }
   });
 
-  it("em voo, remover outro projeto com a lista voltando vazia mantém o painel", async () => {
+  it("em voo, remover outro projeto com a lista ilegível mantém o painel", async () => {
     const send = pending();
     route({
       generate_profile: () => send.promise,
-      remove_project: () => Promise.resolve({ projects: [], notice: "registro indisponível" }),
+      remove_project: () => Promise.resolve({ projects: null, notice: "registro indisponível", removed: false }),
     });
     render(<App />);
     await openPreview();

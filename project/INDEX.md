@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-30 (Sessão 44: P-14 (1) N1, lista relida limpa o aviso transitório da remoção)
+> Última atualização: 2026-12-30 (Sessão 45: P-14 (1), registro não lido preserva a lista e remoção grava `removed`)
 
 ## Como usar este arquivo
 
