@@ -9,7 +9,7 @@ use herald_analysis::{
     export_campaign, parse_marketing, profile_from_value, CampaignInfo, ExportError, Language,
     ShareableProfile, Style,
 };
-use herald_core::escape::isolated;
+use herald_core::escape::{escape, isolated};
 use serde_json::Value;
 
 use crate::{Held, ImportGuard};
