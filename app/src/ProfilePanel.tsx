@@ -30,11 +30,7 @@ export function ProfilePanel(props: Props) {
   const waitForSave = useCallback(async (id: number) => {
     const pendingSave = pendingSaves.current.get(id);
     if (pendingSave) {
-      try {
-        await pendingSave;
-      } catch {
-        // A falha é tratada pela tela que salvou; a leitura segue para o que está gravado.
-      }
+      await pendingSave;
     }
   }, []);
   const onSaveStarted = useCallback((id: number, request: Promise<unknown>) => {
