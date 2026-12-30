@@ -153,7 +153,6 @@ export function App() {
     setRemoveNotice(null);
     setRemoving(true);
     const removal = updateList(() => removeProject(id), LIST_UPDATE_FAILED, true, id);
-    removalInFlight.current = removal;
     try {
       await removal;
     } finally {
