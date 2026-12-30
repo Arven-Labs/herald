@@ -208,7 +208,7 @@ export function ProjectProfile(props: Props) {
     setProfile(undefined);
     // Sem esperar save em voo: nesta mesma instância o `show(draft)` incrementa `latest` e já
     // passa à frente desta leitura; a espera é para a montagem nova depois de trocar de painel.
-    void read();
+    void read(true);
   }
 
   // Num efeito, e não num `ref`: a recusa repetida sem espera (teto inválido) não tira o aviso da
