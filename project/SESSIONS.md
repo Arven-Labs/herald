@@ -2,6 +2,18 @@
 
 Mais recente no topo.
 
+### 2026-12-30 — Sessão 48, P-17 (29) restante: mapa de salvamentos em voo mora no App
+
+- **Sessão individual, recomendação aceita pelo dono ("Segue a recomendação...")** (#628). Não conta para o produto da vez (anchor).
+- **Entrega:** em `app/src/App.tsx`, o `pendingSaves` (`Map` id → promise) e os callbacks `waitForSave`/`onSaveStarted` saíram de `app/src/ProfilePanel.tsx` e passaram a morar no `App`, que não desmonta quando o painel fecha; `ProfilePanel` só os repassa a `ProjectProfile`. Fecha o limite restante do P-17 (29): depois de Cancelar com save em voo, uma remoção que falha e a reabertura do projeto criam outro `ProfilePanel`, mas a leitura continua esperando o save antes de `load_profile`. O limite da espera sem timeout segue aberto no PENDING. Teste novo em `Profile.test.tsx` (Cancelar, Remover que falha, reabrir espera o gravado), provado por 5 mutações.
+- **Decidido pela IA (autorização do dono):** mapa no `App` (vive o tempo da janela, separa por id e não vaza entre testes/montagens); descartado mapa de módulo. `ProjectProfile` não mudou.
+- **CI:** rodada vermelha em `b6ce683` (Desktop/Front test, run `52844798185`): 1 teste novo falhou por asserção (`expected ... to have a length of 2 but got 3`). Implementação em `0ded758`, verde nos 3 workflows (`Desktop` run `52845852512`, `Rust` `52845852571`, `CI Private Files` `52845852544`) e 6 checks do ruleset.
+- **Revisões:** `adversarial-reviewer` no diff `c5fae20...0ded758` (relatório literal em `/tmp/opencode/herald-p17-mapa-saves/relatorio-adversarial.md`): sem crítico; I1 (registro do projeto desatualizado — feito neste commit); nenhuma sugestão.
+- **Mutações:** base `0ded758`, #629 a #634, fechadas. #629 (m01: `waitForSave` com `get(id)` → `get(0)`) caiu nos 3 testes previstos mas também quebrou o `Front build` por parâmetro `id` sem uso; refeita como m01b (#634, `get(id + 1)`), que caiu só no `Front test` nos 3 previstos (run `52851502555`). Demais no workflow `Desktop`: #630 m02 (`await pendingSave` → `void pendingSave`, run `52847369564`), #631 m03 (`set(id, request)` → `set(0, request)`, run `52847387384`) e #632 m04 (`set(id, ...)` → `Promise.resolve()`, run `52847404588`) caíram nos 3 testes previstos (`cancelar com salvamento em voo e voltar depois de outro projeto espera o gravado`, `cancelar com salvamento em voo que falha e voltar depois de outro projeto relê o gravado`, `cancelar com salvamento em voo, remover que falha e reabrir o projeto espera o gravado`); #633 m05 (tira o `try/catch` de `await pendingSave`, run `52847419517`) caiu só no `cancelar com salvamento em voo que falha e voltar depois de outro projeto relê o gravado`. Não lançadas: tirar o `clear`/o `=== request` (só retém promise resolvida; a UI não inicia dois saves do mesmo projeto) e o tratamento de rejeição no `request.then(clear, clear)`.
+- **Não verificado:** execução local de vitest/tsc (sem `node_modules` na VM; CI é o juiz); janela real Tauri/WebKitGTK (testes mocam `invoke`); timeout da espera (limite registrado); execução local das mutações (só o CI).
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-30 — Sessão 47, P-17 (29): salvar em voo e voltar ao projeto espera a gravação
 
 - **Sessão individual, tarefa escolhida e assumida pela IA a pedido do dono ("próxima tarefa de código segura e valiosa...")** (#621). Não conta para o produto da vez (anchor).
