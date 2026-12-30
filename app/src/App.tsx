@@ -127,7 +127,7 @@ export function App() {
     // O painel fecha antes de o Rust responder.
     setPanelProject((current) => (current?.id === id ? null : current));
     setRemoveNotice(null);
-    setRemoving(true);
+    setRemoving(false);
     try {
       await updateList(() => removeProject(id), LIST_UPDATE_FAILED, true);
     } finally {
