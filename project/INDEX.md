@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-30 (Sessão 42: P-14 (11), textos da casca usam `isolated` do núcleo)
+> Última atualização: 2026-12-30 (Sessão 43: P-14 (1) restante, `Remover` desabilitado na remoção e aviso limpo na ação seguinte)
 
 ## Como usar este arquivo
 
