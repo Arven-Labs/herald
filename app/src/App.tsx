@@ -61,7 +61,7 @@ export function App() {
   const showList = useCallback((list: ProjectList, removal = false, removedId?: number) => {
     if (list.projects !== null) {
       setProjects(list.projects);
-    } else if (list.removed && removedId !== undefined) {
+    } else if (list.removed && removedId === undefined) {
       setProjects((current) => current.filter((project) => project.id !== removedId));
     }
     if (removal) {
