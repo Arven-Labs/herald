@@ -1,4 +1,3 @@
-import { useCallback, useRef } from "react";
 import type { ProjectView } from "./api";
 import type { LimitsInput } from "./limits";
 import { ProjectProfile } from "./ProjectProfile";
@@ -15,35 +14,22 @@ interface Props {
   readLimits: () => LimitsInput;
   onSending: (sending: boolean) => void;
   onEditing: (editing: boolean) => void;
+  /** Espera o salvamento em voo deste projeto terminar antes de reler o perfil. */
+  waitForSave: (id: number) => Promise<void>;
+  /** Registra o pedido de salvamento para uma releitura futura esperar por ele. */
+  onSaveStarted: (id: number, request: Promise<unknown>) => void;
 }
 
 // O provedor é global (`useProvider`); o que é do projeto (prévia e perfil) fica em
 // `ProjectProfile`, recriado a cada projeto. A confirmação usa o provedor lido do Rust, nunca o
 // digitado, e o Rust recusa o envio se o salvo já for outro. Os salvamentos de perfil em voo ficam
-// aqui, para uma releitura do mesmo projeto depois de trocar o painel esperar a gravação (P-17 (29)).
+// no `App`, para a releitura esperar a gravação mesmo se o painel desmontar (P-17 (29)).
 export function ProfilePanel(props: Props) {
   const { project, provider, opening, busy, sending, readLimits, onSending, onEditing } = props;
+  const { waitForSave, onSaveStarted } = props;
   const { saved, draft, pending, error, notice, version } = provider;
   const matches = saved != null && sameConfig(saved, draft);
   const ready = matches && !pending && !sending;
-  const pendingSaves = useRef(new Map<number, Promise<unknown>>());
-  const waitForSave = useCallback(async (id: number) => {
-    const pendingSave = pendingSaves.current.get(id);
-    if (pendingSave) {
-      try {
-        await pendingSave;
-      } catch {
-        // A falha é tratada pela tela que salvou; a leitura segue para o que está gravado.
-      }
-    }
-  }, []);
-  const onSaveStarted = useCallback((id: number, request: Promise<unknown>) => {
-    pendingSaves.current.set(id, request);
-    const clear = () => {
-      if (pendingSaves.current.get(id) === request) pendingSaves.current.delete(id);
-    };
-    void request.then(clear, clear);
-  }, []);
 
   return (
     <section aria-label={`Perfil de ${project.name}`} className="mt-4 rounded border border-zinc-800 p-3">

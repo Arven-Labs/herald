@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-30 (Sessão 47: P-17 (29), volta ao projeto espera o salvamento do perfil em voo)
+> Última atualização: 2026-12-30 (Sessão 48: P-17 (29) restante, mapa de salvamentos em voo mora no App)
 
 ## Como usar este arquivo
 
