@@ -54,10 +54,15 @@ export function App() {
     provider.refresh();
   }
 
+  // Uma lista relida depois de uma remoção substitui o aviso transitório dela.
   const showList = useCallback((list: ProjectList, removal = false) => {
     setProjects(list.projects);
-    if (removal) setRemoveNotice(list.notice);
-    else setListNotice(list.notice);
+    if (removal) {
+      setRemoveNotice(list.notice);
+    } else {
+      setListNotice(list.notice);
+      setRemoveNotice(null);
+    }
     setListProblem(null);
   }, []);
 
