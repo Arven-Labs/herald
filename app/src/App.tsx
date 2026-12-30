@@ -76,6 +76,9 @@ export function App() {
   // Só a resposta (ou o erro) da requisição mais recente vale: uma releitura antiga não pode
   // ressuscitar um projeto removido, nem um remover antigo apagar um projeto importado depois.
   const listSeq = useRef(0);
+  // O `remove_project` em voo, para uma leitura iniciada depois dele esperar o DELETE commitar no
+  // Rust antes de chamar `list_projects` (o `listSeq` só ordena pelo início no JS; P-14 (1)).
+  const removalInFlight = useRef<Promise<void> | null>(null);
   const updateList = useCallback(
     async (
       read: () => Promise<ProjectList>,
@@ -84,6 +87,10 @@ export function App() {
       removedId?: number,
     ) => {
       const seq = ++listSeq.current;
+      if (!removal && removalInFlight.current) {
+        // `updateList` absorve o erro da remoção, então o promise resolve em sucesso e falha.
+        await removalInFlight.current;
+      }
       try {
         const list = await read();
         if (seq === listSeq.current) showList(list, removal, removedId);
@@ -145,9 +152,12 @@ export function App() {
     setPanelProject((current) => (current?.id === id ? null : current));
     setRemoveNotice(null);
     setRemoving(true);
+    const removal = updateList(() => removeProject(id), LIST_UPDATE_FAILED, true, id);
+    removalInFlight.current = removal;
     try {
-      await updateList(() => removeProject(id), LIST_UPDATE_FAILED, true, id);
+      await removal;
     } finally {
+      if (removalInFlight.current === removal) removalInFlight.current = null;
       setRemoving(false);
     }
   }
