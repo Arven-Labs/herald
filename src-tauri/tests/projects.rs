@@ -235,7 +235,7 @@ fn a_registry_that_will_not_open_still_imports_with_a_fixed_notice() {
     assert_eq!(
         listed,
         ProjectList {
-            projects: Some(Vec::new()),
+            projects: None,
             notice: Some(NOTICE_NOT_A_DATABASE),
             removed: false
         }

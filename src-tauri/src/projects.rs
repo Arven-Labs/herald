@@ -123,7 +123,7 @@ fn views(projects: &[Project]) -> Vec<ProjectView> {
 
 fn unavailable(error: Error) -> ProjectList {
     ProjectList {
-        projects: Some(Vec::new()),
+        projects: None,
         notice: Some(notice_for(error)),
         removed: false,
     }
@@ -186,7 +186,7 @@ pub fn remove(dir: &DataDir, id: i64) -> ProjectList {
         // A linha já foi apagada (autocommit): só a releitura falhou, e o texto não pode dizer que
         // nada foi salvo.
         (Err(_), Ok(())) => ProjectList {
-            projects: Some(Vec::new()),
+            projects: None,
             notice: Some(NOTICE_REMOVED_NOT_RELISTED),
             removed: true,
         },
