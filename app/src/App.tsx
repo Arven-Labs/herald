@@ -87,12 +87,12 @@ export function App() {
       removedId?: number,
     ) => {
       const seq = ++listSeq.current;
-      if (!removal && removalInFlight.current) {
-        // `updateList` absorve o erro da remoção, então o promise resolve em sucesso e falha.
-        await removalInFlight.current;
-      }
       try {
         const list = await read();
+        if (!removal && removalInFlight.current) {
+          // `updateList` absorve o erro da remoção, então o promise resolve em sucesso e falha.
+          await removalInFlight.current;
+        }
         if (seq === listSeq.current) showList(list, removal, removedId);
       } catch {
         if (seq === listSeq.current) setListProblem(failure);
