@@ -147,7 +147,6 @@ export function App() {
       <section className="mt-4">
         <h2 className="text-sm font-semibold text-zinc-300">Projetos registrados</h2>
         {listNotice !== null && <p role="status" className="mt-1 text-sm text-amber-400">{listNotice}</p>}
-        {removeNotice !== null && <p role="status" className="mt-1 text-sm text-amber-400">{removeNotice}</p>}
         {listProblem !== null && <p role="status" className="mt-1 text-sm text-amber-400">{listProblem}</p>}
         {showEmpty && <p className="mt-1 text-sm text-zinc-500">{EMPTY_LIST}</p>}
         {projects.length > 0 && (
