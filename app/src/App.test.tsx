@@ -391,6 +391,18 @@ describe("a lista de projetos registrados", () => {
     expect(result(container)).toBe("pronto");
   });
 
+  it("remover o único projeto com aviso não mostra a lista vazia", async () => {
+    route({
+      list_projects: () => Promise.resolve(listOf(LOJA)),
+      remove_project: () => Promise.resolve({ projects: [], notice: NOTICE_NOT_FOUND }),
+    });
+    render(<App />);
+    await screen.findByRole("list", { name: "Projetos registrados" });
+    await userEvent.click(remove("loja"));
+    expect(await screen.findByText(NOTICE_NOT_FOUND)).toBeInTheDocument();
+    expect(screen.queryByText("Nenhum projeto registrado ainda.")).toBeNull();
+  });
+
   it("um aviso de estado da lista não some quando uma ação começa sem reler", async () => {
     const listNotice =
       "o arquivo projects.db, na pasta de dados do app, não é um registro do herald: mova ou apague o arquivo";
