@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-29 — Sessão 39, P-11 (10): FSI/PDI no caminho do erro do `herald scan`
+
+- **Sessão individual, continuação autorizada do PENDING ("siga com a próxima fatia segura")** (#571). Não conta para o produto da vez (anchor).
+- **Entrega:** em `crates/herald-cli/src/main.rs`, `isolated(bytes)` (movido de `capture.rs`, agora compartilhado) e `unreadable_root_text(dir)` isolam entre FSI (U+2068) e PDI (U+2069) o caminho da raiz na mensagem de erro de `herald scan`, ainda passando por `escape`; `capture.rs` usa `crate::isolated` e o `use herald_core::escape::escape` foi para o módulo de testes. `crates/herald-cli/tests/scan.rs`: expectativa exata do stderr do caminho hostil com FSI/PDI e teste novo `bidi_letters_in_a_missing_root_stay_inside_the_isolate` (letras R/AL e controles bidi no valor, texto literal, `FSI=1`/`PDI=1`, sem RLO cru). ADR 0006 atualizada; P-11 (10) resolvido; P-14 (10) novo (o mesmo defeito em `unreadable_root` da casca, fora de escopo).
+- **CI:** rodada vermelha em `b715510` (Rust/Test): caíram por asserção os 2 testes previstos (`a_hostile_root_name_is_escaped_on_stderr_and_on_stdout`, `bidi_letters_in_a_missing_root_stay_inside_the_isolate`). Implementação em `1299274` caiu em Format no `Rust` e no `Desktop` (`use crate` vinha depois de `use herald_capture` em `capture.rs`); corrigido em `befb6b0`, verde nos 3 workflows (`Rust`, `Desktop`, `CI Private Files`; 6 checks do ruleset).
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff `dd0d192...befb6b0` (relatórios literais em `/tmp/opencode/herald-p11/`): auditor sem achados; revisor sem crítico; I1 (registro, feito neste commit), I2 (texto da raiz na casca sem isolado, registrado em P-14 (10)), S1 (frase sobre o isolado na ADR 0006, feita neste commit). Delta posterior às revisões só docs.
+- **Mutações:** base `befb6b0`, #572 a #575, fechadas. 4, todas caíram nos testes previstos: m01 (`isolated` sem FSI), m02 (sem PDI) e m03 (FSI vira RLI) em `capture::tests::bidi_letters_in_cli_paths_stay_inside_the_isolate` e `capture::tests::every_refusal_has_its_approved_text_and_code`; m04 (`unreadable_root_text` com `escape` direto) em `a_hostile_root_name_is_escaped_on_stderr_and_on_stdout` e `bidi_letters_in_a_missing_root_stay_inside_the_isolate`.
+- **Não verificado:** renderização real de FSI/PDI no terminal do dono; terminais que ignoram isolates; o cabeçalho `raiz:` e as linhas de dados do stdout seguem só com `escape` (P-11 (3)); o texto da raiz na casca (P-14 (10)).
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-29 — Sessão 38, fechamento do #562 (P-08): `main` com zbus 6.10.0
 
 - **Sessão individual, pedido do dono** (#570, #562). Não conta para o produto da vez (anchor).

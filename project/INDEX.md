@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-29 (Sessão 38: `main` com zbus 6.10.0 no #562 e fechamento do P-08)
+> Última atualização: 2026-12-29 (Sessão 39: FSI/PDI no caminho do erro do `herald scan`, P-11 (10))
 
 ## Como usar este arquivo
 
