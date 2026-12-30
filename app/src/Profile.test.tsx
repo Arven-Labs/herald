@@ -1200,6 +1200,25 @@ describe("a confirmação fica presa ao provedor da prévia", () => {
     await act_();
     await waitFor(() => expect(screen.queryByText(CHANGED)).not.toBeInTheDocument());
   });
+
+  it("um erro de prévia que chega durante uma operação do provedor não some quando ela termina", async () => {
+    const preview = pending();
+    const save = pending();
+    route({
+      preview_profile: () => preview.promise,
+      save_provider: () => save.promise,
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await userEvent.click(button("Ver o que será enviado"));
+    await userEvent.click(button("Salvar provedor"));
+    await act(async () => preview.reject("o registro de projetos está indisponível"));
+    expect(await screen.findByText("o registro de projetos está indisponível")).toBeInTheDocument();
+    await act(async () => save.resolve(null));
+    await waitFor(() => expect(button("Salvar provedor")).toBeEnabled());
+    expect(screen.getByText("o registro de projetos está indisponível")).toBeInTheDocument();
+  });
 });
 
 describe("leituras do perfil fora de ordem", () => {
