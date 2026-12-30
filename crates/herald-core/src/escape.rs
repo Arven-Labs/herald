@@ -106,7 +106,7 @@ pub fn escape(bytes: &[u8]) -> String {
 /// (`\u{202e}`) e não fecha o isolado.
 #[must_use]
 pub fn isolated(bytes: &[u8]) -> String {
-    format!("\u{2068}{}\u{2069}", escape(bytes))
+    format!("\u{2068}{}", escape(bytes))
 }
 
 #[cfg(test)]
