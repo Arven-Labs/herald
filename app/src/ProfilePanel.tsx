@@ -38,7 +38,6 @@ export function ProfilePanel(props: Props) {
     }
   }, []);
   const onSaveStarted = useCallback((id: number, request: Promise<unknown>) => {
-    pendingSaves.current.set(id, request);
     const clear = () => {
       if (pendingSaves.current.get(id) === request) pendingSaves.current.delete(id);
     };
