@@ -9,7 +9,7 @@ use herald_analysis::{
     export_campaign, parse_marketing, profile_from_value, CampaignInfo, ExportError, Language,
     ShareableProfile, Style,
 };
-use herald_core::escape::escape;
+use herald_core::escape::{escape, isolated};
 use serde_json::Value;
 
 use crate::{Held, ImportGuard};
@@ -50,8 +50,8 @@ pub fn failed_text(error: &ExportError) -> String {
     match &error.folder {
         None => EXPORT_FAILED.to_string(),
         Some(folder) => format!(
-            "{EXPORT_FAILED}. A pasta \u{2068}{}\u{2069} ficou incompleta e pode ser apagada",
-            escape(folder.as_os_str().as_bytes())
+            "{EXPORT_FAILED}. A pasta {} ficou incompleta e pode ser apagada",
+            isolated(folder.as_os_str().as_bytes())
         ),
     }
 }

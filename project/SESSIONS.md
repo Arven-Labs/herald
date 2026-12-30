@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-30 — Sessão 42, P-14 (11): textos da casca usam `isolated` do núcleo
+
+- **Sessão individual, continuação do PENDING (escolha da IA autorizada pelo dono)** (#586). Não conta para o produto da vez (anchor).
+- **Entrega:** refatoração sem mudança de comportamento em `src-tauri/src/capture.rs` (`exists_text`, `write_failed_text`, `leftover_text`, `refusal_text` Policy/Flag) e `src-tauri/src/export.rs` (`failed_text`): os 6 sítios passam a chamar `herald_core::escape::isolated` no lugar de `\u{2068}{escape(...)}\u{2069}` inline; `title_for` e o retorno de sucesso do export seguem com `escape`. P-14 (11) resolvido.
+- **CI:** 1ª rodada em `526f6b4` caiu no Clippy do Desktop (`E0425: escape` em `export.rs:96`, import removido por engano; nenhum teste rodou); correção em `4efaa18` verde nos 3 workflows (`Rust`, `Desktop`, `CI Private Files`). Sem teste novo: refatoração coberta pelos testes de caracterização existentes de `capture.rs` e `export.rs`.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff `9d684a6...4efaa18` (relatórios literais em `/tmp/opencode/herald-p14-11/`): auditor sem achados; revisor sem crítico/importante; S1 (registro, feito neste commit); delta posterior só docs.
+- **Mutações:** base `4efaa18`, #587 a #592, fechadas. 6, todas caíram nos testes previstos (Desktop/Test; Rust verde): m01 (`exists_text` com `escape`) em `an_existing_destination_is_refused_before_the_capture`, `a_destination_created_during_the_capture_is_refused_by_the_write`, `the_existing_refusal_escapes_the_path` e `bidi_letters_in_capture_paths_stay_inside_the_isolate`; m02 (`write_failed_text`) em `a_write_failure_names_the_escaped_path` e no `bidi_...`; m03 (`leftover_text`) em `warnings_come_in_a_fixed_order_and_escape_paths` e no `bidi_...`; m04 (Policy) e m05 (Flag) em `every_refusal_has_the_approved_text` e no `bidi_...`; m06 (`failed_text`) em `a_failure_names_the_incomplete_folder_only_when_there_is_one` e `bidi_letters_in_the_incomplete_folder_stay_inside_the_isolate`.
+- **Não verificado:** renderização real de FSI/PDI no WebKitGTK/terminal (o PR não muda o texto gerado); nada além dos testes existentes.
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-30 — Sessão 41, P-14 (10): FSI/PDI no caminho da raiz ilegível da casca
 
 - **Sessão individual, continuação do PENDING (recomendação aceita pelo dono)** (#581). Não conta para o produto da vez (anchor).
