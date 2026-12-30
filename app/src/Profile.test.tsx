@@ -1841,6 +1841,39 @@ describe("editar o perfil", () => {
     expect(button("Editar")).toBeEnabled();
   });
 
+  it("cancelar com salvamento em voo e voltar depois de outro projeto espera o gravado", async () => {
+    const save = pending();
+    let saved = false;
+    route({
+      load_profile: (args: { id: number }) =>
+        Promise.resolve(
+          args.id === SITE.id
+            ? profileOf("Site do Beto")
+            : profileOf(saved ? "Loja nova" : "Loja da Ana"),
+        ),
+      save_profile: () => save.promise,
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await userEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    await rewrite("Nome do produto", "Loja nova");
+    await userEvent.click(button("Salvar"));
+    await userEvent.click(button("Cancelar"));
+    await openProfile("site");
+    expect(await screen.findByText("Site do Beto")).toBeInTheDocument();
+    await openProfile("loja");
+    await act(async () => {});
+    // A volta para a loja ainda não pode reler: o salvamento em voo precisa terminar antes.
+    expect(calls("load_profile")).toHaveLength(3);
+    saved = true;
+    await act(async () => {
+      save.resolve(null);
+    });
+    await waitFor(() => expect(calls("load_profile")).toHaveLength(4));
+    expect(await screen.findByText("Loja nova")).toBeInTheDocument();
+  });
+
   it("entrar na edição descarta a confirmação aberta", async () => {
     route({ load_profile: () => Promise.resolve(profileOf("Loja da Ana")) });
     render(<App />);
