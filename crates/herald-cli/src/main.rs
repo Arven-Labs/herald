@@ -59,7 +59,7 @@ fn main() -> ExitCode {
 fn unreadable_root_text(dir: &Path) -> String {
     format!(
         "herald: a raiz não pôde ser aberta como pasta (não existe, não é pasta ou sem acesso): {}",
-        isolated(dir.as_os_str().as_bytes())
+        escape(dir.as_os_str().as_bytes())
     )
 }
 
