@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-30 (Sessão 43: P-14 (1) restante, `Remover` desabilitado na remoção e aviso limpo na ação seguinte)
+> Última atualização: 2026-12-30 (Sessão 44: P-14 (1) N1, lista relida limpa o aviso transitório da remoção)
 
 ## Como usar este arquivo
 
