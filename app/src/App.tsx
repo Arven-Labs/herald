@@ -128,11 +128,7 @@ export function App() {
     setPanelProject((current) => (current?.id === id ? null : current));
     setRemoveNotice(null);
     setRemoving(true);
-    try {
-      await updateList(() => removeProject(id), LIST_UPDATE_FAILED, true);
-    } finally {
-      setRemoving(false);
-    }
+    await updateList(() => removeProject(id), LIST_UPDATE_FAILED, true);
   }
 
   const showEmpty =
