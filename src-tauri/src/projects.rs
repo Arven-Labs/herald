@@ -136,7 +136,7 @@ pub fn list(dir: &DataDir) -> ProjectList {
         Ok(projects) => ProjectList {
             projects: Some(views(&projects)),
             notice: None,
-            removed: false,
+            removed: true,
         },
         Err(error) => unavailable(error),
     }
