@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-29 (Sessão 39: FSI/PDI no caminho do erro do `herald scan`, P-11 (10))
+> Última atualização: 2026-12-30 (Sessão 40: P-17 (21), erro de prévia não some no fim da operação do provedor)
 
 ## Como usar este arquivo
 

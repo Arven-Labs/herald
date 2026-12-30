@@ -2,6 +2,17 @@
 
 Mais recente no topo.
 
+### 2026-12-30 — Sessão 40, P-17 (21): erro de prévia não some no fim da operação do provedor
+
+- **Sessão individual, pedido do dono (frente nova fora do P-11)** (#576). Não conta para o produto da vez (anchor).
+- **Entrega:** em `app/src/ProjectProfile.tsx`, os efeitos que limpavam `error` em `[opening, providerPending]` viraram dois: um em `[opening]` (clique em "Perfil") e um com ref `providerPendingBefore` que limpa só na borda false→true de `providerPending` (início da operação do provedor); o fim da operação não apaga mais o erro. `app/src/Profile.test.tsx` ganhou `um erro de prévia que chega durante uma operação do provedor não some quando ela termina` (premissas: prévia e salvamento saíram e ficaram pendentes) e mantém "o erro do envio some ao salvar o provedor". P-17 (21) resolvido.
+- **CI:** rodada vermelha em `d1004e8` (Desktop/Front test, run `52659854197`): 1 teste falhou por asserção (o novo; 207 passaram). `main` com o #571 em `7000bab`; implementação em `b2e0306` verde nos 3 workflows; `bd28526` (só teste, premissas da sugestão 3.1) verde.
+- **Revisões:** `security-auditor` e `adversarial-reviewer` no diff `c790070...b2e0306` (relatórios literais em `/tmp/opencode/herald-p17/`): auditor sem achados; revisor sem crítico/importante; sugestão 3.1 aplicada em `bd28526` (só teste), 3.2 (`providerPending &&`) mantida e anotada como mutação equivalente não lançada; o corpo rascunho do PR citava `Profile.tsx` (corrigido no corpo final). Delta posterior só teste e docs.
+- **Mutações:** base `bd28526`, #577 a #580, fechadas. 4, todas caíram no teste previsto (Desktop/Front test): m01 (limpa também no fim: `providerPending || providerPendingBefore`) e m02 (limpa só no fim) no teste novo `um erro de prévia que chega durante uma operação do provedor não some quando ela termina`; m03 (nunca limpa na transição) em `o erro do envio some ao salvar o provedor`; m04 (remove a limpeza de `[opening]`) em `o erro do envio some ao clicar em Perfil`.
+- **Não verificado:** janela real/WebKitGTK e `StrictMode` em execução (análise por leitura); os outros limites do P-17.
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-29 — Sessão 39, P-11 (10): FSI/PDI no caminho do erro do `herald scan`
 
 - **Sessão individual, continuação autorizada do PENDING ("siga com a próxima fatia segura")** (#571). Não conta para o produto da vez (anchor).

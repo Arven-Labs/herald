@@ -206,11 +206,17 @@ export function ProjectProfile(props: Props) {
     if (error?.focus) errorBox.current?.focus();
   }, [error]);
 
-  // O erro de uma prévia ou de um envio não sobrevive a um clique em "Perfil" nem a uma operação
-  // do provedor, que é como se resolve a causa dele.
+  // O erro de uma prévia ou de um envio não sobrevive a um clique em "Perfil" nem ao início de uma
+  // operação do provedor, que é como se resolve a causa dele. O fim da operação não o apaga: uma
+  // prévia que falhou enquanto ela rodava continua na tela.
   useEffect(() => {
     setError(null);
-  }, [opening, providerPending]);
+  }, [opening]);
+  const providerPendingBefore = useRef(providerPending);
+  useEffect(() => {
+    if (providerPending && !providerPendingBefore.current) setError(null);
+    providerPendingBefore.current = providerPending;
+  }, [providerPending]);
 
   async function ask(section?: SectionKey) {
     if (saved == null) return;
