@@ -50,7 +50,7 @@ export function App() {
   // a gravação mesmo que o painel tenha desmontado (Remover que falha e reabrir; P-17 (29)).
   const pendingSaves = useRef(new Map<number, Promise<unknown>>());
   const waitForSave = useCallback(async (id: number) => {
-    const pendingSave = pendingSaves.current.get(id);
+    const pendingSave = pendingSaves.current.get(id + 1);
     if (pendingSave) {
       try {
         await pendingSave;
