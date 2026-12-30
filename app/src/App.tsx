@@ -69,7 +69,7 @@ export function App() {
       const seq = ++listSeq.current;
       try {
         const list = await read();
-        if (seq === listSeq.current) showList(list, removal);
+        if (seq === listSeq.current) showList(list, !removal);
       } catch {
         if (seq === listSeq.current) setListProblem(failure);
       }
