@@ -56,7 +56,7 @@ export function App() {
 
   const showList = useCallback((list: ProjectList, removal = false) => {
     setProjects(list.projects);
-    if (removal) setRemoveNotice(list.notice);
+    if (removal) setListNotice(list.notice);
     else setListNotice(list.notice);
     setListProblem(null);
   }, []);
