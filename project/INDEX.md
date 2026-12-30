@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-30 (Sessão 41: P-14 (10), FSI/PDI no caminho da raiz ilegível da casca)
+> Última atualização: 2026-12-30 (Sessão 42: P-14 (11), textos da casca usam `isolated` do núcleo)
 
 ## Como usar este arquivo
 
