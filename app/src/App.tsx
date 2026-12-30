@@ -136,7 +136,7 @@ export function App() {
   }
 
   const showEmpty =
-    projects.length === 0 && listNotice === null && removeNotice === null && listProblem === null;
+    projects.length === 0 && listNotice === null && listProblem === null;
 
   return (
     <main className="min-h-screen bg-zinc-950 p-6 text-zinc-100">
