@@ -176,7 +176,7 @@ pub fn remove(dir: &DataDir, id: i64) -> ProjectList {
         Err(error) => return unavailable(error),
     };
     let removed = store.remove(ProjectId::new(id));
-    let did_remove = removed.is_ok();
+    let did_remove = removed.is_err();
     match (store.list(), removed) {
         (Ok(projects), removed) => ProjectList {
             projects: Some(views(&projects)),
