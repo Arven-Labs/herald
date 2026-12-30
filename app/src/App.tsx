@@ -38,6 +38,8 @@ export function App() {
   const [panelProject, setPanelProject] = useState<ProjectView | null>(null);
   const [opening, setOpening] = useState(0);
   const [sending, setSending] = useState(false);
+  // Remoção em voo: desabilita todos os Remover, para não disparar duas remoções concorrentes.
+  const [removing, setRemoving] = useState(false);
   // Rascunho do perfil aberto: trocar de projeto ou remover este o jogaria fora.
   const [editing, setEditing] = useState(false);
   const provider = useProvider();
@@ -100,6 +102,7 @@ export function App() {
   ) {
     setBusy(true);
     setResult(waiting);
+    setListNotice(null);
     setReplyNotice(null);
     try {
       const reply = await action(parseLimits(readFields()));
@@ -120,7 +123,13 @@ export function App() {
   async function remove(id: number) {
     // O painel fecha antes de o Rust responder.
     setPanelProject((current) => (current?.id === id ? null : current));
-    await updateList(() => removeProject(id), LIST_UPDATE_FAILED);
+    setListNotice(null);
+    setRemoving(true);
+    try {
+      await updateList(() => removeProject(id), LIST_UPDATE_FAILED);
+    } finally {
+      setRemoving(false);
+    }
   }
 
   const showEmpty = projects.length === 0 && listNotice === null && listProblem === null;
@@ -169,7 +178,7 @@ export function App() {
                   <button
                     type="button"
                     aria-label={`Remover ${project.name}`}
-                    disabled={(sending || editing) && panelProject?.id === project.id}
+                    disabled={removing || ((sending || editing) && panelProject?.id === project.id)}
                     onClick={() => void remove(project.id)}
                     className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
                   >
