@@ -150,7 +150,7 @@ impl fmt::Display for GenerateError {
             },
             Self::InvalidSection(error) => match error {
                 ProfileError::Format => f.write_str(
-                    "o provedor devolveu uma seção fora do formato esperado; nada foi gravado",
+                    "o provedor devolveu uma seção fora do formato; nada foi gravado",
                 ),
                 ProfileError::Empty(field) => write!(
                     f,
