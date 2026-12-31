@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-30 (Sessão 48: P-17 (29) restante, mapa de salvamentos em voo mora no App)
+> Última atualização: 2026-12-30 (Sessão 49: P-17 (37), foco não sai do campo enquanto a pessoa digita)
 
 ## Como usar este arquivo
 
