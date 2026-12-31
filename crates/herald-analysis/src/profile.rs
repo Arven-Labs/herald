@@ -167,7 +167,7 @@ impl TextProblem {
     fn into_error(self, field: String) -> ProfileError {
         match self {
             Self::Empty => ProfileError::Empty(field),
-            Self::Nul => ProfileError::InvalidChar(field),
+            Self::Nul => ProfileError::Empty(field),
         }
     }
 }
