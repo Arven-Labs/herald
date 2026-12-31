@@ -91,7 +91,6 @@ export function useProvider() {
       void reload();
     },
     edit(next: ProviderConfig) {
-      draftRef.current = next;
       // Editar e desfazer não prende o formulário: a releitura volta a alcançá-lo.
       typed.current = saved == null || !sameConfig(next, saved);
       setDraft(next);
