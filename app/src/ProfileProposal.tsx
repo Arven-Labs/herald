@@ -17,7 +17,7 @@ interface Props {
 const BUTTON = "rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-50";
 
 // Campos em que a pessoa pode estar digitando quando a prévia, a recusa ou a proposta chegam.
-const EDITABLE = "input, textarea, select";
+const EDITABLE = "input, textarea";
 
 /** Ao entrar na tela, recebe o foco, o que também rola até o elemento. Se a pessoa está
  * digitando num campo, o foco fica lá: as teclas seguintes não se perdem (P-17 (37)). */
