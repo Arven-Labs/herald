@@ -393,7 +393,6 @@ fn projects_has_autoincrement(conn: &Connection) -> Result<bool, Error> {
 
 fn validate_projects(conn: &Connection) -> Result<(), Error> {
     if !table_has_columns(conn, "projects", &PROJECTS_COLUMNS)?
-        || !indexes_match(conn, "projects", &[(true, "u", &["root"])])?
         || !projects_has_autoincrement(conn)?
     {
         return Err(Error::NotADatabase);
