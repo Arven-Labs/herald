@@ -173,7 +173,7 @@ impl TextProblem {
 }
 
 fn text_problem(statement: &Statement) -> Option<TextProblem> {
-    if statement.text.trim().is_empty() {
+    if statement.text.is_empty() {
         Some(TextProblem::Empty)
     } else if statement.text.contains('\0') {
         Some(TextProblem::Nul)
