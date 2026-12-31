@@ -531,9 +531,39 @@ fn a_version_2_database_with_wrong_columns_defaults_or_no_autoincrement_is_refus
             ),
         ),
         (
-            "AUTOINCREMENT só em comentário",
+            "projects UNIQUE em id em vez de root",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT UNIQUE, root BLOB NOT NULL); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "AUTOINCREMENT só em comentário de bloco",
             format!(
                 "CREATE TABLE projects(id INTEGER PRIMARY KEY /* AUTOINCREMENT */, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "AUTOINCREMENT só em comentário de linha",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY -- AUTOINCREMENT\n, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "AUTOINCREMENT em nome com crase",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE, CONSTRAINT `AUTOINCREMENT` CHECK(1)); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "AUTOINCREMENT em nome com colchete",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE, CONSTRAINT [AUTOINCREMENT] CHECK(1)); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "AUTOINCREMENT em literal com aspa dobrada",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE, CHECK(root <> 'x'' AUTOINCREMENT')); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
             ),
         ),
         (
@@ -596,6 +626,12 @@ fn a_version_2_database_with_wrong_columns_defaults_or_no_autoincrement_is_refus
                 "{PROJECTS} {PROFILES} CREATE TABLE settings(key TEXT NOT NULL, value BLOB NOT NULL); PRAGMA user_version = 2;"
             ),
         ),
+        (
+            "settings.value UNIQUE extra",
+            format!(
+                "{PROJECTS} {PROFILES} CREATE TABLE settings(key TEXT PRIMARY KEY, value BLOB NOT NULL UNIQUE); PRAGMA user_version = 2;"
+            ),
+        ),
     ];
     let errados = refused_each(cases);
     assert!(errados.is_empty(), "{errados:#?}");
@@ -603,16 +639,71 @@ fn a_version_2_database_with_wrong_columns_defaults_or_no_autoincrement_is_refus
 
 #[test]
 fn a_version_2_database_with_the_expected_schema_opens() {
+    let cases = vec![
+        (
+            "canônico",
+            format!("{PROJECTS} {PROFILES} {SETTINGS} PRAGMA user_version = 2;"),
+        ),
+        (
+            "nomes em caixa mista",
+            format!(
+                "CREATE TABLE Projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE); \
+                 CREATE TABLE PROFILES(project_id INTEGER PRIMARY KEY, data BLOB NOT NULL, first_send INTEGER NOT NULL DEFAULT 0); \
+                 CREATE TABLE Settings(key TEXT PRIMARY KEY, value BLOB NOT NULL); \
+                 PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "PRIMARY KEY ASC AUTOINCREMENT",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY ASC AUTOINCREMENT, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "PRIMARY KEY ON CONFLICT ABORT AUTOINCREMENT",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY ON CONFLICT ABORT AUTOINCREMENT, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+    ];
+    for (label, schema) in cases {
+        let tmp = Tmp::new();
+        let dir = tmp.data();
+        fs::create_dir(&dir).unwrap_or_else(|e| panic!("{label}: pasta: {e}"));
+        raw(&dir)
+            .execute_batch(&schema)
+            .unwrap_or_else(|e| panic!("{label}: banco v2 cru: {e}"));
+        let store =
+            Store::open(&dir).unwrap_or_else(|e| panic!("{label}: abrir o banco válido: {e}"));
+        assert!(
+            store.list().expect("list").is_empty(),
+            "{label}: lista vazia logo após abrir"
+        );
+    }
+}
+
+#[test]
+fn a_version_1_database_with_mixed_case_table_names_migrates() {
     let tmp = Tmp::new();
     let dir = tmp.data();
     fs::create_dir(&dir).expect("pasta");
     raw(&dir)
-        .execute_batch(&format!(
-            "{PROJECTS} {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
-        ))
-        .expect("banco v2 cru");
+        .execute_batch(
+            "CREATE TABLE Projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE); \
+             INSERT INTO projects(root) VALUES (X'2f702f61'); \
+             PRAGMA user_version = 1;",
+        )
+        .expect("banco v1 com Projects");
     let store = open(&dir);
-    assert!(store.list().expect("list").is_empty());
+    let list = store.list().expect("list");
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0].root, Path::new("/p/a"));
+    drop(store);
+    let conn = raw(&dir);
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("versão");
+    assert_eq!(version, 2);
 }
 
 #[test]

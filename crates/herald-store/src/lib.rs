@@ -353,21 +353,42 @@ fn sql_tokens(sql: &str) -> Vec<String> {
     tokens
 }
 
+fn has_autoincrement(tokens: &[String]) -> bool {
+    for (index, token) in tokens.iter().enumerate() {
+        if token != "PRIMARY" || tokens.get(index + 1).map(String::as_str) != Some("KEY") {
+            continue;
+        }
+        let mut next = index + 2;
+        if matches!(tokens.get(next).map(String::as_str), Some("ASC" | "DESC")) {
+            next += 1;
+        }
+        if tokens.get(next).map(String::as_str) == Some("ON")
+            && tokens.get(next + 1).map(String::as_str) == Some("CONFLICT")
+            && matches!(
+                tokens.get(next + 2).map(String::as_str),
+                Some("ROLLBACK" | "ABORT" | "FAIL" | "IGNORE" | "REPLACE")
+            )
+        {
+            next += 3;
+        }
+        if tokens.get(next).map(String::as_str) == Some("AUTOINCREMENT") {
+            return true;
+        }
+    }
+    false
+}
+
 fn projects_has_autoincrement(conn: &Connection) -> Result<bool, Error> {
     let sql: Option<String> = conn
         .query_row(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'projects'",
+            "SELECT sql FROM sqlite_master \
+             WHERE type = 'table' AND name = 'projects' COLLATE NOCASE",
             [],
             |row| row.get(0),
         )
         .optional()
         .map_err(|e| header_error(&e))?;
-    Ok(sql.is_some_and(|sql| {
-        let tokens = sql_tokens(&sql);
-        tokens.windows(3).any(|window| {
-            window[0] == "PRIMARY" && window[1] == "KEY" && window[2] == "AUTOINCREMENT"
-        })
-    }))
+    Ok(sql.is_some_and(|sql| has_autoincrement(&sql_tokens(&sql))))
 }
 
 fn validate_projects(conn: &Connection) -> Result<(), Error> {
