@@ -986,7 +986,7 @@ fn complete_profile_maps_malformed_reply_and_provider_errors() {
     let config = provider(&format!("{base}/v1"));
     let err = block_on(complete_profile(&config, &collected, None)).unwrap_err();
     let _ = handle.join();
-    assert_eq!(err, GenerateError::InvalidReply);
+    assert_eq!(err, GenerateError::InvalidReply(ProfileError::Format));
     assert_eq!(
         err.to_string(),
         "o provedor devolveu um perfil fora do formato esperado; nada foi gravado"
@@ -1294,7 +1294,7 @@ fn complete_section_reads_the_reply_and_refuses_a_malformed_one() {
     ))
     .unwrap_err();
     let _ = handle.join();
-    assert_eq!(err, GenerateError::InvalidSection);
+    assert_eq!(err, GenerateError::InvalidSection(ProfileError::Format));
     assert_eq!(
         err.to_string(),
         "o provedor devolveu uma seção fora do formato esperado; nada foi gravado"

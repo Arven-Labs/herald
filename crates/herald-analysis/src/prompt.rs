@@ -18,7 +18,7 @@ use herald_core::scan::{Collected, Status};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::profile::{parse_reply, parse_section, ProductProfile, Section};
+use crate::profile::{parse_reply, parse_section, ProductProfile, ProfileError, Section};
 use crate::provider::{validate_provider, ProviderConfig, ProviderError};
 
 /// Tentativas de sortear um delimitador que não apareça no conteúdo.
@@ -121,11 +121,28 @@ pub enum GenerateError {
     ProviderConfig(ProviderError),
     Request(Error),
     Provider(openai::Error),
-    InvalidReply,
-    /// A resposta de uma regeneração veio fora do formato da seção.
-    InvalidSection,
+    /// A resposta da geração de perfil veio inválida: forma/tamanho (`Format`) ou campo vazio/NUL.
+    InvalidReply(ProfileError),
+    /// A resposta de uma regeneração veio inválida: forma/tamanho (`Format`) ou campo vazio/NUL.
+    InvalidSection(ProfileError),
     /// A resposta dos textos de marketing veio fora do formato ou dos limites.
     InvalidMarketing,
+}
+
+/// O texto de resposta inválida: forma/tamanho mantém o texto genérico; campo vazio ou com NUL
+/// nomeia o campo e o motivo, no mesmo padrão do erro do perfil salvo.
+fn invalid_reply_text(subject: &str, adjective: &str, error: &ProfileError) -> String {
+    match error {
+        ProfileError::Format => {
+            format!("o provedor devolveu {subject} fora do formato esperado; nada foi gravado")
+        }
+        ProfileError::Empty(field) => format!(
+            "o provedor devolveu {subject} {adjective} ({field}): texto vazio; nada foi gravado"
+        ),
+        ProfileError::InvalidChar(field) => format!(
+            "o provedor devolveu {subject} {adjective} ({field}): contém caractere inválido; nada foi gravado"
+        ),
+    }
 }
 
 impl fmt::Display for GenerateError {
@@ -134,12 +151,12 @@ impl fmt::Display for GenerateError {
             Self::ProviderConfig(error) => error.fmt(f),
             Self::Request(error) => error.fmt(f),
             Self::Provider(error) => error.fmt(f),
-            Self::InvalidReply => f.write_str(
-                "o provedor devolveu um perfil fora do formato esperado; nada foi gravado",
-            ),
-            Self::InvalidSection => f.write_str(
-                "o provedor devolveu uma seção fora do formato esperado; nada foi gravado",
-            ),
+            Self::InvalidReply(error) => {
+                f.write_str(&invalid_reply_text("um perfil", "inválido", error))
+            }
+            Self::InvalidSection(error) => {
+                f.write_str(&invalid_reply_text("uma seção", "inválida", error))
+            }
             Self::InvalidMarketing => f.write_str(
                 "o provedor devolveu textos fora do formato esperado; tente de novo ou use outro modelo",
             ),
@@ -377,7 +394,7 @@ pub async fn complete_section(
     let request = build_section_request_with(collected, config, section, os_random)
         .map_err(GenerateError::Request)?;
     let reply = send(config, &request, api_key).await?;
-    parse_section(section, &reply).map_err(|_| GenerateError::InvalidSection)
+    parse_section(section, &reply).map_err(GenerateError::InvalidSection)
 }
 
 /// Faz a chamada ao provedor e devolve o texto da resposta.
@@ -407,5 +424,5 @@ pub async fn complete_profile(
     validate_provider(config).map_err(GenerateError::ProviderConfig)?;
     let request = build_request(collected, config).map_err(GenerateError::Request)?;
     let reply = send(config, &request, api_key).await?;
-    parse_reply(&reply).map_err(|_| GenerateError::InvalidReply)
+    parse_reply(&reply).map_err(GenerateError::InvalidReply)
 }
