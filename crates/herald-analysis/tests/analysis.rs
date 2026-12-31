@@ -986,7 +986,7 @@ fn complete_profile_maps_malformed_reply_and_provider_errors() {
     let config = provider(&format!("{base}/v1"));
     let err = block_on(complete_profile(&config, &collected, None)).unwrap_err();
     let _ = handle.join();
-    assert_eq!(err, GenerateError::InvalidReply);
+    assert_eq!(err, GenerateError::InvalidReply(ProfileError::Format));
     assert_eq!(
         err.to_string(),
         "o provedor devolveu um perfil fora do formato esperado; nada foi gravado"
@@ -1018,6 +1018,168 @@ fn complete_profile_maps_malformed_reply_and_provider_errors() {
     config = provider("https://exemplo.test/v1");
     let err = block_on(complete_profile(&config, &vazio, None)).unwrap_err();
     assert_eq!(err, GenerateError::Request(Error::NoAllowedFiles));
+}
+
+#[test]
+fn complete_profile_reply_error_names_the_invalid_field_and_reason() {
+    let dir = Dir::new();
+    dir.write("README.md", b"# produto");
+    let collected = collect_dir(&dir, &Limits::default());
+    let casos: Vec<(&str, Value, GenerateError, &str)> = vec![
+        (
+            "escalar vazio",
+            {
+                let mut perfil = valid_profile_value();
+                perfil["identity"]["product_name"]["text"] = json!(" \u{0085}\t");
+                perfil
+            },
+            GenerateError::InvalidReply(ProfileError::Empty("identity.product_name".to_string())),
+            "o provedor devolveu um perfil inválido (identity.product_name): texto vazio; nada foi gravado",
+        ),
+        (
+            "texto imita outro caminho",
+            {
+                let mut perfil = valid_profile_value();
+                perfil["identity"]["product_name"]["text"] = json!("features.main_features[0]");
+                perfil["identity"]["detailed_description"]["text"] = json!(" ");
+                perfil
+            },
+            GenerateError::InvalidReply(ProfileError::Empty(
+                "identity.detailed_description".to_string(),
+            )),
+            "o provedor devolveu um perfil inválido (identity.detailed_description): texto vazio; nada foi gravado",
+        ),
+        (
+            "escalar com NUL",
+            {
+                let mut perfil = valid_profile_value();
+                perfil["positioning"]["suggested_positioning"]["text"] = json!("a\u{0}b");
+                perfil
+            },
+            GenerateError::InvalidReply(ProfileError::InvalidChar(
+                "positioning.suggested_positioning".to_string(),
+            )),
+            "o provedor devolveu um perfil inválido (positioning.suggested_positioning): contém caractere inválido; nada foi gravado",
+        ),
+        (
+            "item de lista vazio",
+            {
+                let mut perfil = valid_profile_value();
+                perfil["problem_and_solution"]["main_use_cases"][0]["text"] = json!("  ");
+                perfil
+            },
+            GenerateError::InvalidReply(ProfileError::Empty(
+                "problem_and_solution.main_use_cases[0]".to_string(),
+            )),
+            "o provedor devolveu um perfil inválido (problem_and_solution.main_use_cases[0]): texto vazio; nada foi gravado",
+        ),
+        (
+            "item de lista com NUL",
+            {
+                let mut perfil = valid_profile_value();
+                perfil["features"]["most_marketable_features"][0]["text"] = json!("a\u{0}b");
+                perfil
+            },
+            GenerateError::InvalidReply(ProfileError::InvalidChar(
+                "features.most_marketable_features[0]".to_string(),
+            )),
+            "o provedor devolveu um perfil inválido (features.most_marketable_features[0]): contém caractere inválido; nada foi gravado",
+        ),
+    ];
+    let mut errados = Vec::new();
+    for (nome, perfil, esperado, texto) in casos {
+        let (base, handle) = serve_once("200 OK", chat_response(&perfil.to_string()));
+        let config = provider(&format!("{base}/v1"));
+        let got = block_on(complete_profile(&config, &collected, None));
+        let _ = handle.join();
+        match got {
+            Ok(_) => errados.push(format!("{nome}: aceitou, esperava {esperado:?}")),
+            Err(error) if error == esperado && error.to_string() == texto => {}
+            Err(error) => errados.push(format!(
+                "{nome}: esperava {esperado:?} / {texto:?}, veio {error:?} / {:?}",
+                error.to_string()
+            )),
+        }
+    }
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+#[test]
+fn complete_section_reply_error_names_the_invalid_field_and_reason() {
+    let dir = Dir::new();
+    dir.write("README.md", b"# produto");
+    let collected = collect_dir(&dir, &Limits::default());
+    let perfil = valid_profile_value();
+    let casos: Vec<(&str, Section, Value, GenerateError, &str)> = vec![
+        (
+            "escalar vazio",
+            Section::Audience,
+            {
+                let mut secao = perfil["audience"].clone();
+                secao["target_audience"]["text"] = json!(" \u{0085}\t");
+                secao
+            },
+            GenerateError::InvalidSection(ProfileError::Empty(
+                "audience.target_audience".to_string(),
+            )),
+            "o provedor devolveu uma seção inválida (audience.target_audience): texto vazio; nada foi gravado",
+        ),
+        (
+            "escalar com NUL",
+            Section::Positioning,
+            {
+                let mut secao = perfil["positioning"].clone();
+                secao["suggested_positioning"]["text"] = json!("a\u{0}b");
+                secao
+            },
+            GenerateError::InvalidSection(ProfileError::InvalidChar(
+                "positioning.suggested_positioning".to_string(),
+            )),
+            "o provedor devolveu uma seção inválida (positioning.suggested_positioning): contém caractere inválido; nada foi gravado",
+        ),
+        (
+            "item de lista com NUL",
+            Section::Audience,
+            {
+                let mut secao = perfil["audience"].clone();
+                secao["user_pain_points"][0]["text"] = json!("a\u{0}b");
+                secao
+            },
+            GenerateError::InvalidSection(ProfileError::InvalidChar(
+                "audience.user_pain_points[0]".to_string(),
+            )),
+            "o provedor devolveu uma seção inválida (audience.user_pain_points[0]): contém caractere inválido; nada foi gravado",
+        ),
+        (
+            "item de lista vazio",
+            Section::Features,
+            {
+                let mut secao = perfil["features"].clone();
+                secao["main_features"][0]["text"] = json!("  ");
+                secao
+            },
+            GenerateError::InvalidSection(ProfileError::Empty(
+                "features.main_features[0]".to_string(),
+            )),
+            "o provedor devolveu uma seção inválida (features.main_features[0]): texto vazio; nada foi gravado",
+        ),
+    ];
+    let mut errados = Vec::new();
+    for (nome, section, secao, esperado, texto) in casos {
+        let (base, handle) = serve_once("200 OK", chat_response(&secao.to_string()));
+        let config = provider(&format!("{base}/v1"));
+        let got = block_on(complete_section(&config, &collected, None, section));
+        let _ = handle.join();
+        match got {
+            Ok(_) => errados.push(format!("{nome}: aceitou, esperava {esperado:?}")),
+            Err(error) if error == esperado && error.to_string() == texto => {}
+            Err(error) => errados.push(format!(
+                "{nome}: esperava {esperado:?} / {texto:?}, veio {error:?} / {:?}",
+                error.to_string()
+            )),
+        }
+    }
+    assert!(errados.is_empty(), "{errados:#?}");
 }
 
 #[test]
@@ -1190,7 +1352,7 @@ fn complete_section_reads_the_reply_and_refuses_a_malformed_one() {
     ))
     .unwrap_err();
     let _ = handle.join();
-    assert_eq!(err, GenerateError::InvalidSection);
+    assert_eq!(err, GenerateError::InvalidSection(ProfileError::Format));
     assert_eq!(
         err.to_string(),
         "o provedor devolveu uma seção fora do formato esperado; nada foi gravado"
