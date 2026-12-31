@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-31 (Sessão 52: P-17 (34), tela bloqueia perfil acima de 1 MiB e nomeia o teto)
+> Última atualização: 2026-12-31 (Sessão 53: P-13 (1), Store valida o esquema inteiro na abertura)
 
 ## Como usar este arquivo
 
