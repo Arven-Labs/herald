@@ -150,7 +150,7 @@ impl fmt::Display for ProfileError {
             Self::Format => f.write_str("o perfil do produto não está no formato esperado"),
             Self::Empty(field) => write!(f, "perfil inválido ({field}): texto vazio"),
             Self::InvalidChar(field) => {
-                write!(f, "perfil inválido ({field}): contém caractere inválido")
+                write!(f, "perfil inválido ({field}): contém caractere inválido!")
             }
         }
     }
