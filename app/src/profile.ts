@@ -143,5 +143,5 @@ function utf8Length(text: string): number {
 
 /** O mesmo teto do Rust (`profile_from_value` / `profile_to_bytes`) sobre o JSON compacto. */
 export function profileTooLargeText(profile: ProductProfile): string | null {
-  return utf8Length(JSON.stringify(profile)) > MAX_PROFILE_BYTES ? PROFILE_TOO_LARGE : null;
+  return utf8Length(JSON.stringify(profile)) >= MAX_PROFILE_BYTES ? PROFILE_TOO_LARGE : null;
 }
