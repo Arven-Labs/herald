@@ -362,7 +362,7 @@ export function ProjectProfile(props: Props) {
   // o teto de bytes vem antes, como em `profile_from_value`.
   const tooLarge = edit !== null ? profileTooLargeText(edit.draft) : null;
   const draftError =
-    edit !== null && edit.section === undefined ? (tooLarge ?? profileInvalidText(edit.draft)) : null;
+    edit !== null && edit.section === undefined ? (profileInvalidText(edit.draft) ?? tooLarge) : null;
 
   return (
     <div className="mt-3 text-sm">
