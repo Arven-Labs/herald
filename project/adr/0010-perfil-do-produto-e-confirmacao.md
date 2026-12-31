@@ -54,6 +54,13 @@ A ADR 0006 define a fatia 4 ("provedor de LLM, keyring e perfil do produto edit�
 - Decisão do dono (delegada nesta sessão): opção recomendada A (variantes carregando `ProfileError`) em vez de só acrescentar o detalhe ao texto de "fora do formato" ou de criar variantes paralelas.
 - Limite restante: perfil/resposta acima de `MAX_PROFILE_BYTES` (1 MiB) e JSON/forma fora do esquema continuam com o texto genérico, sem campo nem tamanho.
 
+## Atualização do P-17 (34) (Sessão 52, PR #668): a tela bloqueia acima de 1 MiB antes de gravar
+- `app/src/profile.ts` ganhou `MAX_PROFILE_BYTES = 1024 * 1024`, `utf8Length` e `profileTooLargeText`: conta os bytes UTF-8 do JSON compacto, o mesmo limite exato do Rust (`profile_from_value`/`profile_to_bytes`: 1 MiB passa, 1 byte acima recusa) e a mesma ordem (tamanho antes de campo vazio/NUL).
+- Em `ProjectProfile.tsx`, `tooLarge = profileTooLargeText(edit.draft)` entra no `draftError` da edição (desabilita `Salvar`) e em `ProfileProposal` (aviso e `blocked` desabilitam `Aceitar`); `Cancelar` continua sempre habilitado. O texto visível, escolhido pelo dono nesta sessão, é `perfil acima do teto de 1 MiB (1048576 bytes); reduza o texto`; a mesma checagem vale para a edição normal (escolha do dono).
+- O Rust não mudou: `ProfileError::Format` continua com o texto genérico, inclusive nos caminhos fora da tela (leitura de banco editado à mão, resposta da IA acima do teto, comandos chamados diretamente); a tela é rede de UX, não fronteira de segurança (o Rust rejeita de novo em `profile_from_value`/`profile_to_bytes`).
+- `src-tauri/tests/config.rs` prende a constante e o literal de `app/src/profile.ts` aos do Rust (`MAX_PROFILE_BYTES == 1024 * 1024`); `app/src/profile.test.ts` cobre limite exato, +1 byte e UTF-8 (2/3/4 bytes); `Profile.test.tsx` cobre edição e proposta acima do teto, ordem do aviso e `Cancelar`.
+- O P-17 (31) restante fica parcialmente coberto: pela tela de edição/proposta, acima de 1 MiB agora nomeia o teto; no Rust e nos demais caminhos segue `Format`.
+
 ## Consequências
 - A fatia 4c entrega o backend do perfil, mas nenhuma tela o chamava (a tela veio na 4d-1 e na 4d-2); o `refresh` do app e o `npm test` permanecem como estavam. A API dos comandos é a que a 4d vai consumir; o JSON do perfil é o mesmo tipo em `load_profile`/`generate_profile`/`save_profile`.
 - O `src-tauri/Cargo.lock` cresce com as dependências já presentes no lock da raiz via `herald-ai` (reqwest/OpenSSL/zbus/keyring-core); o `libsqlite3-sys` continua o mesmo dos dois locks. O job `desktop` passa a compilar `herald-ai` e `herald-analysis`; o `desktop-audit` passa a olhar esses crates no lock da casca.
