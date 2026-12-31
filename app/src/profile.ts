@@ -107,7 +107,7 @@ export function profileInvalidText(profile: ProductProfile): string | null {
   for (const section of Object.keys(FIELD_LABELS) as (keyof ProductProfile)[]) {
     const fields = profile[section] as Record<string, Statement | Statement[]>;
     const labels = FIELD_LABELS[section] as Record<string, string>;
-    for (const field of Object.keys(labels)) {
+    for (const field of Object.keys(labels).reverse()) {
       const at = `${section}.${field}`;
       const value = fields[field]!;
       if (Array.isArray(value)) {
