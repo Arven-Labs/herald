@@ -129,34 +129,38 @@ pub enum GenerateError {
     InvalidMarketing,
 }
 
-/// O texto de resposta inválida: forma/tamanho mantém o texto genérico; campo vazio ou com NUL
-/// nomeia o campo e o motivo, no mesmo padrão do erro do perfil salvo.
-fn invalid_reply_text(subject: &str, adjective: &str, error: &ProfileError) -> String {
-    match error {
-        ProfileError::Format => {
-            format!("o provedor devolveu {subject} fora do formato esperado; nada foi gravado")
-        }
-        ProfileError::Empty(field) => format!(
-            "o provedor devolveu {subject} {adjective} ({field}): texto vazio; nada foi gravado"
-        ),
-        ProfileError::InvalidChar(field) => format!(
-            "o provedor devolveu {subject} {adjective} ({field}): contém caractere inválido; nada foi gravado"
-        ),
-    }
-}
-
 impl fmt::Display for GenerateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ProviderConfig(error) => error.fmt(f),
             Self::Request(error) => error.fmt(f),
             Self::Provider(error) => error.fmt(f),
-            Self::InvalidReply(error) => {
-                f.write_str(&invalid_reply_text("um perfil", "inválido", error))
-            }
-            Self::InvalidSection(error) => {
-                f.write_str(&invalid_reply_text("uma seção", "inválida", error))
-            }
+            Self::InvalidReply(error) => match error {
+                ProfileError::Format => f.write_str(
+                    "o provedor devolveu um perfil fora do formato esperado; nada foi gravado",
+                ),
+                ProfileError::Empty(field) => write!(
+                    f,
+                    "o provedor devolveu um perfil inválido ({field}): texto vazio; nada foi gravado"
+                ),
+                ProfileError::InvalidChar(field) => write!(
+                    f,
+                    "o provedor devolveu um perfil inválido ({field}): contém caractere inválido; nada foi gravado"
+                ),
+            },
+            Self::InvalidSection(error) => match error {
+                ProfileError::Format => f.write_str(
+                    "o provedor devolveu uma seção fora do formato esperado; nada foi gravado",
+                ),
+                ProfileError::Empty(field) => write!(
+                    f,
+                    "o provedor devolveu uma seção inválida ({field}): texto vazio; nada foi gravado"
+                ),
+                ProfileError::InvalidChar(field) => write!(
+                    f,
+                    "o provedor devolveu uma seção inválida ({field}): contém caractere inválido; nada foi gravado"
+                ),
+            },
             Self::InvalidMarketing => f.write_str(
                 "o provedor devolveu textos fora do formato esperado; tente de novo ou use outro modelo",
             ),
@@ -415,7 +419,7 @@ pub(crate) async fn send(
 ///
 /// # Errors
 /// Configuração inválida, prévia/varredura inválida, erro do provedor (`openai::Error`) ou
-/// resposta fora do formato do perfil.
+/// resposta inválida do perfil (forma, JSON, tamanho ou campo vazio/NUL).
 pub async fn complete_profile(
     config: &ProviderConfig,
     collected: &Collected,
