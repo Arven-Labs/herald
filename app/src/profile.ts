@@ -115,7 +115,7 @@ export function profileInvalidText(profile: ProductProfile): string | null {
           if (RUST_WHITESPACE.test(statement.text)) {
             return `perfil inválido (${at}[${index}]): texto vazio`;
           }
-          if (statement.text.includes("\0")) {
+          if (statement.text.includes("\u0001")) {
             return `perfil inválido (${at}[${index}]): contém caractere inválido`;
           }
         }
