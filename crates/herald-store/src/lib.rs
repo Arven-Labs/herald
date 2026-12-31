@@ -175,35 +175,42 @@ const SETTINGS_COLUMNS: [Column; 2] = [
     },
 ];
 
+/// Só os objetos esperados (tabelas), sem view, trigger nem índice explícito.
 fn has_only_tables(conn: &Connection, expected: &[&str]) -> Result<bool, Error> {
     let mut stmt = conn
         .prepare(
-            "SELECT name FROM sqlite_master \
-             WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+            "SELECT type, name FROM sqlite_master \
+             WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
         )
         .map_err(|e| header_error(&e))?;
-    let names: Vec<String> = stmt
-        .query_map([], |row| row.get(0))
+    let objects: Vec<(String, String)> = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
         .map_err(|e| header_error(&e))?
         .collect::<Result<_, _>>()
         .map_err(|e| header_error(&e))?;
-    Ok(names.len() == expected.len()
-        && expected
-            .iter()
-            .all(|want| names.iter().any(|name| name == want)))
+    Ok(objects.len() == expected.len()
+        && objects.iter().all(|(kind, name)| {
+            kind == "table" && expected.iter().any(|want| name.eq_ignore_ascii_case(want))
+        }))
 }
 
 fn table_has_columns(conn: &Connection, table: &str, expected: &[Column]) -> Result<bool, Error> {
     let mut stmt = conn
-        .prepare(&format!("PRAGMA table_info({table})"))
+        .prepare(
+            "SELECT name, type, \"notnull\", dflt_value, pk, hidden \
+             FROM pragma_table_xinfo(?1) ORDER BY cid",
+        )
         .map_err(|e| header_error(&e))?;
-    let columns: Vec<(String, String, bool, Option<String>, i64)> = stmt
-        .query_map([], |row| {
+    let columns: Vec<(String, String, bool, Option<String>, i64, i64)> = stmt
+        .query_map([table], |row| {
             Ok((
+                row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, i64>(3)? != 0,
-                row.get::<_, Option<String>>(4)?,
+                row.get::<_, i64>(2)? != 0,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, i64>(4)?,
                 row.get::<_, i64>(5)?,
             ))
         })
@@ -211,16 +218,139 @@ fn table_has_columns(conn: &Connection, table: &str, expected: &[Column]) -> Res
         .collect::<Result<_, _>>()
         .map_err(|e| header_error(&e))?;
     Ok(columns.len() == expected.len()
-        && columns
-            .iter()
-            .zip(expected)
-            .all(|((name, kind, not_null, default, pk), want)| {
-                name.eq_ignore_ascii_case(want.name)
+        && columns.iter().zip(expected).all(
+            |((name, kind, not_null, default, pk, hidden), want)| {
+                *hidden == 0
+                    && name.eq_ignore_ascii_case(want.name)
                     && kind.eq_ignore_ascii_case(want.kind)
                     && *not_null == want.not_null
                     && default.as_deref() == want.default
                     && *pk == want.pk
-            }))
+            },
+        ))
+}
+
+fn table_indexes(
+    conn: &Connection,
+    table: &str,
+) -> Result<Vec<(String, bool, String, bool)>, Error> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT name, \"unique\", origin, partial \
+             FROM pragma_index_list(?1) ORDER BY seq",
+        )
+        .map_err(|e| header_error(&e))?;
+    let indexes = stmt
+        .query_map([table], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)? != 0,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)? != 0,
+            ))
+        })
+        .map_err(|e| header_error(&e))?
+        .collect::<Result<_, _>>()
+        .map_err(|e| header_error(&e))?;
+    Ok(indexes)
+}
+
+fn index_columns(conn: &Connection, index: &str) -> Result<Vec<Option<String>>, Error> {
+    let mut stmt = conn
+        .prepare("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")
+        .map_err(|e| header_error(&e))?;
+    let columns = stmt
+        .query_map([index], |row| row.get::<_, Option<String>>(0))
+        .map_err(|e| header_error(&e))?
+        .collect::<Result<_, _>>()
+        .map_err(|e| header_error(&e))?;
+    Ok(columns)
+}
+
+/// Os índices da tabela são exatamente os esperados: único, origem, não parcial e colunas.
+fn indexes_match(
+    conn: &Connection,
+    table: &str,
+    expected: &[(bool, &str, &[&str])],
+) -> Result<bool, Error> {
+    let indexes = table_indexes(conn, table)?;
+    if indexes.len() != expected.len() {
+        return Ok(false);
+    }
+    for (name, unique, origin, partial) in indexes {
+        let columns = index_columns(conn, &name)?;
+        let matched = expected
+            .iter()
+            .any(|(want_unique, want_origin, want_columns)| {
+                *want_unique == unique
+                    && origin == *want_origin
+                    && !partial
+                    && columns.len() == want_columns.len()
+                    && columns
+                        .iter()
+                        .zip(want_columns.iter())
+                        .all(|(got, want)| got.as_deref() == Some(*want))
+            });
+        if !matched {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Tokens do SQL, em maiúsculas, descartando comentários e literais/identificadores entre aspas.
+fn sql_tokens(sql: &str) -> Vec<String> {
+    let bytes = sql.as_bytes();
+    let mut tokens = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'-' if bytes.get(i + 1) == Some(&b'-') => {
+                i += 2;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                i += 2;
+                while i < bytes.len() && !(bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/')) {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+            }
+            b'\'' | b'"' | b'`' => {
+                let quote = bytes[i];
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == quote {
+                        if bytes.get(i + 1) == Some(&quote) {
+                            i += 2;
+                            continue;
+                        }
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            b'[' => {
+                i += 1;
+                while i < bytes.len() && bytes[i] != b']' {
+                    i += 1;
+                }
+                i = (i + 1).min(bytes.len());
+            }
+            c if c.is_ascii_alphanumeric() || c == b'_' => {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                tokens.push(String::from_utf8_lossy(&bytes[start..i]).to_ascii_uppercase());
+            }
+            _ => i += 1,
+        }
+    }
+    tokens
 }
 
 fn projects_has_autoincrement(conn: &Connection) -> Result<bool, Error> {
@@ -233,13 +363,16 @@ fn projects_has_autoincrement(conn: &Connection) -> Result<bool, Error> {
         .optional()
         .map_err(|e| header_error(&e))?;
     Ok(sql.is_some_and(|sql| {
-        sql.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            .any(|token| token.eq_ignore_ascii_case("AUTOINCREMENT"))
+        let tokens = sql_tokens(&sql);
+        tokens.windows(3).any(|window| {
+            window[0] == "PRIMARY" && window[1] == "KEY" && window[2] == "AUTOINCREMENT"
+        })
     }))
 }
 
 fn validate_projects(conn: &Connection) -> Result<(), Error> {
     if !table_has_columns(conn, "projects", &PROJECTS_COLUMNS)?
+        || !indexes_match(conn, "projects", &[(true, "u", &["root"])])?
         || !projects_has_autoincrement(conn)?
     {
         return Err(Error::NotADatabase);
@@ -248,14 +381,17 @@ fn validate_projects(conn: &Connection) -> Result<(), Error> {
 }
 
 /// Confere o esquema inteiro da versão atual: as três tabelas, as colunas com tipo, `NOT NULL`,
-/// default e chave primária, e `AUTOINCREMENT` em `projects` (id não pode ser reaproveitado).
+/// default e chave primária (sem coluna gerada), os índices únicos esperados e `AUTOINCREMENT` em
+/// `projects` (id não pode ser reaproveitado).
 fn validate_schema(conn: &Connection) -> Result<(), Error> {
     if !has_only_tables(conn, &["projects", "profiles", "settings"])? {
         return Err(Error::NotADatabase);
     }
     validate_projects(conn)?;
     if !table_has_columns(conn, "profiles", &PROFILES_COLUMNS)?
+        || !indexes_match(conn, "profiles", &[])?
         || !table_has_columns(conn, "settings", &SETTINGS_COLUMNS)?
+        || !indexes_match(conn, "settings", &[(true, "pk", &["key"])])?
     {
         return Err(Error::NotADatabase);
     }

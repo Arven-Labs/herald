@@ -65,23 +65,31 @@ fn mode(path: &Path) -> u32 {
     fs::metadata(path).expect("metadata").permissions().mode() & 0o777
 }
 
-/// Cria um banco cru com `schema` e confere que o `Store::open` o recusa sem tocar no arquivo.
-fn refused_untouched(schema: &str, label: &str) {
+/// Cria um banco cru com `schema` e confere que o `Store::open` o recusa sem alterar o conteúdo.
+fn refused_untouched(schema: &str, label: &str) -> Result<(), String> {
     let tmp = Tmp::new();
     let dir = tmp.data();
-    fs::create_dir(&dir).expect("pasta");
-    raw(&dir).execute_batch(schema).expect("banco cru");
-    let before = fs::read(dir.join(DB_FILE)).expect("ler antes");
-    assert_eq!(
-        Store::open(&dir).err(),
-        Some(Error::NotADatabase),
-        "{label}: abrir um esquema inválido tem de ser NotADatabase"
-    );
-    assert_eq!(
-        fs::read(dir.join(DB_FILE)).expect("ler depois"),
-        before,
-        "{label}: o banco recusado não pode ser alterado"
-    );
+    fs::create_dir(&dir).map_err(|e| format!("{label}: pasta: {e}"))?;
+    raw(&dir)
+        .execute_batch(schema)
+        .map_err(|e| format!("{label}: banco cru: {e}"))?;
+    let before = fs::read(dir.join(DB_FILE)).map_err(|e| format!("{label}: ler antes: {e}"))?;
+    let got = Store::open(&dir).err();
+    if got != Some(Error::NotADatabase) {
+        return Err(format!("{label}: esperado NotADatabase, veio {got:?}"));
+    }
+    let after = fs::read(dir.join(DB_FILE)).map_err(|e| format!("{label}: ler depois: {e}"))?;
+    if after != before {
+        return Err(format!("{label}: o banco recusado foi alterado"));
+    }
+    Ok(())
+}
+
+fn refused_each(cases: Vec<(&str, String)>) -> Vec<String> {
+    cases
+        .into_iter()
+        .filter_map(|(label, schema)| refused_untouched(&schema, label).err())
+        .collect()
 }
 
 const PROJECTS: &str =
@@ -358,6 +366,15 @@ fn a_foreign_database_with_tables_and_user_version_0_is_refused_and_left_untouch
 }
 
 #[test]
+fn a_foreign_database_with_a_view_and_user_version_0_is_refused_and_left_untouched() {
+    let errados = refused_each(vec![(
+        "view em v0",
+        "CREATE VIEW v AS SELECT 1;".to_string(),
+    )]);
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+#[test]
 fn a_foreign_database_declaring_version_1_is_refused_and_left_untouched() {
     let tmp = Tmp::new();
     let dir = tmp.data();
@@ -374,46 +391,77 @@ fn a_foreign_database_declaring_version_1_is_refused_and_left_untouched() {
 
 #[test]
 fn a_version_1_database_with_a_foreign_table_or_wrong_columns_is_refused() {
-    for schema in [
-        "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE); \
-         CREATE TABLE outra(x); PRAGMA user_version = 1;",
-        "CREATE TABLE projects(x BLOB NOT NULL); PRAGMA user_version = 1;",
-    ] {
-        let tmp = Tmp::new();
-        let dir = tmp.data();
-        fs::create_dir(&dir).expect("pasta");
-        raw(&dir).execute_batch(schema).expect("banco v1 estranho");
-        let before = fs::read(dir.join(DB_FILE)).expect("ler antes");
-
-        assert_eq!(Store::open(&dir).unwrap_err(), Error::NotADatabase);
-
-        assert_eq!(fs::read(dir.join(DB_FILE)).expect("ler depois"), before);
-    }
+    let cases = vec![
+        (
+            "tabela estranha",
+            format!("{PROJECTS} CREATE TABLE outra(x); PRAGMA user_version = 1;"),
+        ),
+        (
+            "colunas erradas",
+            "CREATE TABLE projects(x BLOB NOT NULL); PRAGMA user_version = 1;".to_string(),
+        ),
+        (
+            "sem projects",
+            "PRAGMA user_version = 1;".to_string(),
+        ),
+        (
+            "view estranha",
+            format!("{PROJECTS} CREATE VIEW outra AS SELECT 1; PRAGMA user_version = 1;"),
+        ),
+        (
+            "view chamada profiles",
+            format!("{PROJECTS} CREATE VIEW profiles AS SELECT 1; PRAGMA user_version = 1;"),
+        ),
+        (
+            "trigger estranho",
+            format!(
+                "{PROJECTS} CREATE TRIGGER t AFTER INSERT ON projects BEGIN DELETE FROM projects; END; PRAGMA user_version = 1;"
+            ),
+        ),
+        (
+            "índice explícito",
+            format!("{PROJECTS} CREATE INDEX idx ON projects(root); PRAGMA user_version = 1;"),
+        ),
+    ];
+    let errados = refused_each(cases);
+    assert!(errados.is_empty(), "{errados:#?}");
 }
 
 #[test]
 fn a_version_1_database_with_wrong_types_or_no_autoincrement_is_refused() {
-    for (label, schema) in [
+    let cases = vec![
         (
             "root TEXT",
-            "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root TEXT NOT NULL UNIQUE); PRAGMA user_version = 1;",
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root TEXT NOT NULL UNIQUE); PRAGMA user_version = 1;".to_string(),
         ),
         (
             "sem AUTOINCREMENT",
-            "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE); PRAGMA user_version = 1;",
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE); PRAGMA user_version = 1;".to_string(),
         ),
         (
             "root nullable",
-            "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB UNIQUE); PRAGMA user_version = 1;",
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB UNIQUE); PRAGMA user_version = 1;".to_string(),
         ),
-    ] {
-        refused_untouched(schema, label);
-    }
+        (
+            "sem UNIQUE em root",
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL); PRAGMA user_version = 1;".to_string(),
+        ),
+        (
+            "AUTOINCREMENT em literal CHECK",
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE, CHECK(root <> 'AUTOINCREMENT')); PRAGMA user_version = 1;".to_string(),
+        ),
+        (
+            "AUTOINCREMENT em nome entre aspas",
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE, CONSTRAINT \"AUTOINCREMENT\" CHECK(1)); PRAGMA user_version = 1;".to_string(),
+        ),
+    ];
+    let errados = refused_each(cases);
+    assert!(errados.is_empty(), "{errados:#?}");
 }
 
 #[test]
 fn a_version_2_database_with_missing_or_foreign_tables_is_refused() {
-    let cases = [
+    let cases = vec![
         (
             "sem profiles/settings",
             format!("{PROJECTS} PRAGMA user_version = 2;"),
@@ -423,20 +471,41 @@ fn a_version_2_database_with_missing_or_foreign_tables_is_refused() {
             format!("{PROFILES} {SETTINGS} PRAGMA user_version = 2;"),
         ),
         (
+            "sem tabela nenhuma",
+            "PRAGMA user_version = 2;".to_string(),
+        ),
+        (
             "tabela estranha",
             format!(
                 "{PROJECTS} {PROFILES} {SETTINGS} CREATE TABLE outra(x); PRAGMA user_version = 2;"
             ),
         ),
+        (
+            "view estranha",
+            format!(
+                "{PROJECTS} {PROFILES} {SETTINGS} CREATE VIEW v AS SELECT 1; PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "trigger em projects",
+            format!(
+                "{PROJECTS} {PROFILES} {SETTINGS} CREATE TRIGGER t AFTER INSERT ON projects BEGIN DELETE FROM projects WHERE id = NEW.id; END; PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "índice explícito",
+            format!(
+                "{PROJECTS} {PROFILES} {SETTINGS} CREATE INDEX idx ON projects(root); PRAGMA user_version = 2;"
+            ),
+        ),
     ];
-    for (label, schema) in cases {
-        refused_untouched(&schema, label);
-    }
+    let errados = refused_each(cases);
+    assert!(errados.is_empty(), "{errados:#?}");
 }
 
 #[test]
 fn a_version_2_database_with_wrong_columns_defaults_or_no_autoincrement_is_refused() {
-    let cases = [
+    let cases = vec![
         (
             "projects.id sem AUTOINCREMENT",
             format!(
@@ -456,6 +525,36 @@ fn a_version_2_database_with_wrong_columns_defaults_or_no_autoincrement_is_refus
             ),
         ),
         (
+            "projects.root sem UNIQUE",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "AUTOINCREMENT só em comentário",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY /* AUTOINCREMENT */, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "AUTOINCREMENT só em literal CHECK",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE, CHECK(root <> 'AUTOINCREMENT')); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "AUTOINCREMENT só em nome entre aspas",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE, CONSTRAINT \"AUTOINCREMENT\" CHECK(1)); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "projects com coluna gerada",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE, extra TEXT GENERATED ALWAYS AS ('x') VIRTUAL); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
             "profiles.data TEXT",
             format!(
                 "{PROJECTS} CREATE TABLE profiles(project_id INTEGER PRIMARY KEY, data TEXT NOT NULL, first_send INTEGER NOT NULL DEFAULT 0); {SETTINGS} PRAGMA user_version = 2;"
@@ -465,6 +564,24 @@ fn a_version_2_database_with_wrong_columns_defaults_or_no_autoincrement_is_refus
             "profiles.first_send sem default",
             format!(
                 "{PROJECTS} CREATE TABLE profiles(project_id INTEGER PRIMARY KEY, data BLOB NOT NULL, first_send INTEGER NOT NULL); {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "profiles.first_send com default errado",
+            format!(
+                "{PROJECTS} CREATE TABLE profiles(project_id INTEGER PRIMARY KEY, data BLOB NOT NULL, first_send INTEGER NOT NULL DEFAULT 1); {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "profiles.project_id sem PK",
+            format!(
+                "{PROJECTS} CREATE TABLE profiles(project_id INTEGER, data BLOB NOT NULL, first_send INTEGER NOT NULL DEFAULT 0); {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "profiles.data UNIQUE extra",
+            format!(
+                "{PROJECTS} CREATE TABLE profiles(project_id INTEGER PRIMARY KEY, data BLOB NOT NULL UNIQUE, first_send INTEGER NOT NULL DEFAULT 0); {SETTINGS} PRAGMA user_version = 2;"
             ),
         ),
         (
@@ -480,9 +597,22 @@ fn a_version_2_database_with_wrong_columns_defaults_or_no_autoincrement_is_refus
             ),
         ),
     ];
-    for (label, schema) in cases {
-        refused_untouched(&schema, label);
-    }
+    let errados = refused_each(cases);
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+#[test]
+fn a_version_2_database_with_the_expected_schema_opens() {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    raw(&dir)
+        .execute_batch(&format!(
+            "{PROJECTS} {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+        ))
+        .expect("banco v2 cru");
+    let store = open(&dir);
+    assert!(store.list().expect("list").is_empty());
 }
 
 #[test]
