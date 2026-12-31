@@ -104,7 +104,7 @@ const RUST_WHITESPACE = /^\p{White_Space}*$/u;
 
 /** O mesmo texto que o Rust devolve para a primeira afirmação inválida, na ordem do perfil. */
 export function profileInvalidText(profile: ProductProfile): string | null {
-  for (const section of Object.keys(FIELD_LABELS) as (keyof ProductProfile)[]) {
+  for (const section of (Object.keys(FIELD_LABELS) as (keyof ProductProfile)[]).reverse()) {
     const fields = profile[section] as Record<string, Statement | Statement[]>;
     const labels = FIELD_LABELS[section] as Record<string, string>;
     for (const field of Object.keys(labels)) {
