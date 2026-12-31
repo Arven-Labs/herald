@@ -608,6 +608,65 @@ fn warnings_come_in_a_fixed_order_and_escape_paths() {
 }
 
 #[test]
+fn shot_warnings_are_kept_when_the_write_is_refused() {
+    let dir = TempDir::new();
+    let carved = dir.path().join("perfil\u{202e}");
+    let leftover_escaped = escape(carved.as_os_str().as_bytes());
+    let expected_warnings = vec![
+        "2 pedidos da página foram barrados; o print pode estar incompleto".to_owned(),
+        "a página é mais alta que 16384 px; o print foi cortado".to_owned(),
+        format!(
+            "não consegui apagar o perfil temporário; apague a pasta: \u{2068}{leftover_escaped}\u{2069}"
+        ),
+    ];
+    let shot = || Report {
+        result: Ok(Capture {
+            png: b"x".to_vec(),
+            blocked: 2,
+            height_capped: true,
+        }),
+        leftover: Some(carved.clone()),
+    };
+    let guard = CaptureGuard::default();
+
+    // A captura rodou, mas a gravação falhou: os avisos daquele print continuam na recusa.
+    let missing = dir.path().join("nao-existe").join("captura.png");
+    let reply = capture_with(
+        &guard,
+        &input("https://exemplo.test/"),
+        |_target| Some(missing.clone()),
+        |_target, _options| shot(),
+    );
+    assert_eq!(
+        reply,
+        CaptureReply::Refused {
+            text: write_failed_text(&missing),
+            warnings: expected_warnings.clone(),
+        }
+    );
+
+    // O destino aparece durante a captura: a recusa por existente também traz os avisos.
+    let raced = dir.path().join("corrida.png");
+    let reply = capture_with(
+        &guard,
+        &input("https://exemplo.test/"),
+        |_target| Some(raced.clone()),
+        |_target, _options| {
+            fs::write(&raced, b"outro").expect("plantar destino");
+            shot()
+        },
+    );
+    assert_eq!(
+        reply,
+        CaptureReply::Refused {
+            text: exists_text(&raced),
+            warnings: expected_warnings,
+        }
+    );
+    assert_eq!(fs::read(&raced).expect("ler"), b"outro");
+}
+
+#[test]
 fn bidi_letters_in_capture_paths_stay_inside_the_isolate() {
     let path = Path::new("/x/\u{2068}שלום\u{202e}\u{2066}\u{2069}/a");
     let escaped = escape(path.as_os_str().as_bytes());
