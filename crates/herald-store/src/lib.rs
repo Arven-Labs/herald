@@ -180,7 +180,7 @@ fn has_only_tables(conn: &Connection, expected: &[&str]) -> Result<bool, Error> 
     let mut stmt = conn
         .prepare(
             "SELECT type, name FROM sqlite_master \
-             WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+             WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
         )
         .map_err(|e| header_error(&e))?;
     let objects: Vec<(String, String)> = stmt
