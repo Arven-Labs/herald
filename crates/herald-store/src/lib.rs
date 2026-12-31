@@ -311,7 +311,7 @@ fn sql_tokens(sql: &str) -> Vec<String> {
                     i += 1;
                 }
             }
-            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+            b'/' if bytes.get(i + 1) == Some(&b'!') => {
                 i += 2;
                 while i < bytes.len() && !(bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/')) {
                     i += 1;
