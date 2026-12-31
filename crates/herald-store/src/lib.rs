@@ -412,7 +412,6 @@ fn validate_schema(conn: &Connection) -> Result<(), Error> {
     if !table_has_columns(conn, "profiles", &PROFILES_COLUMNS)?
         || !indexes_match(conn, "profiles", &[])?
         || !table_has_columns(conn, "settings", &SETTINGS_COLUMNS)?
-        || !indexes_match(conn, "settings", &[(true, "pk", &["key"])])?
     {
         return Err(Error::NotADatabase);
     }
