@@ -428,5 +428,5 @@ pub async fn complete_profile(
     validate_provider(config).map_err(GenerateError::ProviderConfig)?;
     let request = build_request(collected, config).map_err(GenerateError::Request)?;
     let reply = send(config, &request, api_key).await?;
-    parse_reply(&reply).map_err(GenerateError::InvalidReply)
+    parse_reply(&reply).map_err(|_| GenerateError::InvalidReply(ProfileError::Format))
 }
