@@ -24,8 +24,8 @@ const EDITABLE = "input, textarea, select";
 export const takeFocus = (element: HTMLElement | null) => {
   if (element === null) return;
   const active = document.activeElement;
-  if (active instanceof HTMLElement && active.matches(EDITABLE)) return;
   element.focus();
+  if (active instanceof HTMLElement && active.matches(EDITABLE)) return;
 };
 
 export function ProfileProposal({ section, before, after, saving, error, onAccept, onCancel }: Props) {
