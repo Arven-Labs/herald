@@ -121,7 +121,7 @@ export function profileInvalidText(profile: ProductProfile): string | null {
         }
       } else {
         if (RUST_WHITESPACE.test(value.text)) return `perfil inválido (${at}): texto vazio`;
-        if (value.text.includes("\0")) return `perfil inválido (${at}): contém caractere inválido`;
+        if (value.text.includes("\u0001")) return `perfil inválido (${at}): contém caractere inválido`;
       }
     }
   }
