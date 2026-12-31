@@ -20,7 +20,7 @@ import {
 } from "./api";
 import type { LimitsInput } from "./limits";
 import { MarketingPanel, type Exported } from "./MarketingPanel";
-import { hasEmptyText, sameContent, SECTION_LABELS } from "./profile";
+import { profileInvalidText, sameContent, SECTION_LABELS } from "./profile";
 import { ProfileEditor } from "./ProfileEditor";
 import { ProfileProposal, takeFocus } from "./ProfileProposal";
 import { ProfileView } from "./ProfileView";
@@ -358,6 +358,8 @@ export function ProjectProfile(props: Props) {
       : null;
   // Sem perfil, ou sem ter conseguido relê-lo, não há do que partir para regenerar uma seção.
   const noBase = shown?.section !== undefined && (reading || loadError !== null || profile == null);
+  // O mesmo texto que o Rust dará, sem precisar da ida ao Rust para descobrir o campo.
+  const draftError = edit !== null && edit.section === undefined ? profileInvalidText(edit.draft) : null;
 
   return (
     <div className="mt-3 text-sm">
@@ -421,7 +423,7 @@ export function ProjectProfile(props: Props) {
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={saving || hasEmptyText(edit.draft)}
+                disabled={saving || draftError !== null}
                 onClick={() => void save(edit)}
                 className={BUTTON}
               >
@@ -432,9 +434,9 @@ export function ProjectProfile(props: Props) {
                 Cancelar
               </button>
             </div>
-            {hasEmptyText(edit.draft) && (
+            {draftError !== null && (
               <p role="status" className="mt-2 text-amber-400">
-                preencha ou remova os campos vazios antes de salvar
+                {draftError}
               </p>
             )}
             {saveError !== null && <p role="status" className="mt-2 text-amber-400">{saveError}</p>}

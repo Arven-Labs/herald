@@ -242,9 +242,9 @@ pub(crate) fn item_ok(item: &str) -> bool {
 /// `ProfileError` fora da forma exata ou dos limites.
 pub fn parse_marketing(content: &str) -> Result<MarketingPack, ProfileError> {
     if content.len() > MAX_PROFILE_BYTES {
-        return Err(ProfileError);
+        return Err(ProfileError::Format);
     }
-    let pack: MarketingPack = serde_json::from_str(content).map_err(|_| ProfileError)?;
+    let pack: MarketingPack = serde_json::from_str(content).map_err(|_| ProfileError::Format)?;
     let MarketingPack {
         headlines,
         subheadlines,
@@ -271,7 +271,7 @@ pub fn parse_marketing(content: &str) -> Result<MarketingPack, ProfileError> {
         .iter()
         .all(|list| list.len() <= MAX_ITEMS && list.iter().all(|item| item_ok(item)));
     if !within_limits || lists.iter().all(|list| list.is_empty()) {
-        return Err(ProfileError);
+        return Err(ProfileError::Format);
     }
     Ok(pack)
 }

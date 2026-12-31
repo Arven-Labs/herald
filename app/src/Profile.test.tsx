@@ -1577,7 +1577,6 @@ describe("o perfil na tela", () => {
 
 const EDIT_CONFLICT =
   "o perfil salvo mudou: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual";
-const EMPTY_FIELDS = "preencha ou remova os campos vazios antes de salvar";
 
 const editor = (label: string) => screen.getByLabelText(label) as HTMLTextAreaElement;
 const basis = (label: string) => screen.getByLabelText(`Selo de ${label}`) as HTMLSelectElement;
@@ -1653,13 +1652,67 @@ describe("editar o perfil", () => {
     ]);
   });
 
-  it.each(["Nome do produto", "Casos de uso 1"])("%s só com espaços impede salvar e avisa", async (label) => {
+  it.each([
+    ["Nome do produto", "identity.product_name"],
+    ["Casos de uso 1", "problem_and_solution.main_use_cases[0]"],
+  ])("%s só com espaços impede salvar e avisa", async (label, path) => {
     await openEditor();
     expect(button("Salvar")).toBeEnabled();
-    expect(screen.queryByText(EMPTY_FIELDS)).not.toBeInTheDocument();
+    expect(screen.queryByText(/perfil inválido/)).not.toBeInTheDocument();
     await rewrite(label, "   ");
     expect(button("Salvar")).toBeDisabled();
-    expect(screen.getByText(EMPTY_FIELDS)).toBeInTheDocument();
+    expect(screen.getByText(`perfil inválido (${path}): texto vazio`)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Nome do produto", "identity.product_name"],
+    ["Casos de uso 1", "problem_and_solution.main_use_cases[0]"],
+    ["Casos de uso 2", "problem_and_solution.main_use_cases[1]"],
+  ])("%s só com U+0085 impede salvar e nomeia a chave", async (label, path) => {
+    await openEditor();
+    expect(button("Salvar")).toBeEnabled();
+    expect(screen.queryByText(/perfil inválido/)).not.toBeInTheDocument();
+    fireEvent.change(editor(label), { target: { value: "\u0085" } });
+    expect(button("Salvar")).toBeDisabled();
+    expect(screen.getByText(`perfil inválido (${path}): texto vazio`)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Nome do produto", "identity.product_name"],
+    ["Casos de uso 1", "problem_and_solution.main_use_cases[0]"],
+    ["Casos de uso 2", "problem_and_solution.main_use_cases[1]"],
+  ])("%s com NUL impede salvar e nomeia a chave", async (label, path) => {
+    await openEditor();
+    fireEvent.change(editor(label), { target: { value: "loja\u0000x" } });
+    expect(button("Salvar")).toBeDisabled();
+    expect(screen.getByText(`perfil inválido (${path}): contém caractere inválido`)).toBeInTheDocument();
+  });
+
+  it("U+FEFF não conta como vazio (o trim do Rust não o tira)", async () => {
+    await openEditor();
+    fireEvent.change(editor("Nome do produto"), { target: { value: "\uFEFF" } });
+    expect(button("Salvar")).toBeEnabled();
+    expect(screen.queryByText(/perfil inválido/)).not.toBeInTheDocument();
+  });
+
+  it("texto com espaços nas bordas continua salvável", async () => {
+    await openEditor();
+    fireEvent.change(editor("Nome do produto"), { target: { value: "  conteúdo  " } });
+    expect(button("Salvar")).toBeEnabled();
+    expect(screen.queryByText(/perfil inválido/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Descrição curta", "Nome do produto"],
+    ["Público-alvo", "Nome do produto"],
+  ])("com dois campos inválidos (%s e %s), avisa o primeiro na ordem do Rust", async (first, second) => {
+    await openEditor();
+    fireEvent.change(editor(first), { target: { value: "   " } });
+    fireEvent.change(editor(second), { target: { value: "a\u0000b" } });
+    expect(button("Salvar")).toBeDisabled();
+    expect(
+      screen.getByText("perfil inválido (identity.product_name): contém caractere inválido"),
+    ).toBeInTheDocument();
   });
 
   it("a recusa do Rust aparece e o que foi digitado fica, até cancelar", async () => {

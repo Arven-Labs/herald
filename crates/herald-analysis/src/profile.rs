@@ -133,73 +133,130 @@ pub struct ProductProfile {
     pub marketing_recommendations: MarketingRecommendations,
 }
 
-/// Erro fixo de forma do perfil (resposta da IA ou perfil editado).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProfileError;
+/// Erro de validação do perfil: forma/tamanho genérico ou afirmação inválida com o campo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProfileError {
+    /// Forma, tamanho ou JSON fora do esperado, sem um campo específico.
+    Format,
+    /// A afirmação em `<campo>` está vazia (só whitespace Unicode).
+    Empty(String),
+    /// A afirmação em `<campo>` contém NUL.
+    InvalidChar(String),
+}
 
 impl fmt::Display for ProfileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("o perfil do produto não está no formato esperado")
+        match self {
+            Self::Format => f.write_str("o perfil do produto não está no formato esperado"),
+            Self::Empty(field) => write!(f, "perfil inválido ({field}): texto vazio"),
+            Self::InvalidChar(field) => {
+                write!(f, "perfil inválido ({field}): contém caractere inválido")
+            }
+        }
     }
 }
 
 impl std::error::Error for ProfileError {}
 
-fn statement_ok(statement: &Statement) -> bool {
-    !statement.text.trim().is_empty() && !statement.text.contains('\0')
+enum TextProblem {
+    Empty,
+    Nul,
 }
 
-fn statements_ok(statements: &[Statement]) -> bool {
-    statements.iter().all(statement_ok)
+impl TextProblem {
+    fn into_error(self, field: String) -> ProfileError {
+        match self {
+            Self::Empty => ProfileError::Empty(field),
+            Self::Nul => ProfileError::InvalidChar(field),
+        }
+    }
+}
+
+fn text_problem(statement: &Statement) -> Option<TextProblem> {
+    if statement.text.trim().is_empty() {
+        Some(TextProblem::Empty)
+    } else if statement.text.contains('\0') {
+        Some(TextProblem::Nul)
+    } else {
+        None
+    }
+}
+
+fn check_field(statement: &Statement, prefix: &str, field: &str) -> Result<(), ProfileError> {
+    match text_problem(statement) {
+        Some(problem) => Err(problem.into_error(format!("{prefix}.{field}"))),
+        None => Ok(()),
+    }
+}
+
+fn check_list(statements: &[Statement], prefix: &str, field: &str) -> Result<(), ProfileError> {
+    for (index, statement) in statements.iter().enumerate() {
+        if let Some(problem) = text_problem(statement) {
+            return Err(problem.into_error(format!("{prefix}.{field}[{index}]")));
+        }
+    }
+    Ok(())
 }
 
 impl Identity {
-    fn is_valid(&self) -> bool {
-        statement_ok(&self.product_name)
-            && statement_ok(&self.short_description)
-            && statement_ok(&self.detailed_description)
-            && statement_ok(&self.product_category)
+    fn validate(&self, prefix: &str) -> Result<(), ProfileError> {
+        check_field(&self.product_name, prefix, "product_name")?;
+        check_field(&self.short_description, prefix, "short_description")?;
+        check_field(&self.detailed_description, prefix, "detailed_description")?;
+        check_field(&self.product_category, prefix, "product_category")
     }
 }
 
 impl ProblemAndSolution {
-    fn is_valid(&self) -> bool {
-        statement_ok(&self.main_problem)
-            && statement_ok(&self.proposed_solution)
-            && statements_ok(&self.main_use_cases)
+    fn validate(&self, prefix: &str) -> Result<(), ProfileError> {
+        check_field(&self.main_problem, prefix, "main_problem")?;
+        check_field(&self.proposed_solution, prefix, "proposed_solution")?;
+        check_list(&self.main_use_cases, prefix, "main_use_cases")
     }
 }
 
 impl Features {
-    fn is_valid(&self) -> bool {
-        statements_ok(&self.main_features)
-            && statements_ok(&self.secondary_features)
-            && statements_ok(&self.most_marketable_features)
+    fn validate(&self, prefix: &str) -> Result<(), ProfileError> {
+        check_list(&self.main_features, prefix, "main_features")?;
+        check_list(&self.secondary_features, prefix, "secondary_features")?;
+        check_list(
+            &self.most_marketable_features,
+            prefix,
+            "most_marketable_features",
+        )
     }
 }
 
 impl Audience {
-    fn is_valid(&self) -> bool {
-        statement_ok(&self.target_audience)
-            && statements_ok(&self.customer_profiles)
-            && statements_ok(&self.user_pain_points)
+    fn validate(&self, prefix: &str) -> Result<(), ProfileError> {
+        check_field(&self.target_audience, prefix, "target_audience")?;
+        check_list(&self.customer_profiles, prefix, "customer_profiles")?;
+        check_list(&self.user_pain_points, prefix, "user_pain_points")
     }
 }
 
 impl Positioning {
-    fn is_valid(&self) -> bool {
-        statements_ok(&self.differentiators)
-            && statements_ok(&self.evidenced_advantages)
-            && statement_ok(&self.suggested_positioning)
-            && statements_ok(&self.marketing_angles)
+    fn validate(&self, prefix: &str) -> Result<(), ProfileError> {
+        check_list(&self.differentiators, prefix, "differentiators")?;
+        check_list(&self.evidenced_advantages, prefix, "evidenced_advantages")?;
+        check_field(&self.suggested_positioning, prefix, "suggested_positioning")?;
+        check_list(&self.marketing_angles, prefix, "marketing_angles")
     }
 }
 
 impl MarketingRecommendations {
-    fn is_valid(&self) -> bool {
-        statements_ok(&self.advertising_approaches)
-            && statements_ok(&self.content_themes)
-            && statements_ok(&self.features_to_promote_first)
+    fn validate(&self, prefix: &str) -> Result<(), ProfileError> {
+        check_list(
+            &self.advertising_approaches,
+            prefix,
+            "advertising_approaches",
+        )?;
+        check_list(&self.content_themes, prefix, "content_themes")?;
+        check_list(
+            &self.features_to_promote_first,
+            prefix,
+            "features_to_promote_first",
+        )
     }
 }
 
@@ -207,25 +264,26 @@ impl ProductProfile {
     /// Regras semânticas que o `serde` não vê: nenhuma afirmação vazia ou com NUL.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        self.identity.is_valid()
-            && self.problem_and_solution.is_valid()
-            && self.features.is_valid()
-            && self.audience.is_valid()
-            && self.positioning.is_valid()
-            && self.marketing_recommendations.is_valid()
+        self.validate().is_ok()
+    }
+
+    fn validate(&self) -> Result<(), ProfileError> {
+        self.identity.validate("identity")?;
+        self.problem_and_solution.validate("problem_and_solution")?;
+        self.features.validate("features")?;
+        self.audience.validate("audience")?;
+        self.positioning.validate("positioning")?;
+        self.marketing_recommendations
+            .validate("marketing_recommendations")
     }
 }
 
 /// Valida a semântica de um perfil já montado.
 ///
 /// # Errors
-/// `ProfileError` se alguma afirmação estiver vazia ou contiver NUL.
+/// `ProfileError` se alguma afirmação estiver vazia ou contiver NUL, com o campo que falhou.
 pub fn validate_profile(profile: &ProductProfile) -> Result<(), ProfileError> {
-    if profile.is_valid() {
-        Ok(())
-    } else {
-        Err(ProfileError)
-    }
+    profile.validate()
 }
 
 /// Lê o conteúdo devolvido pela IA (`choices[0].message.content`), que precisa ser um objeto JSON
@@ -236,9 +294,10 @@ pub fn validate_profile(profile: &ProductProfile) -> Result<(), ProfileError> {
 /// acima de `MAX_PROFILE_BYTES`.
 pub fn parse_reply(content: &str) -> Result<ProductProfile, ProfileError> {
     if content.len() > MAX_PROFILE_BYTES {
-        return Err(ProfileError);
+        return Err(ProfileError::Format);
     }
-    let profile: ProductProfile = serde_json::from_str(content).map_err(|_| ProfileError)?;
+    let profile: ProductProfile =
+        serde_json::from_str(content).map_err(|_| ProfileError::Format)?;
     validate_profile(&profile)?;
     Ok(profile)
 }
@@ -249,27 +308,31 @@ pub fn parse_reply(content: &str) -> Result<ProductProfile, ProfileError> {
 /// `ProfileError` fora da forma exata da seção.
 pub fn parse_section(section: Section, content: &str) -> Result<Value, ProfileError> {
     if content.len() > MAX_PROFILE_BYTES {
-        return Err(ProfileError);
+        return Err(ProfileError::Format);
     }
     match section {
-        Section::Identity => checked(content, Identity::is_valid),
-        Section::ProblemAndSolution => checked(content, ProblemAndSolution::is_valid),
-        Section::Features => checked(content, Features::is_valid),
-        Section::Audience => checked(content, Audience::is_valid),
-        Section::Positioning => checked(content, Positioning::is_valid),
-        Section::MarketingRecommendations => checked(content, MarketingRecommendations::is_valid),
+        Section::Identity => checked(content, section, Identity::validate),
+        Section::ProblemAndSolution => checked(content, section, ProblemAndSolution::validate),
+        Section::Features => checked(content, section, Features::validate),
+        Section::Audience => checked(content, section, Audience::validate),
+        Section::Positioning => checked(content, section, Positioning::validate),
+        Section::MarketingRecommendations => {
+            checked(content, section, MarketingRecommendations::validate)
+        }
     }
 }
 
-fn checked<T>(content: &str, is_valid: fn(&T) -> bool) -> Result<Value, ProfileError>
+fn checked<T>(
+    content: &str,
+    section: Section,
+    validate: fn(&T, &str) -> Result<(), ProfileError>,
+) -> Result<Value, ProfileError>
 where
     T: DeserializeOwned + Serialize,
 {
-    let section: T = serde_json::from_str(content).map_err(|_| ProfileError)?;
-    if !is_valid(&section) {
-        return Err(ProfileError);
-    }
-    serde_json::to_value(&section).map_err(|_| ProfileError)
+    let parsed: T = serde_json::from_str(content).map_err(|_| ProfileError::Format)?;
+    validate(&parsed, section.key())?;
+    serde_json::to_value(&parsed).map_err(|_| ProfileError::Format)
 }
 
 /// Valida e serializa o perfil para o registro.
@@ -278,9 +341,9 @@ where
 /// `ProfileError` se o perfil for inválido ou a serialização passar de `MAX_PROFILE_BYTES`.
 pub fn profile_to_bytes(profile: &ProductProfile) -> Result<Vec<u8>, ProfileError> {
     validate_profile(profile)?;
-    let bytes = serde_json::to_vec(profile).map_err(|_| ProfileError)?;
+    let bytes = serde_json::to_vec(profile).map_err(|_| ProfileError::Format)?;
     if bytes.len() > MAX_PROFILE_BYTES {
-        return Err(ProfileError);
+        return Err(ProfileError::Format);
     }
     Ok(bytes)
 }
@@ -291,9 +354,10 @@ pub fn profile_to_bytes(profile: &ProductProfile) -> Result<Vec<u8>, ProfileErro
 /// `ProfileError` se o conteúdo guardado não for um perfil válido.
 pub fn profile_from_bytes(bytes: &[u8]) -> Result<ProductProfile, ProfileError> {
     if bytes.len() > MAX_PROFILE_BYTES {
-        return Err(ProfileError);
+        return Err(ProfileError::Format);
     }
-    let profile: ProductProfile = serde_json::from_slice(bytes).map_err(|_| ProfileError)?;
+    let profile: ProductProfile =
+        serde_json::from_slice(bytes).map_err(|_| ProfileError::Format)?;
     validate_profile(&profile)?;
     Ok(profile)
 }
@@ -334,9 +398,10 @@ fn value_within_limit(value: &Value) -> bool {
 /// perfil.
 pub fn profile_from_value(value: Value) -> Result<ProductProfile, ProfileError> {
     if !value_within_limit(&value) {
-        return Err(ProfileError);
+        return Err(ProfileError::Format);
     }
-    let profile: ProductProfile = serde_json::from_value(value).map_err(|_| ProfileError)?;
+    let profile: ProductProfile =
+        serde_json::from_value(value).map_err(|_| ProfileError::Format)?;
     validate_profile(&profile)?;
     Ok(profile)
 }

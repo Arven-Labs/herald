@@ -98,9 +98,32 @@ export function sameContent(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(right).length && keys.every((key) => sameContent(left[key], right[key]));
 }
 
-/** Alguma afirmação sem texto? O Rust recusaria o perfil. */
-export function hasEmptyText(profile: ProductProfile): boolean {
-  return Object.values(profile)
-    .flatMap((section) => Object.values(section as Record<string, Statement | Statement[]>).flat())
-    .some((statement) => statement.text.trim() === "");
+// O `str::trim()` do Rust usa Unicode White_Space: inclui U+0085 e não inclui U+FEFF, ao
+// contrário do `trim()` do JS. Espelhar o Rust evita mandar campo que ele recusaria.
+const RUST_WHITESPACE = /^\p{White_Space}*$/u;
+
+/** O mesmo texto que o Rust devolve para a primeira afirmação inválida, na ordem do perfil. */
+export function profileInvalidText(profile: ProductProfile): string | null {
+  for (const section of Object.keys(FIELD_LABELS) as (keyof ProductProfile)[]) {
+    const fields = profile[section] as Record<string, Statement | Statement[]>;
+    const labels = FIELD_LABELS[section] as Record<string, string>;
+    for (const field of Object.keys(labels)) {
+      const at = `${section}.${field}`;
+      const value = fields[field]!;
+      if (Array.isArray(value)) {
+        for (const [index, statement] of value.entries()) {
+          if (RUST_WHITESPACE.test(statement.text)) {
+            return `perfil inválido (${at}[${index}]): texto vazio`;
+          }
+          if (statement.text.includes("\0")) {
+            return `perfil inválido (${at}[${index}]): contém caractere inválido`;
+          }
+        }
+      } else {
+        if (RUST_WHITESPACE.test(value.text)) return `perfil inválido (${at}): texto vazio`;
+        if (value.text.includes("\0")) return `perfil inválido (${at}): contém caractere inválido`;
+      }
+    }
+  }
+  return null;
 }
