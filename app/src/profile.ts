@@ -100,7 +100,7 @@ export function sameContent(a: unknown, b: unknown): boolean {
 
 // O `str::trim()` do Rust usa Unicode White_Space: inclui U+0085 e não inclui U+FEFF, ao
 // contrário do `trim()` do JS. Espelhar o Rust evita mandar campo que ele recusaria.
-const RUST_WHITESPACE = /^\p{White_Space}*$/u;
+const RUST_WHITESPACE = /^\p{White_Space}*/u;
 
 /** O mesmo texto que o Rust devolve para a primeira afirmação inválida, na ordem do perfil. */
 export function profileInvalidText(profile: ProductProfile): string | null {
