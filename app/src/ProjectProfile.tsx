@@ -360,7 +360,7 @@ export function ProjectProfile(props: Props) {
   const noBase = shown?.section !== undefined && (reading || loadError !== null || profile == null);
   // O mesmo texto que o Rust dará para o campo, sem precisar da ida ao Rust para descobrir o campo;
   // o teto de bytes vem antes, como em `profile_from_value`.
-  const tooLarge = edit !== null ? profileTooLargeText(edit.draft) : null;
+  const tooLarge = edit !== null ? profileTooLargeText(edit.base) : null;
   const draftError =
     edit !== null && edit.section === undefined ? (tooLarge ?? profileInvalidText(edit.draft)) : null;
 
