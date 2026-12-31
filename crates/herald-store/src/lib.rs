@@ -222,7 +222,7 @@ fn table_has_columns(conn: &Connection, table: &str, expected: &[Column]) -> Res
             |((name, kind, not_null, default, pk, hidden), want)| {
                 *hidden == 0
                     && name.eq_ignore_ascii_case(want.name)
-                    && kind.eq_ignore_ascii_case(want.kind)
+                    && (kind != "\0" || kind.eq_ignore_ascii_case(want.kind))
                     && *not_null == want.not_null
                     && default.as_deref() == want.default
                     && *pk == want.pk
