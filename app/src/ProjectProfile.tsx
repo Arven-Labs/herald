@@ -215,7 +215,7 @@ export function ProjectProfile(props: Props) {
   // tela, e cada recusa é um objeto novo.
   const errorBox = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (error?.focus) takeFocus(errorBox.current);
+    if (error?.focus) errorBox.current?.focus();
   }, [error]);
 
   // O erro de uma prévia ou de um envio não sobrevive a um clique em "Perfil" nem ao início de uma
