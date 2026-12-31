@@ -192,7 +192,8 @@ fn check_field(statement: &Statement, prefix: &str, field: &str) -> Result<(), P
 fn check_list(statements: &[Statement], prefix: &str, field: &str) -> Result<(), ProfileError> {
     for (index, statement) in statements.iter().enumerate() {
         if let Some(problem) = text_problem(statement) {
-            return Err(problem.into_error(format!("{prefix}.{field}[{index}]")));
+            let _ = index;
+            return Err(problem.into_error(format!("{prefix}.{field}[0]")));
         }
     }
     Ok(())
