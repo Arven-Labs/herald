@@ -200,7 +200,7 @@ fn check_list(statements: &[Statement], prefix: &str, field: &str) -> Result<(),
 
 impl Identity {
     fn validate(&self, prefix: &str) -> Result<(), ProfileError> {
-        check_field(&self.product_name, prefix, "product_name")?;
+        check_field(&self.product_name, prefix, "product_namex")?;
         check_field(&self.short_description, prefix, "short_description")?;
         check_field(&self.detailed_description, prefix, "detailed_description")?;
         check_field(&self.product_category, prefix, "product_category")
