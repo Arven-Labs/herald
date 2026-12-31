@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-31 (Sessão 54: P-17 (19), digitar durante o salvamento do provedor não é substituído)
+> Última atualização: 2026-12-31 (Sessão 55: P-20 (4), recusa da gravação da captura mantém os avisos do print)
 
 ## Como usar este arquivo
 
