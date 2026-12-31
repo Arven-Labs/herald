@@ -228,7 +228,7 @@ pub fn capture_with(
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     refused(&exists_text(&destination), warnings)
                 }
-                Err(_) => refused(&write_failed_text(&destination), warnings),
+                Err(_) => refused(&write_failed_text(&destination), Vec::new()),
             }
         }
         Err(error) => refused(
