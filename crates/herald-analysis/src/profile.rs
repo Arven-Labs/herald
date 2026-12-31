@@ -270,8 +270,8 @@ impl ProductProfile {
     fn validate(&self) -> Result<(), ProfileError> {
         self.identity.validate("identity")?;
         self.problem_and_solution.validate("problem_and_solution")?;
-        self.features.validate("features")?;
         self.audience.validate("audience")?;
+        self.features.validate("features")?;
         self.positioning.validate("positioning")?;
         self.marketing_recommendations
             .validate("marketing_recommendations")
