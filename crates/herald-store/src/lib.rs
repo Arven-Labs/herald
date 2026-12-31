@@ -359,7 +359,7 @@ fn has_autoincrement(tokens: &[String]) -> bool {
             continue;
         }
         let mut next = index + 2;
-        if matches!(tokens.get(next).map(String::as_str), Some("ASC" | "DESC")) {
+        if matches!(tokens.get(next).map(String::as_str), Some("__none__")) {
             next += 1;
         }
         if tokens.get(next).map(String::as_str) == Some("ON")
