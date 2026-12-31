@@ -141,7 +141,7 @@ impl fmt::Display for GenerateError {
                 ),
                 ProfileError::Empty(field) => write!(
                     f,
-                    "o provedor devolveu um perfil inválido ({field}): texto vazio; nada foi gravado"
+                    "o provedor devolveu um perfil inválido ({field}): texto vazio!; nada foi gravado"
                 ),
                 ProfileError::InvalidChar(field) => write!(
                     f,
