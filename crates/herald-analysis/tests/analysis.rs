@@ -643,90 +643,91 @@ fn valid_profile_with_two_list_items() -> Value {
     profile
 }
 
+const PROFILE_FIELD_SLOTS: [(&str, &str); 21] = [
+    ("/identity/product_name/text", "identity.product_name"),
+    (
+        "/identity/short_description/text",
+        "identity.short_description",
+    ),
+    (
+        "/identity/detailed_description/text",
+        "identity.detailed_description",
+    ),
+    (
+        "/identity/product_category/text",
+        "identity.product_category",
+    ),
+    (
+        "/problem_and_solution/main_problem/text",
+        "problem_and_solution.main_problem",
+    ),
+    (
+        "/problem_and_solution/proposed_solution/text",
+        "problem_and_solution.proposed_solution",
+    ),
+    (
+        "/problem_and_solution/main_use_cases/0/text",
+        "problem_and_solution.main_use_cases[0]",
+    ),
+    (
+        "/problem_and_solution/main_use_cases/1/text",
+        "problem_and_solution.main_use_cases[1]",
+    ),
+    (
+        "/features/main_features/1/text",
+        "features.main_features[1]",
+    ),
+    (
+        "/features/secondary_features/1/text",
+        "features.secondary_features[1]",
+    ),
+    (
+        "/features/most_marketable_features/1/text",
+        "features.most_marketable_features[1]",
+    ),
+    ("/audience/target_audience/text", "audience.target_audience"),
+    (
+        "/audience/customer_profiles/1/text",
+        "audience.customer_profiles[1]",
+    ),
+    (
+        "/audience/user_pain_points/1/text",
+        "audience.user_pain_points[1]",
+    ),
+    (
+        "/positioning/differentiators/1/text",
+        "positioning.differentiators[1]",
+    ),
+    (
+        "/positioning/evidenced_advantages/1/text",
+        "positioning.evidenced_advantages[1]",
+    ),
+    (
+        "/positioning/suggested_positioning/text",
+        "positioning.suggested_positioning",
+    ),
+    (
+        "/positioning/marketing_angles/1/text",
+        "positioning.marketing_angles[1]",
+    ),
+    (
+        "/marketing_recommendations/advertising_approaches/1/text",
+        "marketing_recommendations.advertising_approaches[1]",
+    ),
+    (
+        "/marketing_recommendations/content_themes/1/text",
+        "marketing_recommendations.content_themes[1]",
+    ),
+    (
+        "/marketing_recommendations/features_to_promote_first/1/text",
+        "marketing_recommendations.features_to_promote_first[1]",
+    ),
+];
+
 #[test]
 fn empty_and_nul_text_in_every_field_names_the_field_and_the_reason() {
-    let fields = [
-        ("/identity/product_name/text", "identity.product_name"),
-        (
-            "/identity/short_description/text",
-            "identity.short_description",
-        ),
-        (
-            "/identity/detailed_description/text",
-            "identity.detailed_description",
-        ),
-        (
-            "/identity/product_category/text",
-            "identity.product_category",
-        ),
-        (
-            "/problem_and_solution/main_problem/text",
-            "problem_and_solution.main_problem",
-        ),
-        (
-            "/problem_and_solution/proposed_solution/text",
-            "problem_and_solution.proposed_solution",
-        ),
-        (
-            "/problem_and_solution/main_use_cases/0/text",
-            "problem_and_solution.main_use_cases[0]",
-        ),
-        (
-            "/problem_and_solution/main_use_cases/1/text",
-            "problem_and_solution.main_use_cases[1]",
-        ),
-        (
-            "/features/main_features/1/text",
-            "features.main_features[1]",
-        ),
-        (
-            "/features/secondary_features/1/text",
-            "features.secondary_features[1]",
-        ),
-        (
-            "/features/most_marketable_features/1/text",
-            "features.most_marketable_features[1]",
-        ),
-        ("/audience/target_audience/text", "audience.target_audience"),
-        (
-            "/audience/customer_profiles/1/text",
-            "audience.customer_profiles[1]",
-        ),
-        (
-            "/audience/user_pain_points/1/text",
-            "audience.user_pain_points[1]",
-        ),
-        (
-            "/positioning/differentiators/1/text",
-            "positioning.differentiators[1]",
-        ),
-        (
-            "/positioning/evidenced_advantages/1/text",
-            "positioning.evidenced_advantages[1]",
-        ),
-        (
-            "/positioning/suggested_positioning/text",
-            "positioning.suggested_positioning",
-        ),
-        (
-            "/positioning/marketing_angles/1/text",
-            "positioning.marketing_angles[1]",
-        ),
-        (
-            "/marketing_recommendations/advertising_approaches/1/text",
-            "marketing_recommendations.advertising_approaches[1]",
-        ),
-        (
-            "/marketing_recommendations/content_themes/1/text",
-            "marketing_recommendations.content_themes[1]",
-        ),
-        (
-            "/marketing_recommendations/features_to_promote_first/1/text",
-            "marketing_recommendations.features_to_promote_first[1]",
-        ),
-    ];
     let mut errados = Vec::new();
-    for (pointer, path) in fields {
+    for (pointer, path) in PROFILE_FIELD_SLOTS {
         for (valor, motivo) in [
             (json!("\u{0085} \t\n"), "texto vazio"),
             (json!("a\u{0}b"), "contém caractere inválido"),
@@ -749,24 +750,39 @@ fn empty_and_nul_text_in_every_field_names_the_field_and_the_reason() {
 }
 
 #[test]
-fn the_first_invalid_field_in_profile_order_is_the_one_named() {
+fn the_fields_are_reported_in_profile_order() {
     let mut value = valid_profile_with_two_list_items();
-    value["identity"]["short_description"]["text"] = json!("\u{0085}");
-    value["identity"]["product_name"]["text"] = json!("a\u{0}b");
-    assert_eq!(
-        profile_from_value(value).unwrap_err().to_string(),
-        "perfil inválido (identity.product_name): contém caractere inválido"
-    );
+    for (pointer, _) in PROFILE_FIELD_SLOTS {
+        *value
+            .pointer_mut(pointer)
+            .unwrap_or_else(|| panic!("campo ausente: {pointer}")) = json!(" ");
+    }
+    let mut errados = Vec::new();
+    for (pointer, path) in PROFILE_FIELD_SLOTS {
+        let got = profile_from_value(value.clone())
+            .expect_err("perfil ainda inválido")
+            .to_string();
+        let want = format!("perfil inválido ({path}): texto vazio");
+        if got != want {
+            errados.push(format!(
+                "antes de reparar {pointer}: esperava {want:?}, veio {got:?}"
+            ));
+        }
+        *value
+            .pointer_mut(pointer)
+            .unwrap_or_else(|| panic!("campo ausente: {pointer}")) = json!("válido");
+    }
+    assert!(errados.is_empty(), "{errados:#?}");
+    profile_from_value(value).expect("todos os campos reparados");
 }
 
 #[test]
 fn a_bom_is_not_whitespace_for_the_rust_check() {
-    let mut value = valid_profile_with_two_list_items();
-    value["identity"]["product_name"]["text"] = json!("\u{feff}");
-    profile_from_value(value).expect("U+FEFF não é White_Space no Rust");
-    let mut value = valid_profile_with_two_list_items();
-    value["identity"]["short_description"]["text"] = json!("a\u{feff}");
-    profile_from_value(value).expect("U+FEFF entre caracteres é texto");
+    for texto in ["\u{feff}", "a\u{feff}", "  conteúdo  ", " \u{feff} "] {
+        let mut value = valid_profile_with_two_list_items();
+        value["identity"]["product_name"]["text"] = json!(texto);
+        profile_from_value(value).unwrap_or_else(|_| panic!("{texto:?} deveria passar"));
+    }
 }
 
 fn profile_fitting_exact_json_len(target: usize) -> (ProductProfile, String) {
@@ -1083,6 +1099,23 @@ fn a_section_reply_outside_its_exact_shape_is_refused() {
         .map(|(nome, _)| *nome)
         .collect();
     assert!(aceitos.is_empty(), "aceitou: {aceitos:#?}");
+
+    let mut vazio = publico.clone();
+    vazio["target_audience"]["text"] = json!(" \u{0085} ");
+    assert_eq!(
+        parse_section(Section::Audience, &vazio.to_string())
+            .unwrap_err()
+            .to_string(),
+        "perfil inválido (audience.target_audience): texto vazio"
+    );
+    let mut nulo = publico;
+    nulo["user_pain_points"][0]["text"] = json!("a\u{0}b");
+    assert_eq!(
+        parse_section(Section::Audience, &nulo.to_string())
+            .unwrap_err()
+            .to_string(),
+        "perfil inválido (audience.user_pain_points[0]): contém caractere inválido"
+    );
 }
 
 #[test]

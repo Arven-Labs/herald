@@ -444,6 +444,68 @@ fn the_screen_labels_exactly_the_profile_fields_and_bases_the_command_returns() 
     assert_eq!(bases, rust_bases());
 }
 
+#[test]
+fn the_screen_keeps_the_profile_field_order_and_error_texts_of_the_command() {
+    let mut section = String::new();
+    let mut ordered = Vec::new();
+    for line in front_object("FIELD_LABELS") {
+        if let Some(name) = key_at(&line, 2) {
+            section = name.to_string();
+        } else if let Some(field) = key_at(&line, 4) {
+            ordered.push(format!("{section}.{field}"));
+        }
+    }
+    let expected: Vec<String> = [
+        "identity.product_name",
+        "identity.short_description",
+        "identity.detailed_description",
+        "identity.product_category",
+        "problem_and_solution.main_problem",
+        "problem_and_solution.proposed_solution",
+        "problem_and_solution.main_use_cases",
+        "features.main_features",
+        "features.secondary_features",
+        "features.most_marketable_features",
+        "audience.target_audience",
+        "audience.customer_profiles",
+        "audience.user_pain_points",
+        "positioning.differentiators",
+        "positioning.evidenced_advantages",
+        "positioning.suggested_positioning",
+        "positioning.marketing_angles",
+        "marketing_recommendations.advertising_approaches",
+        "marketing_recommendations.content_themes",
+        "marketing_recommendations.features_to_promote_first",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect();
+    assert_eq!(ordered, expected);
+
+    let ts = read("../app/src/profile.ts");
+    for (variant, reason) in [
+        (
+            herald_analysis::ProfileError::Empty("campo".to_string()),
+            "texto vazio",
+        ),
+        (
+            herald_analysis::ProfileError::InvalidChar("campo".to_string()),
+            "contém caractere inválido",
+        ),
+    ] {
+        assert_eq!(
+            variant.to_string(),
+            format!("perfil inválido (campo): {reason}")
+        );
+        for template in [
+            format!("`perfil inválido (${{at}}): {reason}`"),
+            format!("`perfil inválido (${{at}}[${{index}}]): {reason}`"),
+        ] {
+            assert!(ts.contains(&template), "profile.ts não tem {template:?}");
+        }
+    }
+}
+
 /// As chaves de um objeto plano de `profile.ts`.
 fn front_keys(name: &str) -> BTreeSet<String> {
     front_object(name)
