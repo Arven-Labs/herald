@@ -231,15 +231,7 @@ pub fn capture_with(
                 Err(_) => refused(&write_failed_text(&destination), warnings),
             }
         }
-        Err(error) => refused(
-            &refusal_text(&error),
-            report
-                .leftover
-                .as_deref()
-                .map(leftover_text)
-                .into_iter()
-                .collect(),
-        ),
+        Err(error) => refused(&refusal_text(&error), Vec::new()),
     }
 }
 
