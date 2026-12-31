@@ -108,6 +108,160 @@ fn header_error(error: &rusqlite::Error) -> Error {
     }
 }
 
+/// Coluna esperada de uma tabela do esquema, como `PRAGMA table_info` a devolve.
+struct Column {
+    name: &'static str,
+    kind: &'static str,
+    not_null: bool,
+    default: Option<&'static str>,
+    pk: i64,
+}
+
+const PROJECTS_COLUMNS: [Column; 2] = [
+    Column {
+        name: "id",
+        kind: "INTEGER",
+        not_null: false,
+        default: None,
+        pk: 1,
+    },
+    Column {
+        name: "root",
+        kind: "BLOB",
+        not_null: true,
+        default: None,
+        pk: 0,
+    },
+];
+
+const PROFILES_COLUMNS: [Column; 3] = [
+    Column {
+        name: "project_id",
+        kind: "INTEGER",
+        not_null: false,
+        default: None,
+        pk: 1,
+    },
+    Column {
+        name: "data",
+        kind: "BLOB",
+        not_null: true,
+        default: None,
+        pk: 0,
+    },
+    Column {
+        name: "first_send",
+        kind: "INTEGER",
+        not_null: true,
+        default: Some("0"),
+        pk: 0,
+    },
+];
+
+const SETTINGS_COLUMNS: [Column; 2] = [
+    Column {
+        name: "key",
+        kind: "TEXT",
+        not_null: false,
+        default: None,
+        pk: 1,
+    },
+    Column {
+        name: "value",
+        kind: "BLOB",
+        not_null: true,
+        default: None,
+        pk: 0,
+    },
+];
+
+fn has_only_tables(conn: &Connection, expected: &[&str]) -> Result<bool, Error> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT name FROM sqlite_master \
+             WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+        )
+        .map_err(|e| header_error(&e))?;
+    let names: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .map_err(|e| header_error(&e))?
+        .collect::<Result<_, _>>()
+        .map_err(|e| header_error(&e))?;
+    Ok(names.len() == expected.len()
+        && expected
+            .iter()
+            .all(|want| names.iter().any(|name| name == want)))
+}
+
+fn table_has_columns(conn: &Connection, table: &str, expected: &[Column]) -> Result<bool, Error> {
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|e| header_error(&e))?;
+    let columns: Vec<(String, String, bool, Option<String>, i64)> = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)? != 0,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, i64>(5)?,
+            ))
+        })
+        .map_err(|e| header_error(&e))?
+        .collect::<Result<_, _>>()
+        .map_err(|e| header_error(&e))?;
+    Ok(columns.len() == expected.len()
+        && columns
+            .iter()
+            .zip(expected)
+            .all(|((name, kind, not_null, default, pk), want)| {
+                name.eq_ignore_ascii_case(want.name)
+                    && kind.eq_ignore_ascii_case(want.kind)
+                    && *not_null == want.not_null
+                    && default.as_deref() == want.default
+                    && *pk == want.pk
+            }))
+}
+
+fn projects_has_autoincrement(conn: &Connection) -> Result<bool, Error> {
+    let sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'projects'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| header_error(&e))?;
+    Ok(sql.is_some_and(|sql| {
+        sql.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|token| token.eq_ignore_ascii_case("AUTOINCREMENT"))
+    }))
+}
+
+fn validate_projects(conn: &Connection) -> Result<(), Error> {
+    if !table_has_columns(conn, "projects", &PROJECTS_COLUMNS)?
+        || !projects_has_autoincrement(conn)?
+    {
+        return Err(Error::NotADatabase);
+    }
+    Ok(())
+}
+
+/// Confere o esquema inteiro da versão atual: as três tabelas, as colunas com tipo, `NOT NULL`,
+/// default e chave primária, e `AUTOINCREMENT` em `projects` (id não pode ser reaproveitado).
+fn validate_schema(conn: &Connection) -> Result<(), Error> {
+    if !has_only_tables(conn, &["projects", "profiles", "settings"])? {
+        return Err(Error::NotADatabase);
+    }
+    validate_projects(conn)?;
+    if !table_has_columns(conn, "profiles", &PROFILES_COLUMNS)?
+        || !table_has_columns(conn, "settings", &SETTINGS_COLUMNS)?
+    {
+        return Err(Error::NotADatabase);
+    }
+    Ok(())
+}
+
 /// Roda `f` numa transação que já segura a escrita (`BEGIN IMMEDIATE`): dois processos não decidem
 /// sobre o mesmo estado ao mesmo tempo. Qualquer erro desfaz tudo.
 fn immediate<T>(
@@ -188,6 +342,8 @@ impl Store {
         }
         if version < SCHEMA_VERSION {
             immediate(&conn, Self::create_schema)?;
+        } else {
+            validate_schema(&conn)?;
         }
         Ok(Self { conn })
     }
@@ -201,39 +357,13 @@ impl Store {
             return Err(Error::NewerVersion);
         }
         if version == SCHEMA_VERSION {
-            return Ok(());
+            return validate_schema(conn);
         }
         if version == 1 {
-            let outras: i64 = conn
-                .query_row(
-                    "SELECT count(*) FROM sqlite_master \
-                     WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' \
-                     AND name <> 'projects'",
-                    [],
-                    |row| row.get(0),
-                )
-                .map_err(|e| header_error(&e))?;
-            let projetos: i64 = conn
-                .query_row(
-                    "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'projects'",
-                    [],
-                    |row| row.get(0),
-                )
-                .map_err(|e| header_error(&e))?;
-            if outras > 0 || projetos != 1 {
+            if !has_only_tables(conn, &["projects"])? {
                 return Err(Error::NotADatabase);
             }
-            let mut stmt = conn
-                .prepare("PRAGMA table_info(projects)")
-                .map_err(unavailable)?;
-            let colunas: Vec<String> = stmt
-                .query_map([], |row| row.get(1))
-                .map_err(unavailable)?
-                .collect::<Result<_, _>>()
-                .map_err(unavailable)?;
-            if colunas.len() != 2 || colunas[0] != "id" || colunas[1] != "root" {
-                return Err(Error::NotADatabase);
-            }
+            validate_projects(conn)?;
             conn.execute_batch(&format!(
                 "CREATE TABLE profiles(\
                      project_id INTEGER PRIMARY KEY, \
@@ -252,15 +382,7 @@ impl Store {
         if version != 0 {
             return Err(Error::NotADatabase);
         }
-        let foreign_tables: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM sqlite_master \
-                 WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(|e| header_error(&e))?;
-        if foreign_tables > 0 {
+        if !has_only_tables(conn, &[])? {
             return Err(Error::NotADatabase);
         }
         conn.execute_batch(&format!(
