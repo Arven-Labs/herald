@@ -520,7 +520,6 @@ impl Store {
             if !has_only_tables(conn, &["projects"])? {
                 return Err(Error::NotADatabase);
             }
-            validate_projects(conn)?;
             conn.execute_batch(&format!(
                 "CREATE TABLE profiles(\
                      project_id INTEGER PRIMARY KEY, \
