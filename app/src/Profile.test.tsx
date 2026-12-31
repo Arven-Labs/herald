@@ -1005,6 +1005,30 @@ describe("o provedor", () => {
     expect(button("Ver o que será enviado")).toBeDisabled();
   });
 
+  it("o que se digita durante o salvamento do provedor não é substituído pela releitura", async () => {
+    const save = pending();
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER)),
+      save_provider: () => save.promise,
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await retype("endereço", OTHER.base_url);
+    await retype("modelo", OTHER.model);
+    await userEvent.click(button("Salvar provedor"));
+    expect(calls("save_provider")).toHaveLength(1);
+    await retype("endereço", "https://digitado.exemplo/v1");
+    await act(async () => save.resolve(null));
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(2));
+    await waitFor(() => expect(button("Salvar provedor")).toBeEnabled());
+    expect(field("endereço").value).toBe("https://digitado.exemplo/v1");
+    expect(button("Ver o que será enviado")).toBeDisabled();
+    expect(screen.getByText("salve o provedor antes de continuar")).toBeInTheDocument();
+    await retype("endereço", OTHER.base_url);
+    expect(button("Ver o que será enviado")).toBeEnabled();
+  });
+
   it("depois de um erro de leitura, salvar traz a tela de volta", async () => {
     const error = "o registro de projetos está indisponível";
     route({
