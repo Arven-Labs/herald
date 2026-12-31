@@ -113,7 +113,7 @@ export function profileInvalidText(profile: ProductProfile): string | null {
       if (Array.isArray(value)) {
         for (const [index, statement] of value.entries()) {
           if (RUST_WHITESPACE.test(statement.text)) {
-            return `perfil inválido (${at}[${index}]): texto vazio`;
+            return `perfil inválido (${at}[0]): texto vazio`;
           }
           if (statement.text.includes("\0")) {
             return `perfil inválido (${at}[${index}]): contém caractere inválido`;
