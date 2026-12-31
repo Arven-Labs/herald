@@ -1040,7 +1040,7 @@ fn complete_profile_reply_error_names_the_invalid_field_and_reason() {
             "texto imita outro caminho",
             {
                 let mut perfil = valid_profile_value();
-                perfil["identity"]["product_name"]["text"] = json!("identity.detailed_description");
+                perfil["identity"]["product_name"]["text"] = json!("features.main_features[0]");
                 perfil["identity"]["detailed_description"]["text"] = json!(" ");
                 perfil
             },
