@@ -1664,6 +1664,20 @@ describe("editar o perfil", () => {
     expect(calls("save_profile")).toEqual([]);
   });
 
+  it("acima do teto, o aviso do teto vem antes do campo vazio", async () => {
+    await openEditor({ load_profile: () => Promise.resolve(asciiProfile("Loja da Ana")) });
+    fireEvent.change(editor("Nome do produto"), { target: { value: "" } });
+    expect(
+      screen.getByText("perfil inválido (identity.product_name): texto vazio"),
+    ).toBeInTheDocument();
+    fireEvent.change(editor("Descrição detalhada"), { target: { value: "x".repeat(MAX_BYTES) } });
+    expect(await screen.findByText(TOO_LARGE)).toBeInTheDocument();
+    expect(
+      screen.queryByText("perfil inválido (identity.product_name): texto vazio"),
+    ).not.toBeInTheDocument();
+    expect(button("Salvar")).toBeDisabled();
+  });
+
   it("item novo nasce vazio e como suposição, e vai no salvamento", async () => {
     await openEditor({ save_profile: () => Promise.resolve(null) });
     await userEvent.click(button("Adicionar em Casos de uso"));

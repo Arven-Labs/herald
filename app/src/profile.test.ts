@@ -52,7 +52,8 @@ function profileWithBytes(fill: (bytes: number) => string, target: number): Prod
 }
 
 const ascii = (bytes: number) => "x".repeat(bytes);
-const utf8 = (bytes: number) => "é".repeat(Math.floor(bytes / 2)) + "x".repeat(bytes % 2);
+const utf8 = (char: string, width: number) => (bytes: number) =>
+  char.repeat(Math.floor(bytes / width)) + "x".repeat(bytes % width);
 
 describe("profileTooLargeText", () => {
   it("aceita o perfil no teto exato e recusa um byte acima", () => {
@@ -65,13 +66,17 @@ describe("profileTooLargeText", () => {
     expect(profileTooLargeText(acima)).toBe(TOO_LARGE);
   });
 
-  it("conta bytes UTF-8, não unidades UTF-16", () => {
-    const noTeto = profileWithBytes(utf8, MAX);
+  it.each([
+    ["é", 2],
+    ["€", 3],
+    ["😀", 4],
+  ])("conta bytes UTF-8 de %s, não unidades UTF-16", (char, width) => {
+    const noTeto = profileWithBytes(utf8(char, width), MAX);
     // A premissa: em unidades UTF-16, o JSON está bem abaixo do teto em bytes.
     expect(JSON.stringify(noTeto).length).toBeLessThan(MAX);
     expect(profileTooLargeText(noTeto)).toBeNull();
 
-    const acima = profileWithBytes(utf8, MAX + 1);
+    const acima = profileWithBytes(utf8(char, width), MAX + 1);
     expect(JSON.stringify(acima).length).toBeLessThan(MAX);
     expect(profileTooLargeText(acima)).toBe(TOO_LARGE);
   });

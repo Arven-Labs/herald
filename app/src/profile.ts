@@ -128,6 +128,20 @@ export function profileInvalidText(profile: ProductProfile): string | null {
   return null;
 }
 
-export function profileTooLargeText(_profile: ProductProfile): string | null {
-  return null;
+export const MAX_PROFILE_BYTES = 1024 * 1024;
+const PROFILE_TOO_LARGE = "perfil acima do teto de 1 MiB (1048576 bytes); reduza o texto";
+
+/** Bytes UTF-8 de um texto, sem depender de `TextEncoder` no jsdom dos testes. */
+function utf8Length(text: string): number {
+  let bytes = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/** O mesmo teto do Rust (`profile_from_value` / `profile_to_bytes`) sobre o JSON compacto. */
+export function profileTooLargeText(profile: ProductProfile): string | null {
+  return utf8Length(JSON.stringify(profile)) > MAX_PROFILE_BYTES ? PROFILE_TOO_LARGE : null;
 }
