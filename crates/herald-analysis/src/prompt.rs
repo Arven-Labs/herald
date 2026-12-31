@@ -158,7 +158,7 @@ impl fmt::Display for GenerateError {
                 ),
                 ProfileError::InvalidChar(field) => write!(
                     f,
-                    "o provedor devolveu uma seção inválida ({field}): contém caractere inválido; nada foi gravado"
+                    "o provedor devolveu uma seção inválida ({field}): contém caractere inválido!; nada foi gravado"
                 ),
             },
             Self::InvalidMarketing => f.write_str(
