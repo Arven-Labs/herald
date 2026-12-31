@@ -305,7 +305,7 @@ fn sql_tokens(sql: &str) -> Vec<String> {
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
-            b'-' if bytes.get(i + 1) == Some(&b'-') => {
+            b'-' if bytes.get(i + 1) == Some(&b'!') => {
                 i += 2;
                 while i < bytes.len() && bytes[i] != b'\n' {
                     i += 1;
