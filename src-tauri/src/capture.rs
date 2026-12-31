@@ -196,7 +196,7 @@ pub fn capture_with(
     run: impl FnOnce(&Target, &CaptureOptions) -> Report,
 ) -> CaptureReply {
     let Some(_held) = guard.try_acquire() else {
-        return refused(CAPTURE_BUSY, None);
+        return refused(CAPTURE_BUSY, Vec::new());
     };
     let target = if input.local_app {
         Target::local_app(&input.url)
@@ -204,37 +204,49 @@ pub fn capture_with(
         Target::public(&input.url)
     };
     let Ok(target) = target else {
-        return refused(CAPTURE_INVALID_URL, None);
+        return refused(CAPTURE_INVALID_URL, Vec::new());
     };
     let Some(options) = options_of(input) else {
-        return refused(&invalid_viewport_text(), None);
+        return refused(&invalid_viewport_text(), Vec::new());
     };
     let Some(destination) = pick(&target) else {
         return CaptureReply::Cancelled;
     };
     if fs::symlink_metadata(&destination).is_ok() {
-        return refused(&exists_text(&destination), None);
+        return refused(&exists_text(&destination), Vec::new());
     }
     let report = run(&target, &options);
     match report.result {
-        Ok(shot) => match write_png_new(&destination, &shot.png) {
-            Ok(()) => CaptureReply::Captured {
-                path: escape(destination.as_os_str().as_bytes()),
-                warnings: warnings(&shot, report.leftover.as_deref()),
-            },
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                refused(&exists_text(&destination), report.leftover.as_deref())
+        Ok(shot) => {
+            // A captura rodou: os avisos daquele print valem também quando a gravação é recusada.
+            let warnings = warnings(&shot, report.leftover.as_deref());
+            match write_png_new(&destination, &shot.png) {
+                Ok(()) => CaptureReply::Captured {
+                    path: escape(destination.as_os_str().as_bytes()),
+                    warnings,
+                },
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    refused(&exists_text(&destination), warnings)
+                }
+                Err(_) => refused(&write_failed_text(&destination), warnings),
             }
-            Err(_) => refused(&write_failed_text(&destination), report.leftover.as_deref()),
-        },
-        Err(error) => refused(&refusal_text(&error), report.leftover.as_deref()),
+        }
+        Err(error) => refused(
+            &refusal_text(&error),
+            report
+                .leftover
+                .as_deref()
+                .map(leftover_text)
+                .into_iter()
+                .collect(),
+        ),
     }
 }
 
-fn refused(text: &str, leftover: Option<&Path>) -> CaptureReply {
+fn refused(text: &str, warnings: Vec<String>) -> CaptureReply {
     CaptureReply::Refused {
         text: text.to_owned(),
-        warnings: leftover.map(leftover_text).into_iter().collect(),
+        warnings,
     }
 }
 

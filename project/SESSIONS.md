@@ -2,6 +2,24 @@
 
 Mais recente no topo.
 
+### 2026-12-31 — Sessão 55, P-20 (4): recusa da gravação da captura mantém os avisos do print
+
+- **Sessão individual, tarefa escolhida pela IA sob mandato do dono ("O dono mandou todos trabalharem: escolha a próxima tarefa de código segura e valiosa ... sem decisão do dono")** (#706). Não conta para o produto da vez (anchor). Sem texto novo de UI: os avisos reusam `blocked_text`/`capped_text`/`leftover_text` e a tela (`CapturePanel.tsx:118-130`) já mostra `warnings` em `refused`.
+- **Escolha e premissa:** P-20 (4) em `project/PENDING.md:24` dizia que, quando a captura dá certo mas a gravação é recusada, os avisos de pedidos barrados/página cortada daquele print somem (`capture_with` em `src-tauri/src/capture.rs:223-231` passava só `report.leftover` a `refused` nos ramos `AlreadyExists` e falha de escrita). Os demais itens abertos seguros eram só teste de linha não alterada (P-17 (30), P-19 (6), P-12 (17)) ou dependiam de decisão do dono/dependência (P-14 (2), P-17 (20)/(18)/(28), P-18 (3)/(4)).
+- **Entrega:** em `src-tauri/src/capture.rs`, no braço `Ok(shot)` de `capture_with`, `let warnings = warnings(&shot, report.leftover.as_deref())` (bloqueados, página cortada e perfil temporário, nessa ordem) é usado em `Captured` e nos dois ramos de recusa pós-captura (`AlreadyExists` e falha de escrita); `refused(text: &str, warnings: Vec<String>)`; recusas antes da captura passam `Vec::new()`; erro da captura (`Err(error)`) segue só com o `leftover` do relatório (`report.leftover...map(leftover_text)...collect()`). Teste novo em `src-tauri/tests/capture.rs`: `shot_warnings_are_kept_when_the_write_is_refused` cobre a falha de escrita (pasta inexistente) e o destino que aparece durante a captura (plantado pela closure `run`), conferindo a lista exata em ordem e que o destino plantado não foi sobrescrito. ADR 0012 e PENDING P-20 (4) atualizados; o resto de P-20 (4) (resíduo do temporário, pasta sem sincronização, `hard_link` sem teste) segue aberto.
+- **CI:** rodada vermelha em `7412920` (Desktop run `53011338781`, passo `desktop / Test`): só `shot_warnings_are_kept_when_the_write_is_refused` falhou por asserção na 1ª asserção (ramo da falha de escrita: a recusa trazia só o aviso do perfil temporário, faltavam `2 pedidos da página foram barrados...` e `a página é mais alta que 16384 px...`); o 2º ramo (destino que aparece) não rodou nessa rodada porque o `assert_eq!` para no primeiro; Rust `53011338851` e CI Private Files `53011338880` verdes. Implementação `e0c164a` verde em Desktop `53013433358`, Rust `53013433375`, CI Private Files `53013433376`; 6 checks do ruleset verdes no head.
+- **Revisões:** `adversarial-reviewer` no diff `10e64c9...e0c164a` (`/tmp/opencode/herald-p20-4/relatorio-adversarial.md`): sem crítico/importante no código; 1 importante de registro (ADR 0012 e PENDING afirmavam o comportamento antigo — corrigidos neste commit), 2 sugestões: (2) a rodada vermelha só exercitou o ramo da falha de escrita por causa do 1º `assert_eq!` (registrado; o ramo `AlreadyExists` é provado pelo teste verde e pela m01), (3) a variável local `warnings` sombreia a função `warnings` (estilo, não aplicada para não exigir delta de código). Nenhum delta de produção depois das revisões.
+- **Mutações:** base `e0c164a`, #707 a #712 (`mut/p20-4-m01..m05` e `m03b`), fechadas com `fechar-mutacoes.sh`; todas caíram no workflow Desktop (os outros workflows não foram lidos); nenhuma sobrevivente válida. Testes: T1 `shot_warnings_are_kept_when_the_write_is_refused`, T2 `warnings_come_in_a_fixed_order_and_escape_paths`:
+  - m01 #707 `b06b1d5` (tira `warnings` do ramo `AlreadyExists`, run `53014609911`): T1 (2ª asserção).
+  - m02 #708 `55c87a9` (tira `warnings` do ramo de falha de escrita, run `53014623372`): T1 (1ª asserção).
+  - m03 #709 `ec9e422` (volta a montar os avisos só do `leftover`, run `53014637366`): T1 e T2 caíram como previsto, mas o Clippy também recusou `warnings` sem uso (`-D dead-code`); refeita como m03b e não conta.
+  - m03b #712 `782f27c` (inverte a ordem dos avisos com `.rev()`, run `53016648554`): T1 e T2, só o passo Test falhou.
+  - m04 #710 `9eaaebb` (`warnings(&shot, None)`, run `53014650193`): T1 e T2.
+  - m05 #711 `65cba53` (`Vec::new()` no erro da captura, run `53014666628`): T2.
+- **Não verificado:** execução local de `cargo test`/clippy (CI é o juiz; só `cargo fmt --check` rodou na VM antes de publicar); janela real/WebKitGTK; workflows Rust/CI Private Files das mutações não lidos (a mudança mora em `src-tauri`, testada pelo Desktop); os demais limites de P-20 (4) seguem no PENDING.
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-31 — Sessão 54, P-17 (19): digitar durante o salvamento do provedor não é substituído
 
 - **Sessão individual, recomendação aceita pelo dono ("Segue a recomendação: P-17 (19) em sessão individual...")** (#698). Não conta para o produto da vez (anchor). Sem texto novo de UI e sem mudança no Rust.
