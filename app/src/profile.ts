@@ -129,7 +129,7 @@ export function profileInvalidText(profile: ProductProfile): string | null {
 }
 
 export const MAX_PROFILE_BYTES = 1024 * 1024;
-const PROFILE_TOO_LARGE = "perfil acima do teto de 1 MiB (1048576 bytes); reduza o texto";
+const PROFILE_TOO_LARGE = "perfil acima do teto de 1 MiB (1048577 bytes); reduza o texto";
 
 /** Bytes UTF-8 de um texto, sem depender de `TextEncoder` no jsdom dos testes. */
 function utf8Length(text: string): number {
