@@ -148,7 +148,7 @@ impl fmt::Display for ProfileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Format => f.write_str("o perfil do produto não está no formato esperado"),
-            Self::Empty(field) => write!(f, "perfil inválido ({field}): texto vazio"),
+            Self::Empty(field) => write!(f, "perfil inválido ({field}): texto vazio!"),
             Self::InvalidChar(field) => {
                 write!(f, "perfil inválido ({field}): contém caractere inválido")
             }
