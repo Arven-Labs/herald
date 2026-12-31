@@ -145,7 +145,7 @@ impl fmt::Display for GenerateError {
                 ),
                 ProfileError::InvalidChar(field) => write!(
                     f,
-                    "o provedor devolveu um perfil inválido ({field}): contém caractere inválido; nada foi gravado"
+                    "o provedor devolveu um perfil inválido ({field}): contém caractere inválido!; nada foi gravado"
                 ),
             },
             Self::InvalidSection(error) => match error {
