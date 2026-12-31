@@ -646,12 +646,11 @@ fn a_version_2_database_with_the_expected_schema_opens() {
         ),
         (
             "nomes em caixa mista",
-            format!(
-                "CREATE TABLE Projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE); \
-                 CREATE TABLE PROFILES(project_id INTEGER PRIMARY KEY, data BLOB NOT NULL, first_send INTEGER NOT NULL DEFAULT 0); \
-                 CREATE TABLE Settings(key TEXT PRIMARY KEY, value BLOB NOT NULL); \
-                 PRAGMA user_version = 2;"
-            ),
+            "CREATE TABLE Projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE); \
+             CREATE TABLE PROFILES(project_id INTEGER PRIMARY KEY, data BLOB NOT NULL, first_send INTEGER NOT NULL DEFAULT 0); \
+             CREATE TABLE Settings(key TEXT PRIMARY KEY, value BLOB NOT NULL); \
+             PRAGMA user_version = 2;"
+            .to_string(),
         ),
         (
             "PRIMARY KEY ASC AUTOINCREMENT",
