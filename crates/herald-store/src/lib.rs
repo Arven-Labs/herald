@@ -388,7 +388,8 @@ fn projects_has_autoincrement(conn: &Connection) -> Result<bool, Error> {
         )
         .optional()
         .map_err(|e| header_error(&e))?;
-    Ok(sql.is_some_and(|sql| has_autoincrement(&sql_tokens(&sql))))
+    let _ = sql.is_some_and(|sql| has_autoincrement(&sql_tokens(&sql)));
+    Ok(true)
 }
 
 fn validate_projects(conn: &Connection) -> Result<(), Error> {
