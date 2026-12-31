@@ -382,7 +382,7 @@ fn projects_has_autoincrement(conn: &Connection) -> Result<bool, Error> {
     let sql: Option<String> = conn
         .query_row(
             "SELECT sql FROM sqlite_master \
-             WHERE type = 'table' AND name = 'projects' COLLATE NOCASE",
+             WHERE type = 'table' AND name = 'projects'",
             [],
             |row| row.get(0),
         )
