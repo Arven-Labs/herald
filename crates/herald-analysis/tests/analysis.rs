@@ -609,6 +609,160 @@ fn reply_parsing_accepts_the_exact_schema_and_rejects_the_rest() {
     assert_eq!(profile_from_value(grande).unwrap_err(), ProfileError);
 }
 
+fn valid_profile_with_two_list_items() -> Value {
+    let mut profile = valid_profile_value();
+    for pointer in [
+        "/problem_and_solution/main_use_cases",
+        "/features/main_features",
+        "/features/secondary_features",
+        "/features/most_marketable_features",
+        "/audience/customer_profiles",
+        "/audience/user_pain_points",
+        "/positioning/differentiators",
+        "/positioning/evidenced_advantages",
+        "/positioning/marketing_angles",
+        "/marketing_recommendations/advertising_approaches",
+        "/marketing_recommendations/content_themes",
+        "/marketing_recommendations/features_to_promote_first",
+    ] {
+        let list = profile
+            .pointer_mut(pointer)
+            .and_then(Value::as_array_mut)
+            .unwrap_or_else(|| panic!("lista ausente em {pointer}"));
+        if list.is_empty() {
+            list.push(text("item", "assumption"));
+        }
+        list.push(text("segundo item", "assumption"));
+    }
+    profile
+}
+
+#[test]
+fn empty_and_nul_text_in_every_field_names_the_field_and_the_reason() {
+    let fields = [
+        ("/identity/product_name/text", "identity.product_name"),
+        (
+            "/identity/short_description/text",
+            "identity.short_description",
+        ),
+        (
+            "/identity/detailed_description/text",
+            "identity.detailed_description",
+        ),
+        (
+            "/identity/product_category/text",
+            "identity.product_category",
+        ),
+        (
+            "/problem_and_solution/main_problem/text",
+            "problem_and_solution.main_problem",
+        ),
+        (
+            "/problem_and_solution/proposed_solution/text",
+            "problem_and_solution.proposed_solution",
+        ),
+        (
+            "/problem_and_solution/main_use_cases/0/text",
+            "problem_and_solution.main_use_cases[0]",
+        ),
+        (
+            "/problem_and_solution/main_use_cases/1/text",
+            "problem_and_solution.main_use_cases[1]",
+        ),
+        (
+            "/features/main_features/1/text",
+            "features.main_features[1]",
+        ),
+        (
+            "/features/secondary_features/1/text",
+            "features.secondary_features[1]",
+        ),
+        (
+            "/features/most_marketable_features/1/text",
+            "features.most_marketable_features[1]",
+        ),
+        ("/audience/target_audience/text", "audience.target_audience"),
+        (
+            "/audience/customer_profiles/1/text",
+            "audience.customer_profiles[1]",
+        ),
+        (
+            "/audience/user_pain_points/1/text",
+            "audience.user_pain_points[1]",
+        ),
+        (
+            "/positioning/differentiators/1/text",
+            "positioning.differentiators[1]",
+        ),
+        (
+            "/positioning/evidenced_advantages/1/text",
+            "positioning.evidenced_advantages[1]",
+        ),
+        (
+            "/positioning/suggested_positioning/text",
+            "positioning.suggested_positioning",
+        ),
+        (
+            "/positioning/marketing_angles/1/text",
+            "positioning.marketing_angles[1]",
+        ),
+        (
+            "/marketing_recommendations/advertising_approaches/1/text",
+            "marketing_recommendations.advertising_approaches[1]",
+        ),
+        (
+            "/marketing_recommendations/content_themes/1/text",
+            "marketing_recommendations.content_themes[1]",
+        ),
+        (
+            "/marketing_recommendations/features_to_promote_first/1/text",
+            "marketing_recommendations.features_to_promote_first[1]",
+        ),
+    ];
+    let mut errados = Vec::new();
+    for (pointer, path) in fields {
+        for (valor, motivo) in [
+            (json!("\u{0085} \t\n"), "texto vazio"),
+            (json!("a\u{0}b"), "contém caractere inválido"),
+        ] {
+            let mut value = valid_profile_with_two_list_items();
+            let slot = value
+                .pointer_mut(pointer)
+                .unwrap_or_else(|| panic!("campo ausente: {pointer}"));
+            *slot = valor;
+            let got = profile_from_value(value)
+                .expect_err("perfil inválido")
+                .to_string();
+            let want = format!("perfil inválido ({path}): {motivo}");
+            if got != want {
+                errados.push(format!("{pointer}: esperava {want:?}, veio {got:?}"));
+            }
+        }
+    }
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+#[test]
+fn the_first_invalid_field_in_profile_order_is_the_one_named() {
+    let mut value = valid_profile_with_two_list_items();
+    value["identity"]["short_description"]["text"] = json!("\u{0085}");
+    value["identity"]["product_name"]["text"] = json!("a\u{0}b");
+    assert_eq!(
+        profile_from_value(value).unwrap_err().to_string(),
+        "perfil inválido (identity.product_name): contém caractere inválido"
+    );
+}
+
+#[test]
+fn a_bom_is_not_whitespace_for_the_rust_check() {
+    let mut value = valid_profile_with_two_list_items();
+    value["identity"]["product_name"]["text"] = json!("\u{feff}");
+    profile_from_value(value).expect("U+FEFF não é White_Space no Rust");
+    let mut value = valid_profile_with_two_list_items();
+    value["identity"]["short_description"]["text"] = json!("a\u{feff}");
+    profile_from_value(value).expect("U+FEFF entre caracteres é texto");
+}
+
 fn profile_fitting_exact_json_len(target: usize) -> (ProductProfile, String) {
     let mut profile = profile_from_value(valid_profile_value()).expect("perfil base");
     profile.identity.detailed_description.text = "x".to_string();

@@ -1662,6 +1662,45 @@ describe("editar o perfil", () => {
     expect(screen.getByText(EMPTY_FIELDS)).toBeInTheDocument();
   });
 
+  it.each([
+    ["Nome do produto", "identity.product_name"],
+    ["Casos de uso 1", "problem_and_solution.main_use_cases[0]"],
+    ["Casos de uso 2", "problem_and_solution.main_use_cases[1]"],
+  ])("%s só com U+0085 impede salvar e nomeia a chave", async (label, path) => {
+    await openEditor();
+    expect(button("Salvar")).toBeEnabled();
+    expect(screen.queryByText(/perfil inválido/)).not.toBeInTheDocument();
+    fireEvent.change(editor(label), { target: { value: "\u0085" } });
+    expect(button("Salvar")).toBeDisabled();
+    expect(screen.getByText(`perfil inválido (${path}): texto vazio`)).toBeInTheDocument();
+  });
+
+  it("campo com NUL impede salvar e nomeia a chave", async () => {
+    await openEditor();
+    fireEvent.change(editor("Nome do produto"), { target: { value: "loja\u0000x" } });
+    expect(button("Salvar")).toBeDisabled();
+    expect(
+      screen.getByText("perfil inválido (identity.product_name): contém caractere inválido"),
+    ).toBeInTheDocument();
+  });
+
+  it("U+FEFF não conta como vazio (o trim do Rust não o tira)", async () => {
+    await openEditor();
+    fireEvent.change(editor("Nome do produto"), { target: { value: "\uFEFF" } });
+    expect(button("Salvar")).toBeEnabled();
+    expect(screen.queryByText(/perfil inválido/)).not.toBeInTheDocument();
+  });
+
+  it("com dois campos inválidos, avisa o primeiro na ordem do Rust", async () => {
+    await openEditor();
+    fireEvent.change(editor("Descrição curta"), { target: { value: "   " } });
+    fireEvent.change(editor("Nome do produto"), { target: { value: "a\u0000b" } });
+    expect(button("Salvar")).toBeDisabled();
+    expect(
+      screen.getByText("perfil inválido (identity.product_name): contém caractere inválido"),
+    ).toBeInTheDocument();
+  });
+
   it("a recusa do Rust aparece e o que foi digitado fica, até cancelar", async () => {
     await openEditor({ save_profile: failing(EDIT_CONFLICT) });
     await rewrite("Nome do produto", "Loja nova");

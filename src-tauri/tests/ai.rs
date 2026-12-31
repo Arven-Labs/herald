@@ -1404,6 +1404,26 @@ fn edited_profile_is_validated_replaced_and_tied_to_an_existing_project() {
     let valido = value(&sample_profile());
     let err = save_profile_input_with(&dir, id, serde_json::json!({}), valido.clone()).unwrap_err();
     assert_eq!(err, "o perfil do produto não está no formato esperado");
+
+    let mut vazio = valido.clone();
+    vazio["identity"]["product_name"]["text"] = serde_json::json!("\u{0085}");
+    assert_eq!(
+        save_profile_input_with(&dir, id, vazio, valido.clone()).unwrap_err(),
+        "perfil inválido (identity.product_name): texto vazio"
+    );
+    let mut nulo = valido.clone();
+    nulo["problem_and_solution"]["main_use_cases"] = serde_json::json!([
+        {"text": "a\u{0}b", "basis": "assumption"}
+    ]);
+    assert_eq!(
+        save_profile_input_with(&dir, id, nulo, valido.clone()).unwrap_err(),
+        "perfil inválido (problem_and_solution.main_use_cases[0]): contém caractere inválido"
+    );
+    assert_eq!(
+        load_profile_with(&dir, id).expect("ler"),
+        None,
+        "perfil com campo vazio ou NUL não pode ser gravado"
+    );
     assert_eq!(
         save_profile_input_with(&dir, id, valido.clone(), valido.clone()).unwrap_err(),
         PROFILE_CHANGED,
