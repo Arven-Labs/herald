@@ -43,6 +43,11 @@ A ADR 0006 define a fatia 4 ("provedor de LLM, keyring e perfil do produto edit�
 - Vai ao provedor só o conteúdo permitido, o mesmo da geração completa; **o texto do perfil não é enviado** (decisão do dono). O prompt de sistema é o da geração com o exemplo trocado pelo objeto da seção, mantidas as cláusulas de dado não confiável e de `basis`.
 - **Limite conhecido:** o da webview comprometida (abaixo) vale também para este comando, e por ele o envio não deixa rastro no perfil. A defesa nativa tem de cobrir `generate_profile`, `regenerate_section` e `generate_marketing` (ADR 0013).
 
+## Atualização do P-17 (31) (Sessão 50, PR #640): afirmação inválida nomeia o campo
+- `ProfileError` deixou de ser um erro fixo único e virou `enum { Format, Empty(campo), InvalidChar(campo) }`: afirmação vazia (whitespace Unicode do `str::trim`, inclusive U+0085, e não U+FEFF) ou com NUL devolve `perfil inválido (<caminho interno>): texto vazio` / `contém caractere inválido`, com `secao.campo` e `[indice]` no item de lista (decisão do dono: padrão de `teto inválido (campo)`, chave interna). Forma, JSON inválido e perfil acima de `MAX_PROFILE_BYTES` continuam com o texto genérico (`Format`).
+- A tela usa a mesma regra (`/^\p{White_Space}*$/u` e NUL) e a mesma ordem de campos em `app/src/profile.ts:profileInvalidText`; o aviso do rascunho exibe o mesmo texto do Rust e desabilita `Salvar`. Os testes leem `app/src/profile.ts` em `config.rs` para prender ordem e literais, e os testes Rust cobrem os 20 campos e os dois motivos.
+- `parse_reply`/`parse_section` propagam o detalhe internamente, mas `complete_profile`/`complete_section` continuam colapsando em `GenerateError::InvalidReply`/`InvalidSection` com o texto fixo do provedor.
+
 ## Consequências
 - A fatia 4c entrega o backend do perfil, mas nenhuma tela o chamava (a tela veio na 4d-1 e na 4d-2); o `refresh` do app e o `npm test` permanecem como estavam. A API dos comandos é a que a 4d vai consumir; o JSON do perfil é o mesmo tipo em `load_profile`/`generate_profile`/`save_profile`.
 - O `src-tauri/Cargo.lock` cresce com as dependências já presentes no lock da raiz via `herald-ai` (reqwest/OpenSSL/zbus/keyring-core); o `libsqlite3-sys` continua o mesmo dos dois locks. O job `desktop` passa a compilar `herald-ai` e `herald-analysis`; o `desktop-audit` passa a olhar esses crates no lock da casca.
