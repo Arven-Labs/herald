@@ -1021,6 +1021,110 @@ fn complete_profile_maps_malformed_reply_and_provider_errors() {
 }
 
 #[test]
+fn complete_profile_reply_error_names_the_invalid_field_and_reason() {
+    let dir = Dir::new();
+    dir.write("README.md", b"# produto");
+    let collected = collect_dir(&dir, &Limits::default());
+    let casos: Vec<(&str, Value, &str)> = vec![
+        (
+            "escalar vazio",
+            {
+                let mut perfil = valid_profile_value();
+                perfil["identity"]["product_name"]["text"] = json!(" \u{0085}\t");
+                perfil
+            },
+            "o provedor devolveu um perfil inválido (identity.product_name): texto vazio; nada foi gravado",
+        ),
+        (
+            "escalar com NUL",
+            {
+                let mut perfil = valid_profile_value();
+                perfil["features"]["most_marketable_features"][0]["text"] = json!("a\u{0}b");
+                perfil
+            },
+            "o provedor devolveu um perfil inválido (features.most_marketable_features[0]): contém caractere inválido; nada foi gravado",
+        ),
+        (
+            "item de lista vazio",
+            {
+                let mut perfil = valid_profile_value();
+                perfil["problem_and_solution"]["main_use_cases"][0]["text"] = json!("  ");
+                perfil
+            },
+            "o provedor devolveu um perfil inválido (problem_and_solution.main_use_cases[0]): texto vazio; nada foi gravado",
+        ),
+    ];
+    let mut errados = Vec::new();
+    for (nome, perfil, esperado) in casos {
+        let (base, handle) = serve_once("200 OK", chat_response(&perfil.to_string()));
+        let config = provider(&format!("{base}/v1"));
+        let got = match block_on(complete_profile(&config, &collected, None)) {
+            Ok(_) => "aceitou".to_string(),
+            Err(error) => error.to_string(),
+        };
+        let _ = handle.join();
+        if got != esperado {
+            errados.push(format!("{nome}: esperava {esperado:?}, veio {got:?}"));
+        }
+    }
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+#[test]
+fn complete_section_reply_error_names_the_invalid_field_and_reason() {
+    let dir = Dir::new();
+    dir.write("README.md", b"# produto");
+    let collected = collect_dir(&dir, &Limits::default());
+    let perfil = valid_profile_value();
+    let casos: Vec<(&str, Section, Value, &str)> = vec![
+        (
+            "escalar vazio",
+            Section::Audience,
+            {
+                let mut secao = perfil["audience"].clone();
+                secao["target_audience"]["text"] = json!(" \u{0085}\t");
+                secao
+            },
+            "o provedor devolveu uma seção inválida (audience.target_audience): texto vazio; nada foi gravado",
+        ),
+        (
+            "item de lista com NUL",
+            Section::Audience,
+            {
+                let mut secao = perfil["audience"].clone();
+                secao["user_pain_points"][0]["text"] = json!("a\u{0}b");
+                secao
+            },
+            "o provedor devolveu uma seção inválida (audience.user_pain_points[0]): contém caractere inválido; nada foi gravado",
+        ),
+        (
+            "item de lista vazio",
+            Section::Features,
+            {
+                let mut secao = perfil["features"].clone();
+                secao["main_features"][0]["text"] = json!("  ");
+                secao
+            },
+            "o provedor devolveu uma seção inválida (features.main_features[0]): texto vazio; nada foi gravado",
+        ),
+    ];
+    let mut errados = Vec::new();
+    for (nome, section, secao, esperado) in casos {
+        let (base, handle) = serve_once("200 OK", chat_response(&secao.to_string()));
+        let config = provider(&format!("{base}/v1"));
+        let got = match block_on(complete_section(&config, &collected, None, section)) {
+            Ok(_) => "aceitou".to_string(),
+            Err(error) => error.to_string(),
+        };
+        let _ = handle.join();
+        if got != esperado {
+            errados.push(format!("{nome}: esperava {esperado:?}, veio {got:?}"));
+        }
+    }
+    assert!(errados.is_empty(), "{errados:#?}");
+}
+
+#[test]
 fn each_section_of_a_valid_profile_is_accepted_alone() {
     let perfil = valid_profile_value();
     let errados: Vec<String> = Section::ALL
