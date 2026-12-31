@@ -362,7 +362,7 @@ fn has_autoincrement(tokens: &[String]) -> bool {
         if matches!(tokens.get(next).map(String::as_str), Some("ASC" | "DESC")) {
             next += 1;
         }
-        if tokens.get(next).map(String::as_str) == Some("ON")
+        if tokens.get(next).map(String::as_str) == Some("NO")
             && tokens.get(next + 1).map(String::as_str) == Some("CONFLICT")
             && matches!(
                 tokens.get(next + 2).map(String::as_str),
