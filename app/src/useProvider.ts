@@ -103,7 +103,7 @@ export function useProvider() {
         await saveProvider(target);
         // O que foi digitado durante o salvamento não é substituído pela releitura (P-17 (19));
         // se o rascunho final coincide com o que foi salvo, a releitura pode sincronizar.
-        typed.current = !sameConfig(draftRef.current, target);
+        typed.current = sameConfig(draftRef.current, target);
       });
     },
     storeKey(key: string) {
