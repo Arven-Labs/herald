@@ -1577,7 +1577,6 @@ describe("o perfil na tela", () => {
 
 const EDIT_CONFLICT =
   "o perfil salvo mudou: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual";
-const EMPTY_FIELDS = "preencha ou remova os campos vazios antes de salvar";
 
 const editor = (label: string) => screen.getByLabelText(label) as HTMLTextAreaElement;
 const basis = (label: string) => screen.getByLabelText(`Selo de ${label}`) as HTMLSelectElement;
@@ -1653,13 +1652,16 @@ describe("editar o perfil", () => {
     ]);
   });
 
-  it.each(["Nome do produto", "Casos de uso 1"])("%s só com espaços impede salvar e avisa", async (label) => {
+  it.each([
+    ["Nome do produto", "identity.product_name"],
+    ["Casos de uso 1", "problem_and_solution.main_use_cases[0]"],
+  ])("%s só com espaços impede salvar e avisa", async (label, path) => {
     await openEditor();
     expect(button("Salvar")).toBeEnabled();
-    expect(screen.queryByText(EMPTY_FIELDS)).not.toBeInTheDocument();
+    expect(screen.queryByText(/perfil inválido/)).not.toBeInTheDocument();
     await rewrite(label, "   ");
     expect(button("Salvar")).toBeDisabled();
-    expect(screen.getByText(EMPTY_FIELDS)).toBeInTheDocument();
+    expect(screen.getByText(`perfil inválido (${path}): texto vazio`)).toBeInTheDocument();
   });
 
   it.each([

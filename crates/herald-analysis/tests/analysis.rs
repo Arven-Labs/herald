@@ -596,17 +596,23 @@ fn reply_parsing_accepts_the_exact_schema_and_rejects_the_rest() {
     }
     assert!(erros.is_empty(), "aceitou: {erros:#?}");
     assert_eq!(
-        ProfileError.to_string(),
+        ProfileError::Format.to_string(),
         "o perfil do produto não está no formato esperado"
     );
 
     let mut profile = perfil;
     profile.identity.product_name.text = " ".into();
-    assert_eq!(profile_to_bytes(&profile).unwrap_err(), ProfileError);
+    assert_eq!(
+        profile_to_bytes(&profile).unwrap_err(),
+        ProfileError::Empty("identity.product_name".to_string())
+    );
 
     let mut grande = valid_profile_value();
     grande["identity"]["product_name"]["text"] = json!("x".repeat(MAX_PROFILE_BYTES));
-    assert_eq!(profile_from_value(grande).unwrap_err(), ProfileError);
+    assert_eq!(
+        profile_from_value(grande).unwrap_err(),
+        ProfileError::Format
+    );
 }
 
 fn valid_profile_with_two_list_items() -> Value {
@@ -798,15 +804,15 @@ fn profile_size_limit_is_enforced_at_the_exact_boundary() {
     );
 
     let (acima, json_acima) = profile_fitting_exact_json_len(MAX_PROFILE_BYTES + 1);
-    assert_eq!(parse_reply(&json_acima).unwrap_err(), ProfileError);
-    assert_eq!(profile_to_bytes(&acima).unwrap_err(), ProfileError);
+    assert_eq!(parse_reply(&json_acima).unwrap_err(), ProfileError::Format);
+    assert_eq!(profile_to_bytes(&acima).unwrap_err(), ProfileError::Format);
     assert_eq!(
         profile_from_bytes(json_acima.as_bytes()).unwrap_err(),
-        ProfileError
+        ProfileError::Format
     );
     assert_eq!(
         profile_from_value(serde_json::to_value(&acima).expect("valor")).unwrap_err(),
-        ProfileError
+        ProfileError::Format
     );
     assert_eq!(
         MAX_PROFILE_BYTES as u64,
