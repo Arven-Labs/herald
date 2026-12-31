@@ -65,6 +65,30 @@ fn mode(path: &Path) -> u32 {
     fs::metadata(path).expect("metadata").permissions().mode() & 0o777
 }
 
+/// Cria um banco cru com `schema` e confere que o `Store::open` o recusa sem tocar no arquivo.
+fn refused_untouched(schema: &str, label: &str) {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).expect("pasta");
+    raw(&dir).execute_batch(schema).expect("banco cru");
+    let before = fs::read(dir.join(DB_FILE)).expect("ler antes");
+    assert_eq!(
+        Store::open(&dir).err(),
+        Some(Error::NotADatabase),
+        "{label}: abrir um esquema inválido tem de ser NotADatabase"
+    );
+    assert_eq!(
+        fs::read(dir.join(DB_FILE)).expect("ler depois"),
+        before,
+        "{label}: o banco recusado não pode ser alterado"
+    );
+}
+
+const PROJECTS: &str =
+    "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE);";
+const PROFILES: &str = "CREATE TABLE profiles(project_id INTEGER PRIMARY KEY, data BLOB NOT NULL, first_send INTEGER NOT NULL DEFAULT 0);";
+const SETTINGS: &str = "CREATE TABLE settings(key TEXT PRIMARY KEY, value BLOB NOT NULL);";
+
 #[test]
 fn projects_survive_closing_and_reopening_the_store() {
     let tmp = Tmp::new();
@@ -364,6 +388,100 @@ fn a_version_1_database_with_a_foreign_table_or_wrong_columns_is_refused() {
         assert_eq!(Store::open(&dir).unwrap_err(), Error::NotADatabase);
 
         assert_eq!(fs::read(dir.join(DB_FILE)).expect("ler depois"), before);
+    }
+}
+
+#[test]
+fn a_version_1_database_with_wrong_types_or_no_autoincrement_is_refused() {
+    for (label, schema) in [
+        (
+            "root TEXT",
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root TEXT NOT NULL UNIQUE); PRAGMA user_version = 1;",
+        ),
+        (
+            "sem AUTOINCREMENT",
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE); PRAGMA user_version = 1;",
+        ),
+        (
+            "root nullable",
+            "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB UNIQUE); PRAGMA user_version = 1;",
+        ),
+    ] {
+        refused_untouched(schema, label);
+    }
+}
+
+#[test]
+fn a_version_2_database_with_missing_or_foreign_tables_is_refused() {
+    let cases = [
+        (
+            "sem profiles/settings",
+            format!("{PROJECTS} PRAGMA user_version = 2;"),
+        ),
+        (
+            "sem projects",
+            format!("{PROFILES} {SETTINGS} PRAGMA user_version = 2;"),
+        ),
+        (
+            "tabela estranha",
+            format!(
+                "{PROJECTS} {PROFILES} {SETTINGS} CREATE TABLE outra(x); PRAGMA user_version = 2;"
+            ),
+        ),
+    ];
+    for (label, schema) in cases {
+        refused_untouched(&schema, label);
+    }
+}
+
+#[test]
+fn a_version_2_database_with_wrong_columns_defaults_or_no_autoincrement_is_refused() {
+    let cases = [
+        (
+            "projects.id sem AUTOINCREMENT",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "projects.root TEXT",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root TEXT NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "projects.root nullable",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "profiles.data TEXT",
+            format!(
+                "{PROJECTS} CREATE TABLE profiles(project_id INTEGER PRIMARY KEY, data TEXT NOT NULL, first_send INTEGER NOT NULL DEFAULT 0); {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "profiles.first_send sem default",
+            format!(
+                "{PROJECTS} CREATE TABLE profiles(project_id INTEGER PRIMARY KEY, data BLOB NOT NULL, first_send INTEGER NOT NULL); {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "settings.value TEXT",
+            format!(
+                "{PROJECTS} {PROFILES} CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL); PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "settings.key sem PK",
+            format!(
+                "{PROJECTS} {PROFILES} CREATE TABLE settings(key TEXT NOT NULL, value BLOB NOT NULL); PRAGMA user_version = 2;"
+            ),
+        ),
+    ];
+    for (label, schema) in cases {
+        refused_untouched(&schema, label);
     }
 }
 
