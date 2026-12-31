@@ -92,6 +92,22 @@ fn refused_each(cases: Vec<(&str, String)>) -> Vec<String> {
         .collect()
 }
 
+/// Cria um banco cru com `schema` e confere que o `Store::open` o aceita com lista vazia.
+fn accepted(schema: &str, label: &str) -> Result<(), String> {
+    let tmp = Tmp::new();
+    let dir = tmp.data();
+    fs::create_dir(&dir).map_err(|e| format!("{label}: pasta: {e}"))?;
+    raw(&dir)
+        .execute_batch(schema)
+        .map_err(|e| format!("{label}: banco cru: {e}"))?;
+    let store = Store::open(&dir).map_err(|e| format!("{label}: abrir: {e}"))?;
+    let list = store.list().map_err(|e| format!("{label}: listar: {e}"))?;
+    if !list.is_empty() {
+        return Err(format!("{label}: lista não vazia: {list:?}"));
+    }
+    Ok(())
+}
+
 const PROJECTS: &str =
     "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL UNIQUE);";
 const PROFILES: &str = "CREATE TABLE profiles(project_id INTEGER PRIMARY KEY, data BLOB NOT NULL, first_send INTEGER NOT NULL DEFAULT 0);";
@@ -543,6 +559,12 @@ fn a_version_2_database_with_wrong_columns_defaults_or_no_autoincrement_is_refus
             ),
         ),
         (
+            "projects.root gerada (hidden)",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, root BLOB NOT NULL GENERATED ALWAYS AS (X'2f') VIRTUAL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
             "AUTOINCREMENT só em comentário de linha",
             format!(
                 "CREATE TABLE projects(id INTEGER PRIMARY KEY -- AUTOINCREMENT\n, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
@@ -659,26 +681,53 @@ fn a_version_2_database_with_the_expected_schema_opens() {
             ),
         ),
         (
+            "PRIMARY KEY ASC ON CONFLICT ABORT AUTOINCREMENT",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY ASC ON CONFLICT ABORT AUTOINCREMENT, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "PRIMARY KEY ON CONFLICT ROLLBACK AUTOINCREMENT",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY ON CONFLICT ROLLBACK AUTOINCREMENT, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
             "PRIMARY KEY ON CONFLICT ABORT AUTOINCREMENT",
             format!(
                 "CREATE TABLE projects(id INTEGER PRIMARY KEY ON CONFLICT ABORT AUTOINCREMENT, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
             ),
         ),
+        (
+            "PRIMARY KEY ON CONFLICT FAIL AUTOINCREMENT",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY ON CONFLICT FAIL AUTOINCREMENT, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "PRIMARY KEY ON CONFLICT IGNORE AUTOINCREMENT",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY ON CONFLICT IGNORE AUTOINCREMENT, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "PRIMARY KEY ON CONFLICT REPLACE AUTOINCREMENT",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY ON CONFLICT REPLACE AUTOINCREMENT, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
+        (
+            "comentário entre PRIMARY KEY e AUTOINCREMENT",
+            format!(
+                "CREATE TABLE projects(id INTEGER PRIMARY KEY /* entre */ AUTOINCREMENT, root BLOB NOT NULL UNIQUE); {PROFILES} {SETTINGS} PRAGMA user_version = 2;"
+            ),
+        ),
     ];
-    for (label, schema) in cases {
-        let tmp = Tmp::new();
-        let dir = tmp.data();
-        fs::create_dir(&dir).unwrap_or_else(|e| panic!("{label}: pasta: {e}"));
-        raw(&dir)
-            .execute_batch(&schema)
-            .unwrap_or_else(|e| panic!("{label}: banco v2 cru: {e}"));
-        let store =
-            Store::open(&dir).unwrap_or_else(|e| panic!("{label}: abrir o banco válido: {e}"));
-        assert!(
-            store.list().expect("list").is_empty(),
-            "{label}: lista vazia logo após abrir"
-        );
-    }
+    let errados: Vec<String> = cases
+        .into_iter()
+        .filter_map(|(label, schema)| accepted(&schema, label).err())
+        .collect();
+    assert!(errados.is_empty(), "{errados:#?}");
 }
 
 #[test]
