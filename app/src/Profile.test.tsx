@@ -27,6 +27,12 @@ const OTHER = {
   model: "modelo-b",
   origin: "https://outro.exemplo",
 };
+const THIRD = {
+  ...VIEW,
+  base_url: "https://terceiro.exemplo/v1",
+  model: "modelo-c",
+  origin: "https://terceiro.exemplo",
+};
 
 const NO_KEY = "nenhuma chave guardada para este endereço";
 const CHANGED = "o provedor salvo mudou: nada foi enviado nem guardado; confira o endereço e o modelo";
@@ -1003,6 +1009,116 @@ describe("o provedor", () => {
     expect(await screen.findByText(error)).toBeInTheDocument();
     expect(field("endereço").value).toBe("http://remoto.exemplo/v1");
     expect(button("Ver o que será enviado")).toBeDisabled();
+  });
+
+  it("o que se digita durante o salvamento do provedor não é substituído pela releitura", async () => {
+    const save = pending();
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER)),
+      save_provider: () => save.promise,
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await retype("endereço", OTHER.base_url);
+    await retype("modelo", OTHER.model);
+    await userEvent.click(button("Salvar provedor"));
+    expect(calls("save_provider")).toHaveLength(1);
+    await retype("endereço", "https://digitado.exemplo/v1");
+    await act(async () => save.resolve(null));
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(2));
+    await waitFor(() => expect(button("Salvar provedor")).toBeEnabled());
+    expect(field("endereço").value).toBe("https://digitado.exemplo/v1");
+    expect(button("Ver o que será enviado")).toBeDisabled();
+    expect(screen.getByText("salve o provedor antes de continuar")).toBeInTheDocument();
+    await retype("endereço", OTHER.base_url);
+    expect(button("Ver o que será enviado")).toBeEnabled();
+  });
+
+  it("voltar ao provedor antigo durante o salvamento mantém o que foi digitado", async () => {
+    const save = pending();
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER)),
+      save_provider: () => save.promise,
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await retype("endereço", OTHER.base_url);
+    await retype("modelo", OTHER.model);
+    await userEvent.click(button("Salvar provedor"));
+    expect(calls("save_provider")).toHaveLength(1);
+    await retype("endereço", VIEW.base_url);
+    await retype("modelo", VIEW.model);
+    await act(async () => save.resolve(null));
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(2));
+    await waitFor(() => expect(button("Salvar provedor")).toBeEnabled());
+    expect(field("endereço").value).toBe(VIEW.base_url);
+    expect(field("modelo").value).toBe(VIEW.model);
+    expect(button("Ver o que será enviado")).toBeDisabled();
+    expect(screen.getByText("salve o provedor antes de continuar")).toBeInTheDocument();
+    await retype("endereço", OTHER.base_url);
+    await retype("modelo", OTHER.model);
+    expect(button("Ver o que será enviado")).toBeEnabled();
+  });
+
+  it("redigitar o que está sendo salvo não prende a releitura seguinte", async () => {
+    const save = pending();
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER), Promise.resolve(THIRD)),
+      save_provider: () => save.promise,
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await retype("endereço", OTHER.base_url);
+    await retype("modelo", OTHER.model);
+    await userEvent.click(button("Salvar provedor"));
+    expect(calls("save_provider")).toHaveLength(1);
+    await retype("endereço", OTHER.base_url);
+    await act(async () => save.resolve(null));
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(2));
+    await waitFor(() => expect(button("Salvar provedor")).toBeEnabled());
+    expect(field("endereço").value).toBe(OTHER.base_url);
+    await openProfile();
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(3));
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
+    expect(field("endereço").value).toBe(THIRD.base_url);
+  });
+
+  it("rascunho igual ao provedor relido não prende a releitura seguinte", async () => {
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(OTHER), Promise.resolve(THIRD)),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await retype("endereço", OTHER.base_url);
+    await retype("modelo", OTHER.model);
+    await openProfile();
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(2));
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
+    await openProfile();
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(3));
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
+    expect(field("endereço").value).toBe(THIRD.base_url);
+  });
+
+  it("salvamento sem edição na espera aceita o provedor que a releitura trouxer", async () => {
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(THIRD)),
+      save_provider: () => Promise.resolve(null),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await retype("endereço", OTHER.base_url);
+    await retype("modelo", OTHER.model);
+    await userEvent.click(button("Salvar provedor"));
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(2));
+    await waitFor(() => expect(button("Salvar provedor")).toBeEnabled());
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
+    expect(field("endereço").value).toBe(THIRD.base_url);
   });
 
   it("depois de um erro de leitura, salvar traz a tela de volta", async () => {

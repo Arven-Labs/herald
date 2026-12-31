@@ -33,6 +33,8 @@ export function useProvider() {
   const request = useRef(0);
   const typed = useRef(false);
   const inFlight = useRef(false);
+  // O rascunho atual fora do estado: a releitura decide sobre ele sem closure velha.
+  const draftRef = useRef<ProviderConfig>(EMPTY_DRAFT);
 
   const reload = useCallback(async () => {
     const id = ++request.current;
@@ -40,7 +42,14 @@ export function useProvider() {
       const view = await getProvider();
       if (id !== request.current) return;
       setSaved(view);
-      if (view !== null && !typed.current) setDraft(configOf(view));
+      if (view === null) return;
+      const next = configOf(view);
+      // Preserva o digitado só enquanto difere do relido; quando coincide, a releitura
+      // sincroniza e solta o formulário (editar e desfazer não o prende).
+      if (typed.current && !sameConfig(draftRef.current, next)) return;
+      typed.current = false;
+      draftRef.current = next;
+      setDraft(next);
     } catch (failure) {
       if (id !== request.current) return;
       // Sem saber o que está salvo, nada que dependa do destino fica habilitado.
@@ -82,15 +91,19 @@ export function useProvider() {
       void reload();
     },
     edit(next: ProviderConfig) {
+      draftRef.current = next;
       // Editar e desfazer não prende o formulário: a releitura volta a alcançá-lo.
       typed.current = saved == null || !sameConfig(next, saved);
       setDraft(next);
     },
     save() {
       setVersion((current) => current + 1);
+      const target = draft;
       void operate(async () => {
-        await saveProvider(draft);
-        typed.current = false;
+        await saveProvider(target);
+        // O que foi digitado durante o salvamento não é substituído pela releitura (P-17 (19));
+        // se o rascunho final coincide com o que foi salvo, a releitura pode sincronizar.
+        typed.current = !sameConfig(draftRef.current, target);
       });
     },
     storeKey(key: string) {

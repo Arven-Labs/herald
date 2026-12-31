@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-31 (Sessão 53: P-13 (1), Store valida o esquema inteiro na abertura)
+> Última atualização: 2026-12-31 (Sessão 54: P-17 (19), digitar durante o salvamento do provedor não é substituído)
 
 ## Como usar este arquivo
 
