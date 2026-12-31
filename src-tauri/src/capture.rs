@@ -219,7 +219,10 @@ pub fn capture_with(
     match report.result {
         Ok(shot) => {
             // A captura rodou: os avisos daquele print valem também quando a gravação é recusada.
-            let warnings = warnings(&shot, report.leftover.as_deref());
+            let warnings = warnings(&shot, report.leftover.as_deref())
+                .into_iter()
+                .rev()
+                .collect();
             match write_png_new(&destination, &shot.png) {
                 Ok(()) => CaptureReply::Captured {
                     path: escape(destination.as_os_str().as_bytes()),
