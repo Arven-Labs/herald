@@ -33,6 +33,8 @@ export function useProvider() {
   const request = useRef(0);
   const typed = useRef(false);
   const inFlight = useRef(false);
+  // Edições do rascunho: o salvamento bem-sucedido só zera `typed` se nada foi digitado na espera.
+  const edits = useRef(0);
 
   const reload = useCallback(async () => {
     const id = ++request.current;
@@ -82,15 +84,18 @@ export function useProvider() {
       void reload();
     },
     edit(next: ProviderConfig) {
+      edits.current++;
       // Editar e desfazer não prende o formulário: a releitura volta a alcançá-lo.
       typed.current = saved == null || !sameConfig(next, saved);
       setDraft(next);
     },
     save() {
       setVersion((current) => current + 1);
+      const before = edits.current;
       void operate(async () => {
         await saveProvider(draft);
-        typed.current = false;
+        // O que foi digitado durante o salvamento não é substituído pela releitura (P-17 (19)).
+        typed.current = edits.current !== before;
       });
     },
     storeKey(key: string) {
