@@ -2250,4 +2250,51 @@ describe("regenerar uma seção", () => {
     await screen.findByRole("region", { name: "Proposta de Público" });
     expect(document.activeElement).toBe(proposal());
   });
+
+  it("a prévia de uma seção não tira o foco de quem está digitando num teto", async () => {
+    const preview = pending();
+    await openRegeneration({ preview_profile: () => preview.promise });
+    await userEvent.click(await screen.findByRole("button", { name: "Regenerar Público" }));
+    const limit = field("max_entries");
+    await userEvent.type(limit, "5");
+    await act(async () => {
+      preview.resolve(PREVIEW);
+    });
+    expect(await screen.findByText(EXTRA_LINE)).toBeInTheDocument();
+    expect(document.activeElement).toBe(limit);
+    await userEvent.keyboard("0");
+    expect(limit.value).toBe("50");
+  });
+
+  it("a recusa de uma seção não tira o foco de quem está digitando a chave", async () => {
+    const refuse = pending();
+    await openRegeneration({ preview_profile: () => refuse.promise });
+    await userEvent.click(await screen.findByRole("button", { name: "Regenerar Público" }));
+    const key = field("chave de API");
+    await userEvent.type(key, "sk-se");
+    await act(async () => {
+      refuse.reject(CHANGED);
+    });
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument();
+    expect(document.activeElement).toBe(key);
+    await userEvent.keyboard("gredo");
+    expect(key.value).toBe("sk-segredo");
+  });
+
+  it("a proposta não tira o foco de quem está escolhendo o tipo do provedor", async () => {
+    const regen = pending();
+    await openRegeneration({ regenerate_section: () => regen.promise });
+    await askAudience();
+    await userEvent.click(button("Enviar"));
+    const type = screen.getByLabelText("tipo") as HTMLSelectElement;
+    await userEvent.selectOptions(type, "ollama");
+    type.focus();
+    expect(document.activeElement).toBe(type);
+    await act(async () => {
+      regen.resolve(AUDIENCE);
+    });
+    expect(await screen.findByRole("region", { name: "Proposta de Público" })).toBeInTheDocument();
+    expect(document.activeElement).toBe(type);
+    expect(type.value).toBe("ollama");
+  });
 });

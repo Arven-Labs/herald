@@ -2,6 +2,18 @@
 
 Mais recente no topo.
 
+### 2026-12-30 — Sessão 49, P-17 (37): não tira o foco de quem está digitando na prévia, recusa ou proposta
+
+- **Sessão individual, ordem do dono ("O dono mandou seguir nas paradas: retome pela próxima frente de código segura e valiosa...")** (#635). Não conta para o produto da vez (anchor).
+- **Entrega:** em `app/src/ProfileProposal.tsx`, `takeFocus` não move o foco quando `document.activeElement` é `input`, `select` ou `textarea` (constante `EDITABLE`); o efeito do aviso de erro em `app/src/ProjectProfile.tsx` passou a chamar `takeFocus` em vez de `errorBox.current?.focus()`. Cobre os três caminhos do P-17 (37): prévia de seção (ref `takeFocus`), recusa de seção (via aviso) e proposta (`ProfileProposal`), sem novo texto. Testes novos em `Profile.test.tsx` (prévia com foco no teto, recusa com foco na chave, proposta com foco no tipo do provedor, com a digitação seguinte chegando ao campo), provados por 4 mutações.
+- **Decisão (ordem do dono):** manter o foco quando o elemento ativo é campo editável; o foco continua indo à prévia/recusa/proposta quando a pessoa veio de botão ou de lugar nenhum (testes existentes). A sugestão do revisor de `role="status"`/`aria-live` na prévia não foi aplicada (muda anúncio de leitor de tela; decisão de produto/acessibilidade) e ficou registrada como limite no PENDING, junto com o ramo `textarea` sem teste e o comportamento de botão que não recebe foco ao clicar (WebKitGTK/Safari não medido).
+- **CI:** rodada vermelha em `30235d0` (Desktop/Front test, run `52873779898`): os 3 testes novos falharam por asserção de foco (ex.: `expected <div ...> to be <input min="1" ...>`). Implementação em `f2cee4c`, verde nos 3 workflows (`Desktop` run `52874787407`, `Rust` `52874787405`, `CI Private Files` `52874787368`) e 6 checks do ruleset.
+- **Revisões:** `adversarial-reviewer` no diff `b3240af...f2cee4c` (relatório literal em `/tmp/opencode/herald-p17-foco-digitando/relatorio-adversarial.md`): sem crítico; I1 (registro desatualizado — feito neste commit); S1 (`role="status"` na prévia — não aplicado, registrado como limite); nenhum achado de código.
+- **Mutações:** base `f2cee4c`, #636 a #639, fechadas, todas no workflow `Desktop`: m01 (#636, `EDITABLE` sem `select`, run `52876357267`) caiu só no teste da proposta (1 previsto); m02 (#637, `EDITABLE` sem `input`, run `52876369129`) caiu nos testes da prévia e da recusa (2 previstos); m03 (#638, `element.focus()` antes da guarda, run `52876383539`) caiu nos 3 testes novos (3 previstos); m04 (#639, aviso volta a chamar `focus()` direto, run `52876397726`) caiu só no teste da recusa (1 previsto). Não lançadas: tirar `textarea` do seletor (ramo sem caminho na UI atual) e tirar a guarda de `element === null` (cleanup de ref).
+- **Não verificado:** execução local de vitest/tsc (sem `node_modules` na VM; CI é o juiz); janela real Tauri/WebKitGTK (testes mocam `invoke`); foco de botão ao clicar no WebKitGTK/Safari; leitor de tela sem anúncio da prévia quando o foco fica no campo; o ramo `textarea` sem teste; execução local das mutações (só CI).
+- **Falta o dono:** decidir se a prévia de seção ganha `role="status"`/`aria-live` (sem tocar no foco) para leitor de tela.
+- **Próximo:** não escolhido.
+
 ### 2026-12-30 — Sessão 48, P-17 (29) restante: mapa de salvamentos em voo mora no App
 
 - **Sessão individual, recomendação aceita pelo dono ("Segue a recomendação...")** (#628). Não conta para o produto da vez (anchor).
