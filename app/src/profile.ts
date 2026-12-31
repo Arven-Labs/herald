@@ -127,3 +127,7 @@ export function profileInvalidText(profile: ProductProfile): string | null {
   }
   return null;
 }
+
+export function profileTooLargeText(_profile: ProductProfile): string | null {
+  return null;
+}

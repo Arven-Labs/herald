@@ -85,6 +85,30 @@ function profileOf(name: string) {
   };
 }
 
+const MAX_BYTES = 1024 * 1024;
+const TOO_LARGE = "perfil acima do teto de 1 MiB (1048576 bytes); reduza o texto";
+
+/** O mesmo perfil com todo texto em ASCII: `JSON.stringify(...).length` vira a contagem em bytes. */
+function asciiProfile(name: string) {
+  const profile = profileOf(name);
+  profile.problem_and_solution.proposed_solution = s("solucao");
+  profile.features.secondary_features = [s("secundaria")];
+  profile.positioning.marketing_angles = [s("angulo")];
+  profile.marketing_recommendations.advertising_approaches = [s("divulgacao")];
+  expect(JSON.stringify(profile)).toMatch(/^[\x00-\x7F]*$/);
+  return profile;
+}
+
+/** Perfil ASCII cujo JSON compacto tem exatamente `bytes` bytes. */
+function profileWithJsonBytes(bytes: number) {
+  const profile = asciiProfile("Loja da Ana");
+  profile.identity.detailed_description.text = "";
+  const base = JSON.stringify(profile).length;
+  profile.identity.detailed_description.text = "x".repeat(bytes - base);
+  expect(JSON.stringify(profile).length).toBe(bytes);
+  return profile;
+}
+
 type Handler = (args: any) => unknown;
 
 function route(handlers: Record<string, Handler> = {}) {
@@ -1626,6 +1650,20 @@ describe("editar o perfil", () => {
     expect(button("Editar")).toBeEnabled();
   });
 
+  it("editar acima do teto de 1 MiB avisa, desabilita Salvar e não grava", async () => {
+    const profile = profileWithJsonBytes(MAX_BYTES);
+    await openEditor({ load_profile: () => Promise.resolve(profile) });
+    expect(button("Salvar")).toBeEnabled();
+    expect(screen.queryByText(TOO_LARGE)).not.toBeInTheDocument();
+    const text = editor("Descrição detalhada");
+    fireEvent.change(text, { target: { value: `${text.value}x` } });
+    expect(await screen.findByText(TOO_LARGE)).toBeInTheDocument();
+    expect(button("Salvar")).toBeDisabled();
+    expect(button("Cancelar")).toBeEnabled();
+    await userEvent.click(button("Salvar"));
+    expect(calls("save_profile")).toEqual([]);
+  });
+
   it("item novo nasce vazio e como suposição, e vai no salvamento", async () => {
     await openEditor({ save_profile: () => Promise.resolve(null) });
     await userEvent.click(button("Adicionar em Casos de uso"));
@@ -2025,6 +2063,19 @@ const AUDIENCE = {
   user_pain_points: [] as ReturnType<typeof s>[],
 };
 
+/** Seção ASCII que, somada a `base`, deixa o JSON compacto do perfil com `bytes` bytes. */
+function audienceWithCombinedBytes(base: ReturnType<typeof profileOf>, bytes: number) {
+  const audience = {
+    target_audience: s("", "inferred"),
+    customer_profiles: [s("cliente novo", "assumption")],
+    user_pain_points: [] as ReturnType<typeof s>[],
+  };
+  const combined = { ...base, audience };
+  audience.target_audience.text = "x".repeat(bytes - JSON.stringify(combined).length);
+  expect(JSON.stringify(combined).length).toBe(bytes);
+  return audience;
+}
+
 const proposal = () => screen.getByRole("region", { name: "Proposta de Público" });
 const noProposal = () => screen.queryByRole("region", { name: "Proposta de Público" });
 
@@ -2105,6 +2156,28 @@ describe("regenerar uma seção", () => {
     expect(screen.queryByText("Loja da Ana")).not.toBeInTheDocument();
     expect(calls("save_profile")).toEqual([]);
     expect(calls("generate_profile")).toEqual([]);
+  });
+
+  it("proposta que somada ao perfil passa de 1 MiB avisa, desabilita Aceitar e não grava", async () => {
+    const base = asciiProfile("Loja da Ana");
+    const audience = audienceWithCombinedBytes(base, MAX_BYTES + 1);
+    route({
+      load_profile: () => Promise.resolve(base),
+      regenerate_section: () => Promise.resolve(audience),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await askAudience();
+    await userEvent.click(button("Enviar"));
+    await screen.findByRole("region", { name: "Proposta de Público" });
+    expect(screen.getByText(TOO_LARGE)).toBeInTheDocument();
+    expect(button("Aceitar")).toBeDisabled();
+    expect(button("Cancelar")).toBeEnabled();
+    await userEvent.click(button("Aceitar"));
+    expect(calls("save_profile")).toEqual([]);
+    await userEvent.click(button("Cancelar"));
+    expect(await screen.findByText("Loja da Ana")).toBeInTheDocument();
   });
 
   it("aceitar grava a seção nova e mantém as outras, contra o perfil que estava na tela", async () => {
