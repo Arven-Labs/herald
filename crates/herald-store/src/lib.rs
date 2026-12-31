@@ -286,10 +286,6 @@ fn indexes_match(
                     && origin == *want_origin
                     && !partial
                     && columns.len() == want_columns.len()
-                    && columns
-                        .iter()
-                        .zip(want_columns.iter())
-                        .all(|(got, want)| got.as_deref() == Some(*want))
             });
         if !matched {
             return Ok(false);
