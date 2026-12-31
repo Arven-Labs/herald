@@ -417,7 +417,7 @@ export function ProjectProfile(props: Props) {
           after={edit.draft}
           saving={saving}
           error={tooLarge ?? saveError}
-          blocked={tooLarge !== null}
+          blocked={false}
           onAccept={() => void save(edit)}
           onCancel={cancel}
         />
