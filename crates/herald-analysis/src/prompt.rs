@@ -154,7 +154,7 @@ impl fmt::Display for GenerateError {
                 ),
                 ProfileError::Empty(field) => write!(
                     f,
-                    "o provedor devolveu uma seção inválida ({field}): texto vazio; nada foi gravado"
+                    "o provedor devolveu uma seção inválida ({field}x): texto vazio; nada foi gravado"
                 ),
                 ProfileError::InvalidChar(field) => write!(
                     f,
