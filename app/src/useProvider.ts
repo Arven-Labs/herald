@@ -46,7 +46,7 @@ export function useProvider() {
       const next = configOf(view);
       // Preserva o digitado só enquanto difere do relido; quando coincide, a releitura
       // sincroniza e solta o formulário (editar e desfazer não o prende).
-      if (typed.current && !sameConfig(draftRef.current, next)) return;
+      if (typed.current) return;
       typed.current = false;
       draftRef.current = next;
       setDraft(next);
