@@ -137,7 +137,7 @@ impl fmt::Display for GenerateError {
             Self::Provider(error) => error.fmt(f),
             Self::InvalidReply(error) => match error {
                 ProfileError::Format => f.write_str(
-                    "o provedor devolveu um perfil fora do formato esperado; nada foi gravado",
+                    "o provedor devolveu um perfil fora do formato; nada foi gravado",
                 ),
                 ProfileError::Empty(field) => write!(
                     f,
