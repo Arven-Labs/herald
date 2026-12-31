@@ -1104,6 +1104,23 @@ describe("o provedor", () => {
     expect(field("endereço").value).toBe(THIRD.base_url);
   });
 
+  it("salvamento sem edição na espera aceita o provedor que a releitura trouxer", async () => {
+    route({
+      get_provider: inOrder(Promise.resolve(VIEW), Promise.resolve(THIRD)),
+      save_provider: () => Promise.resolve(null),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await retype("endereço", OTHER.base_url);
+    await retype("modelo", OTHER.model);
+    await userEvent.click(button("Salvar provedor"));
+    await waitFor(() => expect(calls("get_provider")).toHaveLength(2));
+    await waitFor(() => expect(button("Salvar provedor")).toBeEnabled());
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
+    expect(field("endereço").value).toBe(THIRD.base_url);
+  });
+
   it("depois de um erro de leitura, salvar traz a tela de volta", async () => {
     const error = "o registro de projetos está indisponível";
     route({
