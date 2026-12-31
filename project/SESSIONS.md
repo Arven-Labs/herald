@@ -2,6 +2,32 @@
 
 Mais recente no topo.
 
+### 2026-12-31 — Sessão 52, P-17 (34): tela bloqueia perfil acima de 1 MiB e nomeia o teto
+
+- **Sessão individual, recomendação aceita pelo dono ("Segue a recomendação: P-17(34) ...")** (#668). Não conta para o produto da vez (anchor).
+- **Entrega:** em `app/src/profile.ts`, `MAX_PROFILE_BYTES = 1024 * 1024`, `utf8Length` (conta bytes UTF-8 por code point, sem `TextEncoder`) e `profileTooLargeText(profile)` sobre `JSON.stringify(profile)` compacto (1 MiB passa, 1 byte acima recusa; mesmo limite do Rust `profile_from_value`/`profile_to_bytes`). Em `app/src/ProjectProfile.tsx`, `tooLarge = profileTooLargeText(edit.draft)`: na edição entra em `draftError` (`tooLarge ?? profileInvalidText`, ordem do Rust: tamanho antes de campo vazio/NUL) e desabilita `Salvar`; na proposta vai a `ProfileProposal` como `error={tooLarge ?? saveError}` e `blocked={tooLarge !== null}`, que desabilita `Aceitar`; `Cancelar` segue habilitado. Mensagem fixa: `perfil acima do teto de 1 MiB (1048576 bytes); reduza o texto`. O Rust não mudou: `ProfileError::Format` segue genérico nos caminhos fora da tela; a tela é rede de UX, não fronteira de segurança.
+- **Testes:** `app/src/profile.test.ts` (limite exato e +1 byte em ASCII; UTF-8 com `é` 2 B, `€` 3 B, `😀` 4 B e premissa de que o `.length` UTF-16 fica abaixo do teto); `app/src/Profile.test.tsx` (proposta acima do teto mostra o aviso, desabilita `Aceitar`, não grava e `Cancelar` funciona; edição acima do teto desabilita `Salvar`; com campo vazio e acima do teto o aviso do teto vem antes); `src-tauri/tests/config.rs` prende `MAX_PROFILE_BYTES == 1024 * 1024` e o literal da mensagem lendo `app/src/profile.ts`.
+- **Decisão do dono (pergunta respondida nesta sessão):** redação `perfil acima do teto de 1 MiB (1048576 bytes); reduza o texto` (descartadas sem instrução e no formato `perfil inválido (tamanho): ...`) e o mesmo bloqueio no `Salvar` da edição normal (descartado só na proposta). Registrada na ADR 0010 ("Atualização do P-17 (34)"), no PENDING (34) e na nota do (31) restante.
+- **CI:** rodada vermelha em `784660b` (Desktop run `52965404019`): 5 testes falharam por asserção — 4 de front (`profileTooLargeText > aceita o perfil no teto exato e recusa um byte acima`, `profileTooLargeText > conta bytes UTF-8, não unidades UTF-16`, `editar o perfil > editar acima do teto de 1 MiB avisa, desabilita Salvar e não grava`, `regenerar uma seção > proposta que somada ao perfil passa de 1 MiB avisa, desabilita Aceitar e não grava`) e `the_screen_uses_the_profile_byte_ceiling_and_text_of_the_command`; Rust `52965404087` e CI Private Files `52965404182` verdes. Implementação em `0afae41`, verde em Desktop `52967740083`, Rust `52967739926`, CI Private Files `52967740102` (6 checks do ruleset verdes).
+- **Versão final dos testes depois da rodada vermelha:** em `0afae41` entraram depois do vermelho o teste `acima do teto, o aviso do teto vem antes do campo vazio` e os casos `€` e `😀` no `it.each` UTF-8 (o vermelho só teve `é`); essa versão final não teve rodada vermelha própria e é provada pelas mutações (m04–m06 para as larguras UTF-8 e m09 para a ordem dos avisos).
+- **Revisões:** `security-auditor` no diff `bc2be2c...0afae41` (relatório literal em `/tmp/opencode/herald-p17-34/relatorio-security.md`): sem crítico/importante; 3 observações baixas não aplicadas (custo O(n) de `JSON.stringify` por render/tecla; testes de escape/paridade adicionais; `save()` não repete o teto, só o botão bloqueia) — a equivalência da contagem JS×Rust foi conferida por leitura do `serde_json` em cache e sonda no Node, não no WebView. `adversarial-reviewer` no mesmo diff (`relatorio-adversarial.md`): sem crítico/importante; sugestões 1–3 e observações 1–2 não aplicadas (memoizar/curto-circuito no render; derivar o literal de `MAX_PROFILE_BYTES`; oráculo independente de bytes no teste; texto "reduza o texto" na proposta sem campo editável ali; `saveError` convivendo com `draftError`) — decisão de escopo: nenhum código/teste mudou depois das revisões, só registro e docs.
+- **Mutações:** base `0afae41`, #669 a #680 (`mut/p17-34-m01..m12`), fechadas com `fechar-mutacoes.sh`. Todas caíram nos testes previstos no workflow `Desktop`; `Rust`, `CI Private Files`, `desktop-audit` e `desktop-window` verdes em todas. Nenhuma sobrevivente.
+  - m01 #669 (run `52969457302`, `>`→`>=`): 5 (4 de `profile.test.ts` + `editar acima do teto...`).
+  - m02 #670 (run `52969471286`, constante `1024 * 1000`): 6 (4 de `profile.test.ts` + `editar acima do teto...` + `the_screen_uses_the_profile_byte_ceiling_and_text_of_the_command`).
+  - m03 #671 (run `52969485196`, conta `.length` UTF-16 no lugar de `utf8Length`): 3 (casos `é`/`€`/`😀`).
+  - m04 #672 (run `52969500655`, largura 2 B→1): `conta bytes UTF-8 de é...` (1).
+  - m05 #673 (run `52969515027`, largura 3 B→2): `conta bytes UTF-8 de €...` (1).
+  - m06 #674 (run `52969528615`, largura 4 B→3): `conta bytes UTF-8 de 😀...` (1).
+  - m07 #675 (run `52969543739`, texto `1048577 bytes`): 8 (4 de `profile.test.ts` + `acima do teto, o aviso do teto vem antes...` + `editar acima do teto...` + `proposta...` + `config.rs`).
+  - m08 #676 (run `52969557215`, `edit.draft`→`edit.base`): 3 (`acima do teto...`, `editar acima do teto...`, `proposta...`).
+  - m09 #677 (run `52969582349`, inverte a ordem `tooLarge ?? profileInvalidText`): `acima do teto, o aviso do teto vem antes do campo vazio` (1).
+  - m10 #678 (run `52969584941`, `blocked={false}`): `proposta...` (1).
+  - m11 #679 (run `52969597802`, `error={saveError}`): `proposta...` (1).
+  - m12 #680 (run `52969612717`, `disabled={saving || (blocked && false)}`): `proposta...` (1).
+- **Não verificado:** execução local de vitest/tsc (sem `node_modules` na VM; CI é o juiz); janela real Tauri/WebKitGTK exibindo o aviso e o botão desabilitado; equivalência do serializador do IPC no WebView (leitura do `serde_json` e sonda no Node); custo real de `JSON.stringify` por tecla na WebView; os caminhos do Rust fora da tela (leitura de banco editado à mão, resposta da IA acima do teto, comandos diretos) seguem com `Format` genérico.
+- **Falta o dono:** nada.
+- **Próximo:** não escolhido.
+
 ### 2026-12-31 — Sessão 51, P-17 (31) restante: resposta inválida da IA nomeia o campo e o motivo
 
 - **Sessão individual, recomendação aceita pelo dono ("Segue a recomendação: P-17 (31) restante...")** (#655). Não conta para o produto da vez (anchor).

@@ -506,6 +506,20 @@ fn the_screen_keeps_the_profile_field_order_and_error_texts_of_the_command() {
     }
 }
 
+#[test]
+fn the_screen_uses_the_profile_byte_ceiling_and_text_of_the_command() {
+    assert_eq!(herald_analysis::MAX_PROFILE_BYTES, 1024 * 1024);
+    let ts = read("../app/src/profile.ts");
+    assert!(
+        ts.contains("export const MAX_PROFILE_BYTES = 1024 * 1024;"),
+        "profile.ts não tem o teto de 1 MiB do Rust"
+    );
+    assert!(
+        ts.contains("\"perfil acima do teto de 1 MiB (1048576 bytes); reduza o texto\""),
+        "profile.ts não tem o texto do teto com o valor em bytes"
+    );
+}
+
 /// As chaves de um objeto plano de `profile.ts`.
 fn front_keys(name: &str) -> BTreeSet<String> {
     front_object(name)

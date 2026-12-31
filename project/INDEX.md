@@ -1,6 +1,6 @@
 # herald: Estado do Projeto
 
-> Última atualização: 2026-12-30 (Sessão 49: P-17 (37), foco não sai do campo enquanto a pessoa digita)
+> Última atualização: 2026-12-31 (Sessão 52: P-17 (34), tela bloqueia perfil acima de 1 MiB e nomeia o teto)
 
 ## Como usar este arquivo
 
