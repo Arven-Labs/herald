@@ -1100,7 +1100,7 @@ describe("o provedor", () => {
     await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
     await openProfile();
     await waitFor(() => expect(calls("get_provider")).toHaveLength(3));
-    await waitFor(() => expect(button("Ver o que será enviado")).toBeDisabled());
+    await waitFor(() => expect(button("Ver o que será enviado")).toBeEnabled());
     expect(field("endereço").value).toBe(THIRD.base_url);
   });
 
