@@ -499,8 +499,6 @@ impl Store {
         }
         if version < SCHEMA_VERSION {
             immediate(&conn, Self::create_schema)?;
-        } else {
-            validate_schema(&conn)?;
         }
         Ok(Self { conn })
     }
