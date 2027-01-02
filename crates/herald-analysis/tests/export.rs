@@ -457,13 +457,15 @@ fn texts_exported_into_the_repository_are_not_collected_again() {
 #[test]
 fn the_last_campaign_is_999_and_the_scan_still_ignores_it() {
     let repo = TempDir::new();
-    let marketing = repo.path().join("marketing");
-    fs::create_dir(&marketing).expect("marketing");
+    // Dentro de `docs/`: na raiz, `marketing/` já fica fora da lista antes da regra do export.
+    let docs = repo.path().join("docs");
+    let marketing = docs.join("marketing");
+    fs::create_dir_all(&marketing).expect("marketing");
     for number in 1..999 {
         fs::create_dir(marketing.join(format!("campaign-{number:03}"))).expect("campanha ocupada");
     }
 
-    let folder = export(repo.path(), "Loja", &pack()).expect("a última campanha");
+    let folder = export(&docs, "Loja", &pack()).expect("a última campanha");
     assert_eq!(folder, marketing.join("campaign-999"));
 
     let got = collect(repo.path(), &Limits::default()).expect("a raiz é válida");
@@ -475,6 +477,6 @@ fn the_last_campaign_is_999_and_the_scan_still_ignores_it() {
         .count();
     assert_eq!(ignored, 9);
 
-    assert_eq!(export(repo.path(), "Loja", &pack()), REFUSED);
+    assert_eq!(export(&docs, "Loja", &pack()), REFUSED);
     assert!(!marketing.join("campaign-1000").exists());
 }
