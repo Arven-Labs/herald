@@ -684,7 +684,7 @@ impl Store {
 
     /// Grava o perfil devolvido por uma geração que já passou pela confirmação do 1º envio (`T2`) e
     /// marca o projeto como confirmado. Só grava se o perfil atual for o `expected`, os bytes lidos
-    /// quando o envio saiu (`None`: não havia perfil); senão devolve `false` e não muda nada.
+    /// no começo da preparação do envio (`None`: não havia perfil); senão devolve `false` e não muda nada.
     /// A leitura e a gravação são a mesma transação. Projeto que não existe é `NotFound`.
     ///
     /// # Errors

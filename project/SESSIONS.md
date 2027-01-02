@@ -2,6 +2,22 @@
 
 Mais recente no topo.
 
+### 2027-01-01 — Sessão 56, P-17 (25): a geração não grava por cima de um perfil que mudou
+
+- **Sessão individual** (#713, e #714 para o `zbus`). Não conta para o produto da vez (anchor). Decisões do dono: não gravar e avisar; texto `o perfil salvo mudou enquanto a resposta era gerada: a resposta nova foi descartada e o perfil salvo continua como está`; aceito como limite que o aviso se perde se a janela for recarregada.
+- **Entrega:** `save_sent_profile` recebe os bytes esperados e compara e grava na mesma transação; `prepare_send_with` lê o perfil como primeiro passo e o leva em `PreparedSend.saved_before`; `save_generated_with` devolve `GENERATION_DISCARDED`; depois de uma geração que falha a tela relê o perfil, esperando um salvamento em voo. Muda o comportamento: com duas gerações em paralelo vale a primeira que terminar. Limites em P-17 (25).
+- **CI:** rodadas vermelhas em `9d9fa47` (front, Desktop `53226346768`: o teste da releitura), `5ffdcd9` (Desktop `53227201857`, Rust `53227201808`: 5 testes) e `1c79908` (Desktop `53229668734`: os 2 testes pedidos pela revisão). Verde em `c726b6a`: Desktop `53232055365`, Rust `53232055368`, CI Private Files `53232055427`. `generating_over_an_unchanged_profile_replaces_it` e a contagem de `load_profile` na regeneração de seção são caracterização (verdes de primeira).
+- **Dependência:** o `RUSTSEC-2026-0752` (`zbus` 6.10.0) apareceu no meio da sessão e barrava o `audit`; corrigido em PR próprio, #714 (`zbus` 6.12.0, só os dois locks), com `security-auditor` sem achado crítico, alto ou médio e merge confirmado pelo dono.
+- **Revisões:** `adversarial-reviewer` no `abbaa5a` e no delta até `c726b6a`: 1 importante (o perfil era lido no fim da preparação; corrigido com teste) e sugestões, uma aplicada (releitura com salvamento em voo) e as demais escritas como limites. Sem `security-auditor` no #713: sem esquema, segredo ou entrada externa nova. Depois das mutações, só comentário de código e registro mudaram.
+- **Mutações:** base `c726b6a`, #715 a #721, fechadas; 7 de 7 caíram nos testes previstos, nenhuma sobrevivente:
+  - m01 (store grava sem comparar): 4 no Desktop e o teste do store no Rust.
+  - m02 (store nunca grava quando esperava não haver perfil): 18 no Desktop e 5 no Rust.
+  - m03 (`saved_before` sempre vazio): `generating_over_an_unchanged_profile_replaces_it`.
+  - m04 (recusa tratada como sucesso): 4 no Desktop.
+  - m06 (sem releitura), m07 (releitura sem esperar o salvamento), m08 (releitura também na regeneração de seção): 1 teste do front cada.
+- **Não verificado:** janela real, provedor real, recarregar a janela durante o envio, chaveiro real com o `zbus` 6.12.0 (P-16 (1)).
+- **Próximo:** não escolhido; P-17 (25) limite (b) (edição de outra janela antes do clique) é decisão do dono, em `project/PENDING.md:18`.
+
 ### 2026-12-31 — Sessão 55, P-20 (4): recusa da gravação da captura mantém os avisos do print
 
 - **Sessão individual, tarefa escolhida pela IA sob mandato do dono ("O dono mandou todos trabalharem: escolha a próxima tarefa de código segura e valiosa ... sem decisão do dono")** (#706). Não conta para o produto da vez (anchor). Sem texto novo de UI: os avisos reusam `blocked_text`/`capped_text`/`leftover_text` e a tela (`CapturePanel.tsx:118-130`) já mostra `warnings` em `refused`.

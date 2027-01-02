@@ -256,7 +256,7 @@ pub struct PreparedSend {
     pub provider: ProviderConfig,
     pub collected: Collected,
     pub api_key: Option<String>,
-    /// Os bytes do perfil salvo quando o envio saiu (`None`: não havia perfil).
+    /// Os bytes do perfil salvo no começo da preparação do envio (`None`: não havia perfil).
     pub saved_before: Option<Vec<u8>>,
 }
 

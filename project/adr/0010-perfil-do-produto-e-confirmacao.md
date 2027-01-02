@@ -33,7 +33,7 @@ A ADR 0006 define a fatia 4 ("provedor de LLM, keyring e perfil do produto edit�
 
 ## Atualização da 4d-2 (Sessão 19, PR #256): a edição não grava por cima de outro perfil
 - `save_profile` recebe `expected`, o perfil que a edição leu. O Rust compara os perfis **interpretados** (outra formatação no banco não é conflito) e depois grava com um `UPDATE ... WHERE data = <bytes lidos>` (`Store::replace_profile`), num só comando SQL. Perfil salvo diferente, ilegível ou ausente: nada é gravado e a tela mostra o texto de conflito. A edição não cria perfil nem toca `first_send`; `Store::save_profile` deixou de existir.
-- Vale só para a edição. A geração continua gravando por cima sem comparar (P-17 (25)).
+- ~~Vale só para a edição. A geração continua gravando por cima sem comparar (P-17 (25)).~~ **Sessão 56 (#713):** a geração também compara. `prepare_send_with` lê os bytes do perfil salvo como primeiro passo e `save_sent_profile` recebe esse valor (`None`: não havia perfil) e só grava se o atual for igual, na mesma transação; senão a resposta é descartada com texto próprio. Limites em P-17 (25).
 - Como o `expected` da 4d-1, protege o usuário honesto, não contra webview comprometida.
 
 ## Atualização da 4d-3 (Sessão 20, PR #289): regenerar uma seção, como proposta a aceitar
