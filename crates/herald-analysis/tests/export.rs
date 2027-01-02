@@ -451,3 +451,30 @@ fn texts_exported_into_the_repository_are_not_collected_again() {
     let collected: Vec<&[u8]> = got.contents().iter().map(|c| c.path()).collect();
     assert_eq!(collected, vec![b"README.md".as_slice()]);
 }
+
+/// O scan só reconhece `campaign-` com três dígitos (P-19): a 999 é a última que o export pode
+/// criar. Subir o teto faria o texto da campanha 1000 voltar à análise.
+#[test]
+fn the_last_campaign_is_999_and_the_scan_still_ignores_it() {
+    let repo = TempDir::new();
+    let marketing = repo.path().join("marketing");
+    fs::create_dir(&marketing).expect("marketing");
+    for number in 1..999 {
+        fs::create_dir(marketing.join(format!("campaign-{number:03}"))).expect("campanha ocupada");
+    }
+
+    let folder = export(repo.path(), "Loja", &pack()).expect("a última campanha");
+    assert_eq!(folder, marketing.join("campaign-999"));
+
+    let got = collect(repo.path(), &Limits::default()).expect("a raiz é válida");
+    let ignored = got
+        .scan()
+        .entries()
+        .iter()
+        .filter(|e| e.decision() == Decision::Ignored(Reason::HeraldExport))
+        .count();
+    assert_eq!(ignored, 9);
+
+    assert_eq!(export(repo.path(), "Loja", &pack()), REFUSED);
+    assert!(!marketing.join("campaign-1000").exists());
+}
