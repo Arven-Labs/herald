@@ -253,6 +253,8 @@ pub struct PreparedSend {
     pub provider: ProviderConfig,
     pub collected: Collected,
     pub api_key: Option<String>,
+    /// Os bytes do perfil salvo quando o envio saiu (`None`: não havia perfil).
+    pub saved_before: Option<Vec<u8>>,
 }
 
 impl fmt::Debug for PreparedSend {
@@ -534,6 +536,7 @@ where
         provider,
         collected,
         api_key,
+        saved_before: None,
     })
 }
 
@@ -542,11 +545,17 @@ where
 ///
 /// # Errors
 /// Perfil inválido/grande demais, projeto inexistente ou registro indisponível.
-pub fn save_generated_with(dir: &DataDir, id: i64, profile: &ProductProfile) -> Result<(), String> {
+pub fn save_generated_with(
+    dir: &DataDir,
+    id: i64,
+    before: Option<&[u8]>,
+    profile: &ProductProfile,
+) -> Result<(), String> {
     let bytes = profile_to_bytes(profile).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
     store
-        .save_sent_profile(ProjectId::new(id), &bytes)
+        .save_sent_profile(ProjectId::new(id), before, &bytes)
+        .map(|_| ())
         .map_err(store_error_text)
 }
 

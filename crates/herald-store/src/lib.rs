@@ -687,7 +687,12 @@ impl Store {
     ///
     /// # Errors
     /// `NotFound` ou `Unavailable`.
-    pub fn save_sent_profile(&self, id: ProjectId, data: &[u8]) -> Result<(), Error> {
+    pub fn save_sent_profile(
+        &self,
+        id: ProjectId,
+        _expected: Option<&[u8]>,
+        data: &[u8],
+    ) -> Result<bool, Error> {
         immediate(&self.conn, |conn| {
             let exists: Option<i64> = conn
                 .query_row("SELECT 1 FROM projects WHERE id = ?1", [id.0], |row| {
@@ -704,7 +709,7 @@ impl Store {
                 params![id.0, data],
             )
             .map_err(unavailable)?;
-            Ok(())
+            Ok(true)
         })
     }
 

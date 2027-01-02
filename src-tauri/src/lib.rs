@@ -582,8 +582,9 @@ async fn generate_profile(
     )
     .await
     .map_err(|error| error.to_string())?;
+    let before = prepared.saved_before;
     tauri::async_runtime::spawn_blocking(move || {
-        ai::save_generated_with(&dir_save, id, &profile).map(|()| profile)
+        ai::save_generated_with(&dir_save, id, before.as_deref(), &profile).map(|()| profile)
     })
     .await
     .map_err(|_| "a gravação do perfil falhou".to_string())?
