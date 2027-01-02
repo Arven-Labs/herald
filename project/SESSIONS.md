@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2027-01-02 — Sessão 57, P-19 (1): teste do teto de 999 campanhas
+
+- **Sessão individual, tarefa escolhida pela IA a pedido do dono** ("escolha a próxima tarefa de código segura e valiosa do PENDING") (#722). Não conta para o produto da vez (anchor). Só teste, sem mudança de produção.
+- **Entrega:** `the_last_campaign_is_999_and_the_scan_still_ignores_it` (`crates/herald-analysis/tests/export.rs`): com 998 pastas ocupadas o export cria a `campaign-999`, o scan ignora os 9 arquivos dela e o export seguinte é recusado. É caracterização: passa sem mudar o código.
+- **CI:** a 1ª versão (`538539d`, run `53239463893`) caiu por erro do teste: exportava na raiz, onde `marketing/` fica fora da lista antes da regra do export. Verde em `c8fc0c8`: Rust `53240168254`, Desktop `53240168326`.
+- **Mutações:** base `c8fc0c8`, fechadas: #723 (teto 1000, run `53240891806`) e #724 (teto 998, run `53240902460`). Cada uma derrubou só o teste novo entre os binários que rodaram até `tests/export.rs`; sem `--no-fail-fast`, os seguintes não rodaram e o job `desktop` foi cancelado.
+- **Revisão:** `adversarial-reviewer` no `c8fc0c8`: nenhum crítico; 1 importante (este registro), aplicado; sugestões: mensagem no `assert_eq!` e citação do teste do `herald-core` no docstring, aplicadas depois das mutações (não tocam o código mutado); a última asserção (`campaign-1000` não existe) não foi provada por mutação.
+
 ### 2027-01-01 — Sessão 56, P-17 (25): a geração não grava por cima de um perfil que mudou
 
 - **Sessão individual** (#713, e #714 para o `zbus`). Não conta para o produto da vez (anchor). Decisões do dono: não gravar e avisar; texto `o perfil salvo mudou enquanto a resposta era gerada: a resposta nova foi descartada e o perfil salvo continua como está`; aceito como limite que o aviso se perde se a janela for recarregada.

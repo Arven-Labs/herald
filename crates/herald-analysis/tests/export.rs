@@ -453,7 +453,8 @@ fn texts_exported_into_the_repository_are_not_collected_again() {
 }
 
 /// O scan só reconhece `campaign-` com três dígitos (P-19): a 999 é a última que o export pode
-/// criar. Subir o teto faria o texto da campanha 1000 voltar à análise.
+/// criar. Subir o teto faria o texto da campanha 1000 voltar à análise. Os quatro dígitos não
+/// reconhecidos estão presos em `a_path_that_only_looks_like_an_export_is_allowed` (herald-core).
 #[test]
 fn the_last_campaign_is_999_and_the_scan_still_ignores_it() {
     let repo = TempDir::new();
@@ -475,7 +476,7 @@ fn the_last_campaign_is_999_and_the_scan_still_ignores_it() {
         .iter()
         .filter(|e| e.decision() == Decision::Ignored(Reason::HeraldExport))
         .count();
-    assert_eq!(ignored, 9);
+    assert_eq!(ignored, 9, "{:?}", got.scan().entries());
 
     assert_eq!(export(&docs, "Loja", &pack()), REFUSED);
     assert!(!marketing.join("campaign-1000").exists());
