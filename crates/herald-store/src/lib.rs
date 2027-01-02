@@ -713,7 +713,7 @@ impl Store {
                 )
                 .optional()
                 .map_err(unavailable)?;
-            if current.as_deref() != expected {
+            if current.as_deref() != expected || expected.is_none() {
                 return Ok(false);
             }
             conn.execute(
