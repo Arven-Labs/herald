@@ -23,7 +23,7 @@ use crate::profile::ProductProfile;
 const MAX_NAME_BYTES: usize = 200;
 /// Último `campaign-NNN` tentado. Três dígitos: o scan do `herald-core` (`campaign.rs`) só
 /// reconhece o export assim.
-const MAX_CAMPAIGNS: u16 = 999;
+const MAX_CAMPAIGNS: u16 = 998;
 
 /// O que acompanha os textos: os dados do `campaign-info.json` e, a pedido, o perfil.
 #[derive(Debug, Clone, Copy)]
