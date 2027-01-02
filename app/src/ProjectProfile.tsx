@@ -267,7 +267,7 @@ export function ProjectProfile(props: Props) {
       onSendFailed();
       // A geração também é recusada quando o perfil salvo mudou: a tela passa a mostrar o salvo.
       // Espera um salvamento em voo: esta leitura passa à frente da de entrada no painel.
-      if (shown.section === undefined) void read(true);
+      if (shown.section === undefined && id < 0) void read(true);
     } finally {
       setPreview(null);
       onSending(false);
