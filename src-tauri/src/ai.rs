@@ -64,6 +64,9 @@ pub const PROVIDER_CHANGED: &str =
 /// Texto fixo quando o perfil salvo não é o que a edição leu.
 pub const PROFILE_CHANGED: &str = "o perfil salvo mudou: nada foi gravado; copie o que quiser manter e clique em Cancelar para ver o atual";
 
+/// Texto fixo quando o perfil salvo mudou enquanto o provedor gerava outro.
+pub const GENERATION_DISCARDED: &str = "o perfil salvo mudou enquanto a resposta era gerada: a resposta nova foi descartada e o perfil salvo continua como está";
+
 /// Texto fixo quando o perfil salvo não é o que a tela mostrou ao pedir os textos.
 pub const MARKETING_PROFILE_CHANGED: &str =
     "o perfil salvo mudou: nada foi enviado; confira o perfil na tela e tente de novo";
@@ -253,6 +256,8 @@ pub struct PreparedSend {
     pub provider: ProviderConfig,
     pub collected: Collected,
     pub api_key: Option<String>,
+    /// Os bytes do perfil salvo no começo da preparação do envio (`None`: não havia perfil).
+    pub saved_before: Option<Vec<u8>>,
 }
 
 impl fmt::Debug for PreparedSend {
@@ -516,6 +521,11 @@ where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
     let token = confirmed_by_user.token;
+    // A primeira coisa da preparação: o que for salvo durante a varredura ou o prompt do chaveiro
+    // também conta como mudança. Lido na volta, sempre bateria com o salvo.
+    let saved_before = open_store(dir)?
+        .profile(ProjectId::new(id))
+        .map_err(store_error_text)?;
     let collected = collect_registered(dir, guard, id, input)?;
     let current = preview(&collected).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
@@ -534,20 +544,33 @@ where
         provider,
         collected,
         api_key,
+        saved_before,
     })
 }
 
 /// Grava o perfil validado devolvido por uma geração que passou pela confirmação do 1º envio e
-/// marca o projeto como confirmado.
+/// marca o projeto como confirmado. `before` é o [`PreparedSend::saved_before`] do envio: se o
+/// perfil salvo já é outro, a resposta é descartada.
 ///
 /// # Errors
-/// Perfil inválido/grande demais, projeto inexistente ou registro indisponível.
-pub fn save_generated_with(dir: &DataDir, id: i64, profile: &ProductProfile) -> Result<(), String> {
+/// Perfil inválido/grande demais, perfil salvo diferente ([`GENERATION_DISCARDED`]), projeto
+/// inexistente ou registro indisponível.
+pub fn save_generated_with(
+    dir: &DataDir,
+    id: i64,
+    before: Option<&[u8]>,
+    profile: &ProductProfile,
+) -> Result<(), String> {
     let bytes = profile_to_bytes(profile).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
-    store
-        .save_sent_profile(ProjectId::new(id), &bytes)
-        .map_err(store_error_text)
+    if store
+        .save_sent_profile(ProjectId::new(id), before, &bytes)
+        .map_err(store_error_text)?
+    {
+        Ok(())
+    } else {
+        Err(GENERATION_DISCARDED.to_string())
+    }
 }
 
 /// Lê o perfil guardado do projeto, se houver.

@@ -903,7 +903,7 @@ fn profiles_and_settings_survive_closing_and_reopening() {
     assert_eq!(store.setting("provider").expect("setting"), None);
 
     store
-        .save_sent_profile(id, b"perfil enviado")
+        .save_sent_profile(id, None, b"perfil enviado")
         .expect("salvar perfil enviado");
     assert!(store.first_send_done(id).expect("estado"));
     assert_eq!(
@@ -926,7 +926,7 @@ fn profiles_and_settings_survive_closing_and_reopening() {
         Some(b"bytes do provedor".to_vec())
     );
     store
-        .save_sent_profile(id, b"novo")
+        .save_sent_profile(id, Some(b"perfil editado depois"), b"novo")
         .expect("substituir perfil");
     store
         .save_setting("provider", &[0, 255, 1])
@@ -952,12 +952,54 @@ fn saving_a_profile_for_an_unknown_project_is_not_found() {
     let id = store.add(Path::new("/p/loja")).expect("add");
     assert_eq!(
         store
-            .save_sent_profile(ProjectId::new(999), b"x")
+            .save_sent_profile(ProjectId::new(999), None, b"x")
             .unwrap_err(),
         Error::NotFound
     );
     assert_eq!(store.profile(ProjectId::new(999)).expect("profile"), None);
-    assert_eq!(store.save_sent_profile(id, b"x"), Ok(()));
+    assert_eq!(store.save_sent_profile(id, None, b"x"), Ok(true));
+}
+
+#[test]
+fn a_sent_profile_is_saved_only_over_what_was_there_when_it_was_sent() {
+    let tmp = Tmp::new();
+    let store = open(&tmp.data());
+    let id = store.add(Path::new("/p/loja")).expect("add");
+
+    assert_eq!(
+        store.save_sent_profile(id, Some(b"sumiu"), b"resposta"),
+        Ok(false),
+        "esperava um perfil e não há nenhum"
+    );
+    assert_eq!(store.profile(id).expect("profile"), None);
+    assert!(!store.first_send_done(id).expect("estado"));
+
+    assert_eq!(store.save_sent_profile(id, None, b"primeiro"), Ok(true));
+    assert!(store.first_send_done(id).expect("estado"));
+
+    assert_eq!(
+        store.save_sent_profile(id, None, b"resposta"),
+        Ok(false),
+        "não havia perfil no envio, agora há"
+    );
+    assert_eq!(
+        store.save_sent_profile(id, Some(b"outro"), b"resposta"),
+        Ok(false),
+        "o perfil mudou desde o envio"
+    );
+    assert_eq!(
+        store.profile(id).expect("profile"),
+        Some(b"primeiro".to_vec())
+    );
+
+    assert_eq!(
+        store.save_sent_profile(id, Some(b"primeiro"), b"resposta"),
+        Ok(true)
+    );
+    assert_eq!(
+        store.profile(id).expect("profile"),
+        Some(b"resposta".to_vec())
+    );
 }
 
 #[test]
@@ -982,7 +1024,7 @@ fn replacing_a_profile_needs_the_bytes_that_were_read() {
             [1],
         )
         .expect("linha");
-    store.save_sent_profile(other, b"a").expect("outro");
+    store.save_sent_profile(other, None, b"a").expect("outro");
 
     assert_eq!(store.replace_profile(id, b"a", b"b"), Ok(true));
     assert_eq!(store.profile(id).expect("profile"), Some(b"b".to_vec()));
@@ -1006,8 +1048,12 @@ fn removing_a_project_deletes_its_profile_and_keeps_the_other() {
     let store = open(&tmp.data());
     let a = store.add(Path::new("/p/a")).expect("add a");
     let b = store.add(Path::new("/p/b")).expect("add b");
-    store.save_sent_profile(a, b"perfil a").expect("perfil a");
-    store.save_sent_profile(b, b"perfil b").expect("perfil b");
+    store
+        .save_sent_profile(a, None, b"perfil a")
+        .expect("perfil a");
+    store
+        .save_sent_profile(b, None, b"perfil b")
+        .expect("perfil b");
 
     store.remove(a).expect("remover a");
 
@@ -1058,7 +1104,7 @@ fn a_version_1_database_migrates_without_losing_projects() {
         .expect("perfil sem a marca");
     assert!(!store.first_send_done(id).expect("estado"));
     store
-        .save_sent_profile(id, b"perfil enviado")
+        .save_sent_profile(id, Some(b"a"), b"perfil enviado")
         .expect("salvar enviado");
     assert!(store.first_send_done(id).expect("estado"));
     store.save_setting("chave", b"valor").expect("setting");

@@ -683,11 +683,18 @@ impl Store {
     }
 
     /// Grava o perfil devolvido por uma geração que já passou pela confirmação do 1º envio (`T2`) e
-    /// marca o projeto como confirmado. Projeto que não existe é `NotFound`.
+    /// marca o projeto como confirmado. Só grava se o perfil atual for o `expected`, os bytes lidos
+    /// no começo da preparação do envio (`None`: não havia perfil); senão devolve `false` e não muda nada.
+    /// A leitura e a gravação são a mesma transação. Projeto que não existe é `NotFound`.
     ///
     /// # Errors
     /// `NotFound` ou `Unavailable`.
-    pub fn save_sent_profile(&self, id: ProjectId, data: &[u8]) -> Result<(), Error> {
+    pub fn save_sent_profile(
+        &self,
+        id: ProjectId,
+        expected: Option<&[u8]>,
+        data: &[u8],
+    ) -> Result<bool, Error> {
         immediate(&self.conn, |conn| {
             let exists: Option<i64> = conn
                 .query_row("SELECT 1 FROM projects WHERE id = ?1", [id.0], |row| {
@@ -698,13 +705,24 @@ impl Store {
             if exists.is_none() {
                 return Err(Error::NotFound);
             }
+            let current: Option<Vec<u8>> = conn
+                .query_row(
+                    "SELECT data FROM profiles WHERE project_id = ?1",
+                    [id.0],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(unavailable)?;
+            if current.as_deref() != expected {
+                return Ok(false);
+            }
             conn.execute(
                 "INSERT INTO profiles(project_id, data, first_send) VALUES (?1, ?2, 1) \
                  ON CONFLICT(project_id) DO UPDATE SET data = excluded.data, first_send = 1",
                 params![id.0, data],
             )
             .map_err(unavailable)?;
-            Ok(())
+            Ok(true)
         })
     }
 

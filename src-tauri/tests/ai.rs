@@ -328,7 +328,7 @@ fn the_marketing_send_takes_the_saved_profile_and_the_key_of_the_shown_origin() 
     let state = AiState::new();
     let saved = provider("http://127.0.0.1:9/v1");
     save_provider_with(&dir, &saved).expect("provedor");
-    save_generated_with(&dir, id, &named("guardado")).expect("perfil");
+    seed(&dir, id, &named("guardado")).expect("perfil");
     let mock = mock_store();
     let prepare = || {
         prepare_marketing_with(&dir, &state, id, &saved, value(&named("guardado")), || {
@@ -383,7 +383,7 @@ fn the_marketing_send_is_refused_when_what_is_saved_is_not_what_was_shown() {
         Err(MARKETING_PROFILE_CHANGED.to_string()),
         "sem perfil"
     );
-    save_generated_with(&dir, id, &named("visto")).expect("perfil");
+    seed(&dir, id, &named("visto")).expect("perfil");
     assert_eq!(send(id, &saved, value(&named("visto"))), Ok(()), "premissa");
 
     assert_eq!(
@@ -416,7 +416,7 @@ fn the_marketing_send_is_refused_when_what_is_saved_is_not_what_was_shown() {
 fn the_marketing_send_without_a_saved_provider_is_refused() {
     let base = Dir::new();
     let (dir, id) = registered(&base);
-    save_generated_with(&dir, id, &named("visto")).expect("perfil");
+    seed(&dir, id, &named("visto")).expect("perfil");
     let refused = prepare_marketing_with(
         &dir,
         &AiState::new(),
@@ -515,12 +515,113 @@ fn stored(dir: &DataDir, id: i64) -> ProductProfile {
     load_profile_with(dir, id).expect("ler").expect("perfil")
 }
 
+/// Grava como uma geração enviada com o registro como ele está agora.
+fn seed(dir: &DataDir, id: i64, profile: &ProductProfile) -> Result<(), String> {
+    let before = store_of(dir).profile(ProjectId::new(id)).expect("ler");
+    save_generated_with(dir, id, before.as_deref(), profile)
+}
+
+const DISCARDED: &str = "o perfil salvo mudou enquanto a resposta era gerada: a resposta nova foi descartada e o perfil salvo continua como está";
+
+#[test]
+fn an_edit_saved_while_the_answer_was_generated_is_kept() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
+    seed(&dir, id, &named("lido")).expect("perfil de antes");
+    let mock = mock_store();
+    let prepared = prepare_send_with(
+        &dir,
+        &ImportGuard::new(),
+        &AiState::new(),
+        id,
+        &LimitsInput::default(),
+        None,
+        || Ok(keyring_of(&mock)),
+    )
+    .expect("envio preparado");
+
+    save_profile_input_with(&dir, id, value(&named("minha")), value(&named("lido")))
+        .expect("edição durante a espera");
+
+    assert_eq!(
+        save_generated_with(&dir, id, prepared.saved_before.as_deref(), &named("gerado")),
+        Err(DISCARDED.to_string())
+    );
+    assert_eq!(stored(&dir, id), named("minha"));
+}
+
+#[test]
+fn an_edit_saved_while_the_send_was_being_prepared_is_kept() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
+    seed(&dir, id, &named("lido")).expect("perfil de antes");
+    let mock = mock_store();
+    // O chaveiro é aberto no meio da preparação, depois da varredura.
+    let prepared = prepare_send_with(
+        &dir,
+        &ImportGuard::new(),
+        &AiState::new(),
+        id,
+        &LimitsInput::default(),
+        None,
+        || {
+            save_profile_input_with(&dir, id, value(&named("minha")), value(&named("lido")))
+                .expect("edição durante a preparação");
+            Ok(keyring_of(&mock))
+        },
+    )
+    .expect("envio preparado");
+    assert_eq!(stored(&dir, id), named("minha"), "premissa: a edição valeu");
+
+    assert_eq!(
+        save_generated_with(&dir, id, prepared.saved_before.as_deref(), &named("gerado")),
+        Err(DISCARDED.to_string())
+    );
+    assert_eq!(stored(&dir, id), named("minha"));
+}
+
+#[test]
+fn of_two_first_generations_the_one_that_ends_second_is_refused() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
+    let guard = ImportGuard::new();
+    let state = AiState::new();
+    let mock = mock_store();
+    let preview =
+        preview_registered_with(&dir, &guard, id, &LimitsInput::default()).expect("prévia");
+    let prepare = || {
+        prepare_send_with(
+            &dir,
+            &guard,
+            &state,
+            id,
+            &LimitsInput::default(),
+            Some(&preview.token),
+            || Ok(keyring_of(&mock)),
+        )
+        .expect("envio preparado")
+    };
+    let first = prepare();
+    let second = prepare();
+
+    save_generated_with(&dir, id, first.saved_before.as_deref(), &named("primeira"))
+        .expect("a que termina primeiro grava");
+    assert_eq!(
+        save_generated_with(&dir, id, second.saved_before.as_deref(), &named("segunda")),
+        Err(DISCARDED.to_string())
+    );
+    assert_eq!(stored(&dir, id), named("primeira"));
+}
+
 #[test]
 fn an_edit_made_over_a_profile_that_changed_is_refused_and_writes_nothing() {
     let base = Dir::new();
     let (dir, id) = registered(&base);
-    save_generated_with(&dir, id, &named("lido")).expect("o que a tela leu");
-    save_generated_with(&dir, id, &named("outra janela")).expect("outra janela gerou");
+    seed(&dir, id, &named("lido")).expect("o que a tela leu");
+    seed(&dir, id, &named("outra janela")).expect("outra janela gerou");
 
     assert_eq!(
         save_profile_input_with(&dir, id, value(&named("minha")), value(&named("lido")))
@@ -540,14 +641,14 @@ fn an_edit_made_over_a_profile_that_changed_is_refused_and_writes_nothing() {
 fn a_write_between_the_read_and_the_save_is_a_conflict() {
     let base = Dir::new();
     let (dir, id) = registered(&base);
-    save_generated_with(&dir, id, &named("lido")).expect("o que a tela leu");
+    seed(&dir, id, &named("lido")).expect("o que a tela leu");
 
     let err = save_profile_input_after(
         &dir,
         id,
         value(&named("minha")),
         value(&named("lido")),
-        || save_generated_with(&dir, id, &named("outra janela")).expect("no meio"),
+        || seed(&dir, id, &named("outra janela")).expect("no meio"),
     )
     .unwrap_err();
     assert_eq!(err, PROFILE_CHANGED);
@@ -559,7 +660,7 @@ fn an_unreadable_stored_profile_is_a_conflict_and_stays_as_it_is() {
     let base = Dir::new();
     let (dir, id) = registered(&base);
     store_of(&dir)
-        .save_sent_profile(ProjectId::new(id), b"lixo")
+        .save_sent_profile(ProjectId::new(id), None, b"lixo")
         .expect("banco editado à mão");
 
     assert_eq!(
@@ -579,7 +680,7 @@ fn the_same_profile_written_in_another_format_is_not_a_conflict() {
     let (dir, id) = registered(&base);
     let pretty = serde_json::to_vec_pretty(&named("lido")).expect("json");
     store_of(&dir)
-        .save_sent_profile(ProjectId::new(id), &pretty)
+        .save_sent_profile(ProjectId::new(id), None, &pretty)
         .expect("outra formatação");
 
     save_profile_input_with(&dir, id, value(&named("minha")), value(&named("lido")))
@@ -1244,7 +1345,7 @@ fn first_send_needs_a_matching_preview_and_later_sends_do_not() {
     assert_eq!(prepared.collected.contents().len(), 2);
 
     let profile = sample_profile();
-    save_generated_with(&dir, id, &profile).expect("salvar perfil");
+    seed(&dir, id, &profile).expect("salvar perfil");
 
     // Já há perfil salvo: a próxima geração não precisa de prévia (T2), mas relê o conteúdo.
     fs::write(project.join("docs/guia.md"), b"abce").expect("mudar conteúdo");
@@ -1315,7 +1416,7 @@ fn an_edit_keeps_the_first_send_confirmation() {
     )
     .expect("com a prévia, o 1º envio prepara");
 
-    save_generated_with(&dir, id, &profile).expect("marca o 1º envio confirmado");
+    seed(&dir, id, &profile).expect("marca o 1º envio confirmado");
     prepare_send_with(
         &dir,
         &guard,
@@ -1367,7 +1468,7 @@ fn without_key_the_prepared_send_has_no_key_and_writes_no_repo_content() {
     assert_eq!(prepared.api_key, None);
 
     let profile = sample_profile();
-    save_generated_with(&dir, id, &profile).expect("salvar perfil");
+    seed(&dir, id, &profile).expect("salvar perfil");
     let loaded = load_profile_with(&dir, id)
         .expect("ler perfil")
         .expect("perfil salvo");
@@ -1447,7 +1548,7 @@ fn edited_profile_is_validated_replaced_and_tied_to_an_existing_project() {
     );
 
     let mut profile = sample_profile();
-    save_generated_with(&dir, id, &profile).expect("perfil inicial");
+    seed(&dir, id, &profile).expect("perfil inicial");
     let lido = value(&profile);
     profile.identity.product_name.text = "Herald editado".to_string();
     save_profile_input_with(&dir, id, value(&profile), lido).expect("perfil editado");
@@ -1462,7 +1563,7 @@ fn edited_profile_is_validated_replaced_and_tied_to_an_existing_project() {
         PROJECT_NOT_FOUND,
         "projeto removido não é conflito"
     );
-    let err = save_generated_with(&dir, 999, &profile).unwrap_err();
+    let err = seed(&dir, 999, &profile).unwrap_err();
     assert_eq!(err, PROJECT_NOT_FOUND);
     assert_eq!(
         load_profile_with(&dir, 999).unwrap_err(),

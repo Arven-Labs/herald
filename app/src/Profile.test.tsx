@@ -1485,6 +1485,25 @@ describe("a prévia e o envio", () => {
     expect(screen.queryByText("Perfil antigo")).not.toBeInTheDocument();
   });
 
+  it("a geração recusada porque o perfil salvo mudou relê o perfil e mostra o salvo", async () => {
+    const discarded =
+      "o perfil salvo mudou enquanto a resposta era gerada: a resposta nova foi descartada e o perfil salvo continua como está";
+    route({
+      load_profile: inOrder(
+        Promise.resolve(profileOf("Perfil lido")),
+        Promise.resolve(profileOf("Minha edição")),
+      ),
+      generate_profile: () => Promise.reject(discarded),
+    });
+    render(<App />);
+    await openPreview();
+    expect(await screen.findByText("Perfil lido")).toBeInTheDocument();
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText(discarded)).toBeInTheDocument();
+    expect(await screen.findByText("Minha edição")).toBeInTheDocument();
+    expect(screen.queryByText("Perfil lido")).not.toBeInTheDocument();
+  });
+
   it("teto inválido: mostra o texto e não chama o Rust", async () => {
     render(<App />);
     await openProfile();
@@ -2097,6 +2116,40 @@ describe("editar o perfil", () => {
     expect(await screen.findByText("Loja nova")).toBeInTheDocument();
   });
 
+  it("a geração que falha com um salvamento em voo não relê antes do gravado", async () => {
+    const save = pending();
+    let saved = false;
+    route({
+      load_profile: (args: { id: number }) =>
+        Promise.resolve(
+          args.id === SITE.id
+            ? profileOf("Site do Beto")
+            : profileOf(saved ? "Loja nova" : "Loja da Ana"),
+        ),
+      save_profile: () => save.promise,
+      generate_profile: () => Promise.reject("o provedor recusou o pedido"),
+    });
+    render(<App />);
+    await openProfile();
+    await loaded();
+    await userEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    await rewrite("Nome do produto", "Loja nova");
+    await userEvent.click(button("Salvar"));
+    await userEvent.click(button("Cancelar"));
+    await openProfile("site");
+    expect(await screen.findByText("Site do Beto")).toBeInTheDocument();
+    await openProfile("loja");
+    await userEvent.click(button("Ver o que será enviado"));
+    await screen.findByText(SENTENCE);
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText("o provedor recusou o pedido")).toBeInTheDocument();
+    saved = true;
+    await act(async () => {
+      save.resolve(null);
+    });
+    expect(await screen.findByText("Loja nova")).toBeInTheDocument();
+  });
+
   it("cancelar com salvamento em voo que falha e voltar depois de outro projeto relê o gravado", async () => {
     const save = pending();
     route({
@@ -2377,6 +2430,8 @@ describe("regenerar uma seção", () => {
     expect(await screen.findByText(CHANGED)).toBeInTheDocument();
     expect(noProposal()).not.toBeInTheDocument();
     expect(screen.getByText("Loja da Ana")).toBeInTheDocument();
+    // A regeneração não grava nada: a recusa dela não relê o perfil.
+    expect(calls("load_profile")).toHaveLength(1);
   });
 
   it("enquanto relê o perfil não dá para regenerar nem enviar", async () => {
