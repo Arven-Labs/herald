@@ -521,6 +521,11 @@ where
     F: FnOnce() -> Result<Keyring, keyring::Error>,
 {
     let token = confirmed_by_user.token;
+    // A primeira coisa da preparação: o que for salvo durante a varredura ou o prompt do chaveiro
+    // também conta como mudança. Lido na volta, sempre bateria com o salvo.
+    let saved_before = open_store(dir)?
+        .profile(ProjectId::new(id))
+        .map_err(store_error_text)?;
     let collected = collect_registered(dir, guard, id, input)?;
     let current = preview(&collected).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
@@ -535,10 +540,6 @@ where
         _ => {}
     }
     let (provider, api_key) = shown_destination(&store, confirmed_by_user.provider, state, open)?;
-    // Lido antes do envio: lido na volta, sempre bateria com o salvo.
-    let saved_before = store
-        .profile(ProjectId::new(id))
-        .map_err(store_error_text)?;
     Ok(PreparedSend {
         provider,
         collected,
