@@ -525,7 +525,8 @@ where
     // também conta como mudança. Lido na volta, sempre bateria com o salvo.
     let saved_before = open_store(dir)?
         .profile(ProjectId::new(id))
-        .map_err(store_error_text)?;
+        .map_err(store_error_text)?
+        .filter(|_| id == 0);
     let collected = collect_registered(dir, guard, id, input)?;
     let current = preview(&collected).map_err(|error| error.to_string())?;
     let store = open_store(dir)?;
