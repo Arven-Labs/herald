@@ -1485,6 +1485,25 @@ describe("a prévia e o envio", () => {
     expect(screen.queryByText("Perfil antigo")).not.toBeInTheDocument();
   });
 
+  it("a geração recusada porque o perfil salvo mudou relê o perfil e mostra o salvo", async () => {
+    const discarded =
+      "o perfil salvo mudou enquanto a resposta era gerada: a resposta nova foi descartada e o perfil salvo continua como está";
+    route({
+      load_profile: inOrder(
+        Promise.resolve(profileOf("Perfil lido")),
+        Promise.resolve(profileOf("Minha edição")),
+      ),
+      generate_profile: () => Promise.reject(discarded),
+    });
+    render(<App />);
+    await openPreview();
+    expect(await screen.findByText("Perfil lido")).toBeInTheDocument();
+    await userEvent.click(button("Enviar"));
+    expect(await screen.findByText(discarded)).toBeInTheDocument();
+    expect(await screen.findByText("Minha edição")).toBeInTheDocument();
+    expect(screen.queryByText("Perfil lido")).not.toBeInTheDocument();
+  });
+
   it("teto inválido: mostra o texto e não chama o Rust", async () => {
     render(<App />);
     await openProfile();
@@ -2377,6 +2396,8 @@ describe("regenerar uma seção", () => {
     expect(await screen.findByText(CHANGED)).toBeInTheDocument();
     expect(noProposal()).not.toBeInTheDocument();
     expect(screen.getByText("Loja da Ana")).toBeInTheDocument();
+    // A regeneração não grava nada: a recusa dela não relê o perfil.
+    expect(calls("load_profile")).toHaveLength(1);
   });
 
   it("enquanto relê o perfil não dá para regenerar nem enviar", async () => {
