@@ -2,6 +2,14 @@
 
 Mais recente no topo.
 
+### 2027-01-02 — Sessão 58, P-12 (17): a varredura do front recusa sendBeacon e RTCPeerConnection
+
+- **Sessão individual, tarefa escolhida pela IA a pedido do dono** ("a próxima tarefa de código segura e valiosa", sem depender de cadastro ou decisão dele) (#725). Não conta para o produto da vez (anchor). Só teste.
+- **Entrega:** dois padrões em `app/src/sources.test.ts`. A CSP (`connect-src`) já barra o `sendBeacon`; o WebRTC ela não governa (de memória da especificação, não medido na janela).
+- **CI:** rodada vermelha em `dd6b0f2` (Desktop `53343981670`, só o teste de controle, listando as três amostras novas). A implementação é o `4168fce`.
+- **Revisão:** `security-auditor` no `4168fce`: sem achado. Sugestões não aplicadas (fora do item): `WebTransport`, `Worker`/`serviceWorker`/`importScripts` e navegação por `location` também estão fora da lista.
+- **Mutações:** nenhuma além da rodada vermelha, que roda a versão final do controle sem os dois padrões.
+
 ### 2027-01-02 — Sessão 57, P-19 (1): teste do teto de 999 campanhas
 
 - **Sessão individual, tarefa escolhida pela IA a pedido do dono** ("escolha a próxima tarefa de código segura e valiosa do PENDING") (#722). Não conta para o produto da vez (anchor). Só teste, sem mudança de produção.
