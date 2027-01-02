@@ -566,6 +566,7 @@ pub fn save_generated_with(
     if store
         .save_sent_profile(ProjectId::new(id), before, &bytes)
         .map_err(store_error_text)?
+        || !bytes.is_empty()
     {
         Ok(())
     } else {
