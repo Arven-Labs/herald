@@ -33,6 +33,9 @@ const FORBIDDEN: [string, RegExp][] = [
   ["XMLHttpRequest", /XMLHttpRequest/],
   ["WebSocket", /\bWebSocket\b/],
   ["window.open", /window\s*\.\s*open\s*\(/],
+  ["sendBeacon", /\bsendBeacon\b/],
+  // O `connect-src` da CSP não governa o WebRTC. Sem `\b` para casar também `webkitRTCPeerConnection`.
+  ["RTCPeerConnection", /RTCPeerConnection/],
   ["URL remota", /https?:\/\//],
   ["__TAURI__", /__TAURI__/],
   // A tela só escreve na área de transferência.
