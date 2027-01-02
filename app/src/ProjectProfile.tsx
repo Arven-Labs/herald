@@ -265,6 +265,8 @@ export function ProjectProfile(props: Props) {
       setError({ text: errorText(failure), focus: shown.section !== undefined });
       // A recusa pode ser porque o provedor salvo é outro: o painel passa a mostrá-lo.
       onSendFailed();
+      // A geração também é recusada quando o perfil salvo mudou: a tela passa a mostrar o salvo.
+      if (shown.section === undefined) void read();
     } finally {
       setPreview(null);
       onSending(false);

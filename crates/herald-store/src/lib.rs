@@ -683,14 +683,16 @@ impl Store {
     }
 
     /// Grava o perfil devolvido por uma geração que já passou pela confirmação do 1º envio (`T2`) e
-    /// marca o projeto como confirmado. Projeto que não existe é `NotFound`.
+    /// marca o projeto como confirmado. Só grava se o perfil atual for o `expected`, os bytes lidos
+    /// quando o envio saiu (`None`: não havia perfil); senão devolve `false` e não muda nada.
+    /// A leitura e a gravação são a mesma transação. Projeto que não existe é `NotFound`.
     ///
     /// # Errors
     /// `NotFound` ou `Unavailable`.
     pub fn save_sent_profile(
         &self,
         id: ProjectId,
-        _expected: Option<&[u8]>,
+        expected: Option<&[u8]>,
         data: &[u8],
     ) -> Result<bool, Error> {
         immediate(&self.conn, |conn| {
@@ -702,6 +704,17 @@ impl Store {
                 .map_err(unavailable)?;
             if exists.is_none() {
                 return Err(Error::NotFound);
+            }
+            let current: Option<Vec<u8>> = conn
+                .query_row(
+                    "SELECT data FROM profiles WHERE project_id = ?1",
+                    [id.0],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(unavailable)?;
+            if current.as_deref() != expected {
+                return Ok(false);
             }
             conn.execute(
                 "INSERT INTO profiles(project_id, data, first_send) VALUES (?1, ?2, 1) \
