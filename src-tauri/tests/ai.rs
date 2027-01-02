@@ -552,6 +552,37 @@ fn an_edit_saved_while_the_answer_was_generated_is_kept() {
 }
 
 #[test]
+fn an_edit_saved_while_the_send_was_being_prepared_is_kept() {
+    let base = Dir::new();
+    let (dir, id) = registered(&base);
+    save_provider_with(&dir, &provider("http://127.0.0.1:9/v1")).expect("provedor");
+    seed(&dir, id, &named("lido")).expect("perfil de antes");
+    let mock = mock_store();
+    // O chaveiro é aberto no meio da preparação, depois da varredura.
+    let prepared = prepare_send_with(
+        &dir,
+        &ImportGuard::new(),
+        &AiState::new(),
+        id,
+        &LimitsInput::default(),
+        None,
+        || {
+            save_profile_input_with(&dir, id, value(&named("minha")), value(&named("lido")))
+                .expect("edição durante a preparação");
+            Ok(keyring_of(&mock))
+        },
+    )
+    .expect("envio preparado");
+    assert_eq!(stored(&dir, id), named("minha"), "premissa: a edição valeu");
+
+    assert_eq!(
+        save_generated_with(&dir, id, prepared.saved_before.as_deref(), &named("gerado")),
+        Err(DISCARDED.to_string())
+    );
+    assert_eq!(stored(&dir, id), named("minha"));
+}
+
+#[test]
 fn of_two_first_generations_the_one_that_ends_second_is_refused() {
     let base = Dir::new();
     let (dir, id) = registered(&base);
